@@ -9,7 +9,7 @@ Service                          State                 Trigger              Last
 ├─ 🔸 broken                     ✕ Crashed             Every 1h                                     
 └─ ⊟ 📦 db                                                                         20m 4s           
    └─ 🔷 vacuum                  ▶ Busy 20m 4s         Every 1h                    20m 4s           
-  🔹 🔒archivist                 ● Idle                Every 1h                              39m 48s
+  🔹 archivist                   ● Idle                Every 1h                              39m 48s
   🔹 noisy                       ● Idle                Every 1h                              39m 48s
   🔹 flaky                       ● Idle                Every 1h                              39m 48s
   🔹 deep                        ● Idle                Every 1h                    20m 6s    39m 53s
@@ -61,7 +61,7 @@ bnlllllllllbnlllllllllllbnllllllllllllbbbnllllllllllllbnllllllllbbbbbbnllllllnnn
 bnlllllllllbnlllllllllllbnllllllllllllbnllllllllllllllllllllllllbnllllnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn
 bnlllllllllbnlllllllllllbbbbbnllllllllbnllllllllllllllllllllllllbnllllnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn
 
-── weight · . plain · d dim · b bold · s selection band · D band, dim · B band, bold
+── weight · . plain · d dim · b bold · i dim italic · s selection band · D band, dim · B band, bold
 ....................................................................................................
 ....................................................................................................
 ....................................................................................................
