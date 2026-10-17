@@ -83,7 +83,6 @@ fn settings(fake: &FakeTrello) -> Value {
         "pick_from": "Up for Grabs",
         "poll_interval": "30s",
         "max_attempts": "2",
-        "follow_comments": "2m",
     })
 }
 
