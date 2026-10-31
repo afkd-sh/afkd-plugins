@@ -243,7 +243,7 @@ of the earlier files was re-recorded, so no existing golden moved.
 Its config, `daemon.afkd`, verbatim:
 
 ```afkd
-import "core"; import "core:manual"
+import "core"; import "service:manual"
 
 heavy :: queue
 gpu :: queue
