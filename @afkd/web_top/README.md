@@ -468,9 +468,10 @@ $ AFKD_SRC=/path/to/afkd cargo test
 The daemon is the `afkd` first on `PATH` — the install an operator runs, never a build — so
 the gate answers whether this page matches the afkd it will meet. `AFKD_SRC` names an afkd
 checkout for the checks that read afkd's own source: the keymap and palette transcriptions,
-the rail glyph table, the source inventory, the variation-selector scan, the index entry, and
-the `unicode-width` every width here is measured against. Without one those checks skip and
-say so, which is how the release workflow runs this directory's suites.
+the rail glyph table, the source inventory, the variation-selector scan, and the
+`unicode-width` every width here is measured against. `AFKD_SITE_SRC` names a directory
+whose `public/plugins.json` is the published plugin index. Without them those checks skip
+and say so, which is how the release workflow runs this directory's suites.
 
 ## What the page deliberately does not do
 

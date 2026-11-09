@@ -11,6 +11,9 @@
 // The dotted scope names (`output.tree`) and the bare key words are this page's own vocabulary,
 // since afkd top names neither: a scope's name comes from its `Scope` variant by `dotted`'s rule,
 // and a key's word is the one `NamedKey::from_token` reads, so both stay pinned to the Rust.
+//
+// Each read is guarded: if the regex finds implausibly little, the test fails *with that* as its
+// message, so a renamed constant reddens rather than silently comparing against an empty list.
 
 import assert from "node:assert/strict";
 import test from "node:test";
