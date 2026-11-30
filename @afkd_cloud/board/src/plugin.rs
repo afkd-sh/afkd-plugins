@@ -139,20 +139,20 @@ impl Plugin {
         }
         if hello.kind != KIND {
             return Err(format!(
-                "kind `{}` is not provided by @afkd/afkd_board",
+                "kind `{}` is not provided by @afkd_cloud/board",
                 hello.kind
             ));
         }
         if hello.service.is_empty() || hello.owner.is_empty() {
             return Err(
-                "afkd did not say which service this is; @afkd/afkd_board needs an afkd \
+                "afkd did not say which service this is; @afkd_cloud/board needs an afkd \
                         whose `hello` carries `service` and `owner`"
                     .to_string(),
             );
         }
         let Some(state_dir) = hello.state_dir.as_deref().filter(|dir| !dir.is_empty()) else {
             return Err(
-                "afkd did not name the plugin's state directory; @afkd/afkd_board needs \
+                "afkd did not name the plugin's state directory; @afkd_cloud/board needs \
                         an afkd whose `hello` carries `state_dir`"
                     .to_string(),
             );
@@ -213,7 +213,7 @@ fn served(action: &str, args: &Map<String, Value>) -> String {
         Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
         None => String::new(),
     };
-    refusal(&format!("no action `{action}`; @afkd/afkd_board has {has}"))
+    refusal(&format!("no action `{action}`; @afkd_cloud/board has {has}"))
 }
 
 #[cfg(test)]

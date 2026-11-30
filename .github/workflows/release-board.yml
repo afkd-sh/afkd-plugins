@@ -1,7 +1,8 @@
-# Cut the release `afkd install @afkd/afkd_board` fetches.
+# Cut the release `afkd install @afkd_cloud/board` fetches. The configs import it as
+# `import "@afkd_cloud/board" as afkd_board`.
 #
-# afkd resolves a bare plugin name through https://afkd.sh/plugins.json, whose `@afkd/afkd_board`
-# entry names this repository's `releases/download/afkd_board/afkd-afkd_board-{platform}.tar.gz`,
+# afkd resolves a bare plugin name through https://afkd.sh/plugins.json, whose `@afkd_cloud/board`
+# entry names this repository's `releases/download/board/afkd_cloud-board-{platform}.tar.gz`,
 # and fills `{platform}` with the host's `<arch>-<os>` before the download. So this workflow ships a
 # finished binary per platform, never source: each archive holds the manifest and a static musl
 # build of the plugin for one CPU (it runs on any Linux of that CPU, whatever its glibc), the
@@ -18,19 +19,19 @@
 #
 # A `workflow_dispatch` on a branch runs everything up to the release itself, which only main
 # publishes: that is how a change to this file is proven on real runners before it ships.
-name: Release @afkd/afkd_board
+name: Release @afkd_cloud/board
 
 on:
   push:
     branches: [main]
-    paths: ['@afkd/afkd_board/**']
+    paths: ['@afkd_cloud/board/**']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-afkd_board
+  group: release-board
   cancel-in-progress: false
 
 jobs:
@@ -45,7 +46,7 @@ jobs:
       # drift gate under `drift/` needs an afkd on PATH, so it runs on a host that has one,
       # not here.
       - name: The plugin's own suite
-        working-directory: '@afkd/afkd_board'
+        working-directory: '@afkd_cloud/board'
         run: cargo test --locked
 
   build:
@@ -62,7 +63,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     env:
       TARGET: ${{ matrix.arch }}-unknown-linux-musl
-      ASSET: afkd-afkd_board-${{ matrix.arch }}-linux.tar.gz
+      ASSET: afkd_cloud-board-${{ matrix.arch }}-linux.tar.gz
     steps:
       - uses: actions/checkout@v4
       - name: musl
@@ -72,7 +73,7 @@ jobs:
           targets: ${{ env.TARGET }}
 
       - name: Build
-        working-directory: '@afkd/afkd_board'
+        working-directory: '@afkd_cloud/board'
         run: cargo build --release --locked --target "$TARGET"
 
       # A binary tied to this runner's glibc would refuse to start on an older host, so the
@@ -80,26 +81,26 @@ jobs:
       # a `grep -q` that stops reading early can fail its writer on SIGPIPE.
       - name: The binary is static
         run: |
-          file -b "@afkd/afkd_board/target/$TARGET/release/afkd-afkd_board" > kind
+          file -b "@afkd_cloud/board/target/$TARGET/release/afkd-afkd_board" > kind
           cat kind
           grep -Eq 'statically linked|static-pie linked' kind
           rm kind
 
       - name: Pack
         run: |
-          tools/pack-release afkd_board out "@afkd/afkd_board/target/$TARGET/release/afkd-afkd_board"
-          tar czf "$ASSET" -C out afkd-afkd_board
+          tools/pack-release board out "@afkd_cloud/board/target/$TARGET/release/afkd-afkd_board"
+          tar czf "$ASSET" -C out afkd_cloud-board
           # Assert the shape exactly rather than trust it: the expected listing is built from
           # the repository, not from what was packed — the manifest, the binary, the two
           # licence texts and every file git tracks under `skills/` with its directories,
-          # under one top-level `afkd-afkd_board/` — so a stray file and a missing one are
+          # under one top-level `afkd_cloud-board/` — so a stray file and a missing one are
           # both red.
           {
-            echo 'afkd-afkd_board/afkd-plugin.toml'
-            echo 'afkd-afkd_board/afkd-afkd_board'
-            echo 'afkd-afkd_board/LICENSE-MIT'
-            echo 'afkd-afkd_board/LICENSE-APACHE'
-            git ls-files -- '@afkd/afkd_board/skills' | sed 's|^@afkd/afkd_board/|afkd-afkd_board/|'
+            echo 'afkd_cloud-board/afkd-plugin.toml'
+            echo 'afkd_cloud-board/afkd-afkd_board'
+            echo 'afkd_cloud-board/LICENSE-MIT'
+            echo 'afkd_cloud-board/LICENSE-APACHE'
+            git ls-files -- '@afkd_cloud/board/skills' | sed 's|^@afkd_cloud/board/|afkd_cloud-board/|'
           } | awk -F/ '{ dir = ""; for (i = 1; i < NF; i++) { dir = dir $i "/"; print dir } print }' \
             | LC_ALL=C sort -u > expected
           tar tzf "$ASSET" | LC_ALL=C sort > listing
@@ -107,7 +108,7 @@ jobs:
           # Unpacked, not read off the listing: `test -x` after extraction is the same
           # question afkd's own unpack answers, asked the same way.
           mkdir shape && tar xzf "$ASSET" -C shape
-          test -x shape/afkd-afkd_board/afkd-afkd_board
+          test -x shape/afkd_cloud-board/afkd-afkd_board
           rm -rf shape out expected listing
 
       - uses: actions/upload-artifact@v4
@@ -122,7 +123,7 @@ jobs:
   # a stable `vX.Y.Z` release of afkd, no prerelease and no draft, is at or past the floor. A
   # search that finds no stable release is `ready=false`, a notice and no release; a `gh` that
   # fails fails the job rather than vanishing inside a pipe.
-  # `@afkd/afkd_board/tests/release_notes.rs` fails when AFKD_FLOOR and the README differ.
+  # `@afkd_cloud/board/tests/release_notes.rs` fails when AFKD_FLOOR and the README differ.
   afkd_floor:
     runs-on: ubuntu-latest
     env:
@@ -142,7 +143,7 @@ jobs:
           if [ -n "$newest" ] && [ "$(printf '%s\n' "v$AFKD_FLOOR" "$newest" | sort -V | head -n 1)" = "v$AFKD_FLOOR" ]; then
             ready=true
           else
-            echo "::notice::No stable afkd release is at or past v$AFKD_FLOOR yet, so @afkd/afkd_board is not published"
+            echo "::notice::No stable afkd release is at or past v$AFKD_FLOOR yet, so @afkd_cloud/board is not published"
           fi
           echo "ready=$ready" >> "$GITHUB_OUTPUT"
 
@@ -165,9 +166,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' '@afkd/afkd_board/afkd-plugin.toml')
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' '@afkd_cloud/board/afkd-plugin.toml')
           test -n "$version"
-          assets="assets/afkd-afkd_board-x86_64-linux.tar.gz assets/afkd-afkd_board-aarch64-linux.tar.gz"
+          assets="assets/afkd_cloud-board-x86_64-linux.tar.gz assets/afkd_cloud-board-aarch64-linux.tar.gz"
           ls -l $assets
           # An operator's `afkd update` lands the new manifest on whatever afkd they run, so
           # the notes name the afkd it needs, the floor the README's "Install it" states:
@@ -175,7 +176,7 @@ jobs:
           # as every write's `run` does. Every older floor (a handle's field typed as a `time`,
           # a parameter typed as optional, the platform archive, no build step, lists of structs
           # and of handles an action returns) comes with it.
-          # `@afkd/afkd_board/tests/release_notes.rs` fails when the notes and the README differ.
-          printf '`afkd install @afkd/afkd_board`, or `afkd update @afkd/afkd_board` if you already have it.\n\nA finished static binary for x86_64 and aarch64 Linux: nothing is built on your host.\n\nNew: `service(afkd_board)` claims the cards of a board one per run, with the `afkd/claimed` label and a race-safe claim, and the `afkd_board` skill works the card a run was started for.\n\nNeeds afkd 0.2.714 or newer, the first whose manifests take an `afkd.Run?` on a parameter of an action; an older afkd refuses this manifest.\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
-          gh release delete afkd_board --yes --cleanup-tag || true
-          gh release create afkd_board --target "$GITHUB_SHA" --title "@afkd/afkd_board $version" --notes-file notes.md $assets
+          # `@afkd_cloud/board/tests/release_notes.rs` fails when the notes and the README differ.
+          printf '`afkd install @afkd_cloud/board`, or `afkd update @afkd_cloud/board` if you already have it. The configs import it as `import "@afkd_cloud/board" as afkd_board`.\n\nA finished static binary for x86_64 and aarch64 Linux: nothing is built on your host.\n\nNew: `service(afkd_board)` claims the cards of a board one per run, with the `afkd/claimed` label and a race-safe claim, and the `afkd_board` skill works the card a run was started for.\n\nNeeds afkd 0.2.714 or newer, the first whose manifests take an `afkd.Run?` on a parameter of an action; an older afkd refuses this manifest.\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
+          gh release delete board --yes --cleanup-tag || true
+          gh release create board --target "$GITHUB_SHA" --title "@afkd_cloud/board $version" --notes-file notes.md $assets

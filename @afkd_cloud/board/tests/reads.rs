@@ -644,7 +644,7 @@ fn the_wire_serves_one_call_of_protocol_2() {
     assert!(!status.success(), "{status:?}");
     assert_eq!(
         stderr,
-        "afkd-afkd_board: afkd did not say which service this is; @afkd/afkd_board needs an \
+        "afkd-afkd_board: afkd did not say which service this is; @afkd_cloud/board needs an \
          afkd whose `hello` carries `service` and `owner`\n\
          afkd-afkd_board: afkd sent a request before a `hello` this plugin accepted\n"
     );
@@ -653,7 +653,7 @@ fn the_wire_serves_one_call_of_protocol_2() {
     let (reply, _) = once("block_card", json!({"b": board(&fake)}));
     assert_eq!(
         refused(&reply),
-        "no action `block_card`; @afkd/afkd_board has card, cards, comments, checklist, lists, \
+        "no action `block_card`; @afkd_cloud/board has card, cards, comments, checklist, lists, \
          labels, create_card, update_card, move_card, add_label, remove_label, add_item, \
          check_item, remove_item, mark_done, add_blocked_by, remove_blocked_by, create_comment, \
          archive_card, unarchive_card, delete_card, create_list, update_list and delete_list"

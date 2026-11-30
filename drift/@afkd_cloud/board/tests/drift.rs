@@ -1,14 +1,17 @@
-//! The gate that holds the **shipped `@afkd/afkd_board` plugin** — a manifest v2 provider with one
-//! trigger kind, `service(afkd_board)`, shipped as a finished binary and a skill — to a real
-//! afkd: the `afkd` first on `PATH`, never a build, since a plugin is checked against the afkd it
-//! will meet ([`bin_path`]).
+//! The gate that holds the **shipped `@afkd_cloud/board` plugin** — a manifest v2 provider with one
+//! trigger kind, `service(afkd_board)` where a config imports it `as afkd_board`, shipped as a
+//! finished binary and a skill — to a real afkd: the `afkd` first on `PATH`, never a build, since a
+//! plugin is checked against the afkd it will meet ([`bin_path`]).
 //!
-//! - The **install by name** leg packs the release as `.github/workflows/release-afkd_board.yml`
-//!   does, serves it and an index naming it on loopback, and installs `@afkd/afkd_board` by its
+//! - The **install by name** leg packs the release as `.github/workflows/release-board.yml`
+//!   does, serves it and an index naming it on loopback, and installs `@afkd_cloud/board` by its
 //!   name alone: afkd reads the index once, fills in the platform, fetches the archive once and
 //!   places exactly the manifest, the binary and the skill.
 //! - The **service validate** leg holds `afkd validate` to the brief's example
 //!   `service(afkd_board)`, and refuses the same service with no `claim_from`.
+//! - The **binding** leg validates the plugin imported with no `as` (bound as `board`) and
+//!   `as kanban`, each writing `service(..)`, the `Board` and `Card` slots and a `move_card`
+//!   call under its own name, and refuses a config naming `afkd_board.*` with no `as afkd_board`.
 //! - The **two instances** leg runs two daemons in two homes against one fake board holding two
 //!   Todo cards: each slot is passed the board and the card (`on_claim` holds them to
 //!   `afkd_board.card(b, card.number)`), the two daemons claim different cards, each card is
@@ -17,7 +20,7 @@
 //! - The **crash** leg kills a daemon with `kill -9` mid-run, finds the label still on, restarts
 //!   the daemon, and finds `release` took it off.
 //! - The **published index** leg holds the entry the site's `public/plugins.json` ships to the
-//!   manifest's name and to this repository's fixed `afkd_board` release, in the afkd.sh checkout
+//!   manifest's name and to this repository's fixed `board` release, in the afkd.sh checkout
 //!   `AFKD_SITE_SRC` names ([`site_src`]); it skips loudly without one.
 //! - The **validate** leg holds `afkd validate` to a service calling every read with every
 //!   parameter and reading every field of every handle and value, through two `afkd_board.Board`
@@ -56,17 +59,17 @@ use tempfile::TempDir;
 // --- the shipped tree --------------------------------------------------------------
 
 /// The plugin's name, as the manifest spells it and afkd places it.
-const NAME: &str = "@afkd/afkd_board";
+const NAME: &str = "@afkd_cloud/board";
 
-/// The source the site's index lists the plugin under: this repository's fixed `afkd_board`
+/// The source the site's index lists the plugin under: this repository's fixed `board`
 /// release, one archive per platform, `{platform}` filled in by afkd.
 const RELEASE_URL: &str =
-    "https://github.com/afkd-sh/afkd-plugins/releases/download/afkd_board/afkd-afkd_board-{platform}.tar.gz";
+    "https://github.com/afkd-sh/afkd-plugins/releases/download/board/afkd_cloud-board-{platform}.tar.gz";
 
 /// The plugin's root — the directory `afkd install` takes, whose path this crate's own
 /// mirrors under `drift/`. Canonicalized, so a staged copy and a report both name one path.
 fn plugin_root() -> PathBuf {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../@afkd/afkd_board");
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../@afkd_cloud/board");
     std::fs::canonicalize(root).expect("the shipped plugin resolves")
 }
 
@@ -113,16 +116,16 @@ fn release_tree() -> Vec<String> {
 }
 
 /// Stage the release `tools/pack-release` packs under `dst` and return the staged root,
-/// `<dst>/afkd-afkd_board`, failing unless it holds exactly [`RELEASE_TREE`].
+/// `<dst>/afkd_cloud-board`, failing unless it holds exactly [`RELEASE_TREE`].
 fn stage(dst: &Path) -> PathBuf {
     let status = Command::new(plugin_root().join("../../tools/pack-release"))
-        .arg("afkd_board")
+        .arg("board")
         .arg(dst)
         .arg(built_binary())
         .status()
         .expect("run tools/pack-release");
-    assert!(status.success(), "tools/pack-release afkd_board");
-    let staged = dst.join("afkd-afkd_board");
+    assert!(status.success(), "tools/pack-release board");
+    let staged = dst.join("afkd_cloud-board");
     assert_eq!(
         tree_of(&staged),
         release_tree(),
@@ -258,7 +261,7 @@ fn the_published_index_entry_matches_the_shipped_plugin() {
     assert_eq!(
         plugins[NAME]["source"].as_str(),
         Some(RELEASE_URL),
-        "the entry does not point at this repository's afkd_board release"
+        "the entry does not point at this repository's board release"
     );
     // `PluginSource::classify` routes on the `.tar.gz` suffix: a release URL without it would
     // be taken for a git remote and cloned.
@@ -275,13 +278,13 @@ fn installs_by_name_through_a_loopback_index() {
     // release workflow packs it.
     let packing = TempDir::new().expect("a packing dir");
     stage(packing.path());
-    let archive = packing.path().join("afkd-afkd_board.tar.gz");
+    let archive = packing.path().join("afkd_cloud-board.tar.gz");
     let packed = Command::new("tar")
         .arg("czf")
         .arg(&archive)
         .arg("-C")
         .arg(packing.path())
-        .arg("afkd-afkd_board")
+        .arg("afkd_cloud-board")
         .status()
         .expect("run tar");
     assert!(packed.success(), "tar packs the staged release");
@@ -290,7 +293,7 @@ fn installs_by_name_through_a_loopback_index() {
         std::fs::read(&archive).expect("the archive"),
     );
     let listing = format!(
-        "{{\"index\": 1, \"plugins\": {{\"{NAME}\": {{\"source\": \"{}/afkd-afkd_board-{{platform}}.tar.gz\"}}}}}}",
+        "{{\"index\": 1, \"plugins\": {{\"{NAME}\": {{\"source\": \"{}/afkd_cloud-board-{{platform}}.tar.gz\"}}}}}}",
         tarball.base
     );
     let index = serve("application/json", listing.into_bytes());
@@ -318,7 +321,7 @@ fn installs_by_name_through_a_loopback_index() {
     assert_eq!(
         tarball.requests(),
         [format!(
-            "GET /afkd-afkd_board-{}-linux.tar.gz HTTP/1.1",
+            "GET /afkd_cloud-board-{}-linux.tar.gz HTTP/1.1",
             std::env::consts::ARCH
         )],
         "the archive for this host's platform is fetched once"
@@ -354,7 +357,7 @@ fn every_read_validates() {
         home.path(),
         r###"import "afkd"
 import "svc:interval"
-import "@afkd/afkd_board"
+import "@afkd_cloud/board" as afkd_board
 
 TRAIN :: afkd_board.Board{ key: "afk_board_train-0123456789" }
 OPS   :: afkd_board.Board{ key: "afk_board_ops-0123456789", base_url: "http://127.0.0.1:8088" }
@@ -514,7 +517,7 @@ fn every_write_validates() {
     let checked: String = calls.iter().map(|call| checked(call)).collect();
     let config = r###"import "afkd"
 import "svc:interval"
-import "@afkd/afkd_board"
+import "@afkd_cloud/board" as afkd_board
 
 TRAIN :: afkd_board.Board{ key: "afk_board_train-0123456789" }
 
@@ -591,7 +594,7 @@ fn reads_service(home: &Path, train: &str, ops: &str) -> String {
     format!(
         r###"import "afkd"
 import "svc:interval"
-import "@afkd/afkd_board"
+import "@afkd_cloud/board" as afkd_board
 
 TRAIN :: afkd_board.Board{{ key: "{TRAIN_KEY}", base_url: "{train}" }}
 OPS   :: afkd_board.Board{{ key: "{OPS_KEY}", base_url: "{ops}" }}
@@ -878,7 +881,7 @@ const WRITTEN: &str = "writes.txt";
 fn writes_service(home: &Path, train: &str) -> String {
     r###"import "afkd"
 import "svc:interval"
-import "@afkd/afkd_board"
+import "@afkd_cloud/board" as afkd_board
 
 TRAIN :: afkd_board.Board{ key: "KEY", base_url: "URL" }
 
@@ -1032,7 +1035,7 @@ fn writes_leg_each_write_under_its_run() {
 fn example_service(claim_from: &str) -> String {
     r###"import "afkd"
 import "std:env"
-import "@afkd/afkd_board"
+import "@afkd_cloud/board" as afkd_board
 
 develop :: service(afkd_board) {
   key           env.get("AFKD_BOARD_KEY") ?? ""
@@ -1098,6 +1101,66 @@ fn service_validates_and_one_without_claim_from_is_refused() {
     );
 }
 
+/// A service of the plugin written under the binding `name`, its `import` line `import_line`: the
+/// service, the board and the card its slots are passed, and a `move_card` call all spell the
+/// plugin as `name`.
+fn bound_service(import_line: &str, name: &str) -> String {
+    r###"import "afkd"
+import "std:env"
+IMPORT
+
+develop :: service(NAME) {
+  key           env.get("AFKD_BOARD_KEY") ?? ""
+  claim_from    "Todo"
+
+  on_run proc(run: afkd.Run, b: NAME.Board, card: NAME.Card) {
+    match NAME.move_card(b, card, "In progress", at=.top, run=run) {
+      .ok(_) => { }
+      .err(e) => fail("move_card: #{e.message}")
+    }
+  }
+}
+"###
+    .replace("IMPORT", import_line)
+    .replace("NAME", name)
+}
+
+/// The plugin binds under any name a config gives it: imported with no `as` it is `board`, its
+/// leaf, and imported `as kanban` it is `kanban`, and in each the service, the `Board` and `Card`
+/// slots and a `move_card` call validate under that name. A config that still writes
+/// `afkd_board.*` without an `as afkd_board` binds no such name and is refused.
+#[test]
+fn the_plugin_binds_under_any_name() {
+    let home = installed();
+    for (import_line, name) in [
+        (r#"import "@afkd_cloud/board""#, "board"),
+        (r#"import "@afkd_cloud/board" as kanban"#, "kanban"),
+    ] {
+        write_config(home.path(), &bound_service(import_line, name));
+        let (code, report) = validate(home.path());
+        assert_eq!(
+            code,
+            Some(0),
+            "`{import_line}` binds `{name}`, and a config using it validates:\n{report}"
+        );
+    }
+
+    write_config(
+        home.path(),
+        &bound_service(r#"import "@afkd_cloud/board""#, "afkd_board"),
+    );
+    let (code, report) = validate(home.path());
+    assert_ne!(
+        code,
+        Some(0),
+        "a config naming `afkd_board.*` without `as afkd_board` is refused:\n{report}"
+    );
+    assert!(
+        report.contains("afkd_board"),
+        "the refusal names the binding the config used:\n{report}"
+    );
+}
+
 // --- the two instances leg ---------------------------------------------------------
 
 /// How long a leg that claims waits for a daemon: a poll every second, a three second settle, and
@@ -1111,7 +1174,7 @@ const CLAIM_BUDGET: Duration = Duration::from_secs(60);
 /// again, notes its labels and faults unless `afkd/claimed` is still on it, since the label comes
 /// off only once the slot has run, and notes it ran.
 const CLAIMING_SERVICE: &str = r###"import "afkd"
-import "@afkd/afkd_board"
+import "@afkd_cloud/board" as afkd_board
 
 develop :: service(afkd_board) {
   key          "@KEY@"
