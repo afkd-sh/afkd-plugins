@@ -14,13 +14,13 @@
 # source URL it recorded at install time and never re-reads the index, so one unchanging
 # address is the only way an already-installed operator reaches the next version.
 #
-# A `workflow_dispatch` on a branch runs everything up to the release itself, which only main
+# A `workflow_dispatch` on a branch runs everything up to the release itself, which only master
 # publishes: that is how a change to this file is proven on a real runner before it ships.
 name: Release @afkd/web_top
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths: ['@afkd/web_top/**']
   workflow_dispatch:
 
@@ -82,7 +82,7 @@ jobs:
 
   release:
     needs: pack
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

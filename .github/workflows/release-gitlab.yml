@@ -15,13 +15,13 @@
 # `{platform}` URL it recorded at install time and never re-reads the index, so the fixed tag
 # behind that one template is how an already-installed operator reaches the next version.
 #
-# A `workflow_dispatch` on a branch runs everything up to the release itself, which only main
+# A `workflow_dispatch` on a branch runs everything up to the release itself, which only master
 # publishes: that is how a change to this file is proven on real runners before it ships.
 name: Release @afkd/gitlab
 
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths: ['@afkd/gitlab/**']
   workflow_dispatch:
 
@@ -116,7 +116,7 @@ jobs:
 
   release:
     needs: build
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
