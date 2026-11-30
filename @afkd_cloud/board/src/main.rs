@@ -1,4 +1,4 @@
-//! `afkd-afkd_board`: the `@afkd/afkd_board` plugin.
+//! `afkd-afkd_board`: the `@afkd_cloud/board` plugin.
 //!
 //! The plugin provides one trigger kind, `board` ([`service`]): `service(afkd_board)` in a config
 //! claims a board's cards, one per run, by the `afkd/claimed` label and a race-safe claim
@@ -7,7 +7,7 @@
 //! (afkd's `docs/plugins.md`, "The trigger protocol"): [`plugin`] answers `hello`, `poll`,
 //! `finish`, `release` and `call`. stdout carries replies and nothing else; every diagnostic and
 //! every success line goes to stderr, which afkd streams into the service log under
-//! `[@afkd/afkd_board:err]`.
+//! `[@afkd_cloud/board:err]`.
 //!
 //! Every other call a config makes is a child afkd starts for that one call, sent the one `call`
 //! with no `hello` before it, answered the same way. The reads a config makes of a board on

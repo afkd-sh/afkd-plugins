@@ -202,7 +202,7 @@ pub fn reply_of(line: &str, cap: usize) -> Value {
 /// everything it wrote to stderr.
 pub fn once(action: &str, args: Value) -> (Value, String) {
     let mut plugin = Plugin::spawn();
-    let state_dir = std::env::temp_dir().join("afkd-afkd_board-state");
+    let state_dir = std::env::temp_dir().join("afkd_cloud-board-state");
     let line = plugin.call_raw(json!({"call": "call", "proto": 2, "action": action,
                                       "args": args, "settings": {}, "state_dir": state_dir}));
     let reply = reply_of(&line, MAX_CALL_LINE);

@@ -7,7 +7,7 @@ requires-executables: [python3]
 
 ## How the scripts work
 
-Each script is one of the `@afkd/afkd_board` plugin's operations, under the operation's name, and
+Each script is one of the `@afkd_cloud/board` plugin's operations, under the operation's name, and
 does what the operation does: `move_card.py` is `afkd_board.move_card`. Run it with `python3`,
 as `python3 "${CLAUDE_PLUGIN_ROOT}/skills/afkd_board/move_card.py" 17 "In review"`. It takes the
 operation's parameters (the required ones as arguments, in the operation's order, the others as

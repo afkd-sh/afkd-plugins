@@ -1,11 +1,12 @@
 #!/bin/sh
 # Stage the finished release of one plugin: `tools/pack-release <leaf> <out-dir> [<binary>]`
-# writes `<out-dir>/afkd-<leaf>/` holding what `@afkd/<leaf>` runs, and nothing else.
+# writes `<out-dir>/afkd-<leaf>/` holding what `@afkd/<leaf>` runs, and nothing else. The board
+# is `@afkd_cloud/board`, so it is staged as `<out-dir>/afkd_cloud-board/`.
 #
 # afkd never builds a plugin: it places what the archive holds, as it is. So this is the one
 # list of what ships, used by the release workflows, which tar what it stages, and by the
 # drift gates, which install it. A compiled plugin ships its manifest, its binary (given
-# here, built for one platform, placed as `afkd-<leaf>`) and its `skills/` when it has one;
+# here, built for one platform, placed under the manifest's `exec`) and its `skills/` when it has one;
 # web_top ships its manifest, the relay, the page, its stylesheet and the modules the page
 # loads. Every release also carries `LICENSE-MIT` and `LICENSE-APACHE`, copied from the root.
 # Sources, tests, fixtures, goldens, Cargo files, READMEs and build output stay behind.
@@ -14,7 +15,7 @@
 set -eu
 
 usage() {
-	echo "usage: tools/pack-release <trello|github|gitlab|gitea|linear|telegram|afkd_board> <out-dir> <binary>" >&2
+	echo "usage: tools/pack-release <trello|github|gitlab|gitea|linear|telegram|board> <out-dir> <binary>" >&2
 	echo "       tools/pack-release web_top <out-dir>" >&2
 	exit 2
 }
@@ -23,11 +24,14 @@ usage() {
 leaf=$1
 out=$2
 root=$(cd "$(dirname "$0")/.." && pwd)
-src="$root/@afkd/$leaf"
-dst="$out/afkd-$leaf"
+# Every plugin is `@afkd/<leaf>` but the board, which is `@afkd_cloud/board`.
+scope=afkd
+[ "$leaf" != board ] || scope=afkd_cloud
+src="$root/@$scope/$leaf"
+dst="$out/$scope-$leaf"
 
 case $leaf in
-trello | github | gitlab | gitea | linear | telegram | afkd_board)
+trello | github | gitlab | gitea | linear | telegram | board)
 	[ $# -eq 3 ] || usage
 	binary=$3
 	[ -f "$binary" ] || {
@@ -42,7 +46,7 @@ web_top)
 	}
 	;;
 *)
-	echo "pack-release: no plugin @afkd/$leaf to pack" >&2
+	echo "pack-release: no plugin named $leaf to pack" >&2
 	exit 2
 	;;
 esac
@@ -65,8 +69,14 @@ web_top)
 	done
 	;;
 *)
-	cp "$binary" "$dst/afkd-$leaf"
-	chmod 755 "$dst/afkd-$leaf"
+	# The binary goes under the name the manifest's `exec` gives.
+	exec_name=$(sed -n 's/^exec = "\(.*\)"$/\1/p' "$src/afkd-plugin.toml")
+	[ -n "$exec_name" ] || {
+		echo "pack-release: $src/afkd-plugin.toml has no exec" >&2
+		exit 1
+	}
+	cp "$binary" "$dst/$exec_name"
+	chmod 755 "$dst/$exec_name"
 	# A plugin with no `skills/` ships none.
 	if [ -d "$src/skills" ]; then
 		cp -pR "$src/skills" "$dst/skills"

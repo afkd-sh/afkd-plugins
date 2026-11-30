@@ -27,7 +27,7 @@ impl Clock for SystemClock {
 }
 
 /// Where the service's lines go. stdout is afkd's protocol, so in the running plugin both
-/// halves are stderr, which afkd streams into the service log under `[@afkd/afkd_board:err]`.
+/// halves are stderr, which afkd streams into the service log under `[@afkd_cloud/board:err]`.
 pub(crate) trait Diag {
     /// Surface one problem.
     fn err(&self, err: &dyn Display);

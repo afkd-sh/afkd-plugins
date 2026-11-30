@@ -100,7 +100,7 @@ fn the_manifest_names_the_plugin_and_its_finished_binary() {
     let tables = tables(MANIFEST);
     let top = &tables[0].1;
     for (key, value) in [
-        ("name", "@afkd/afkd_board"),
+        ("name", "@afkd_cloud/board"),
         ("shape", "provider"),
         ("source", "https://github.com/afkd-sh/afkd-plugins"),
         ("exec", env!("CARGO_PKG_NAME")),
