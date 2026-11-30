@@ -12,7 +12,8 @@
 //!   an OAuth app, on a token the plugin fetched, claiming the issue nobody delegated with
 //!   `only_delegate "me", "none"` and delegating it to the app from `on_claim`; the **refusal**
 //!   leg starts a daemon on a `service(linear)` whose `only_parent` the plugin refuses at
-//!   arming, and reads the refusal under the name `@afkd/linear.issue` in the daemon's report.
+//!   arming, and reads the refusal naming the kind `issue` of `@afkd/linear` in the daemon's
+//!   report.
 //! - The **reads** leg runs an interval service by hand whose run reads a workspace through
 //!   children afkd starts for each call — the viewer, the teams, a team's issues, an issue's
 //!   comments and files and a file downloaded — and reads the issue again once it has moved
@@ -763,8 +764,8 @@ fn app_auth_leg_runs_one_issue_with_a_fetched_token() {
 }
 
 /// A `service(linear)` whose `only_parent` the plugin refuses at arming — afkd types it as a
-/// list of text, so the config validates — is reported under the kind's name,
-/// `@afkd/linear.issue`, with the plugin's own sentence, `trigger issue: …`.
+/// list of text, so the config validates — is reported by afkd as "trigger kind `issue` is
+/// provided by plugin `@afkd/linear`", with the plugin's own sentence, `trigger issue: …`.
 #[test]
 fn refusal_leg_names_the_kind_in_the_daemons_report() {
     let home = installed();
@@ -784,7 +785,7 @@ fn refusal_leg_names_the_kind_in_the_daemons_report() {
     assert_eq!(code, Some(0), "the service validates:\n{report}");
 
     let daemon = spawn_headless_streaming(home.path(), &[]);
-    let name = "@afkd/linear.issue";
+    let name = "trigger kind `issue` is provided by plugin `@afkd/linear`";
     let sentence = "trigger issue: setting `only_parent`";
     let reported = |daemon: &StreamingDaemon| {
         format!(
@@ -804,7 +805,7 @@ fn refusal_leg_names_the_kind_in_the_daemons_report() {
     }
     let report = reported(&daemon);
     assert!(
-        !report.contains("@afkd/linear.intake") && !report.contains("trigger intake"),
+        !report.contains("kind `intake`") && !report.contains("trigger intake"),
         "nothing names the kind `intake`:\n{report}"
     );
 
