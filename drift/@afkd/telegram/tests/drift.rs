@@ -455,7 +455,7 @@ fn install_leg_places_the_plugin_and_runs_one_message_through_it() {
         "From: Anna Lindqvist (user 111111111)",
         "Replying to: message 4708",
         "デプロイ failed here — see the log ⬇",
-        &format!("- photo, 1280x960, 102400 bytes: {PHOTO}"),
+        &format!("- photo ![photo.jpg](<photo.jpg>), 1280x960, 102400 bytes: {PHOTO}"),
     ] {
         assert!(
             task.contains(part),
