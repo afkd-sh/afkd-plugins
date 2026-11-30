@@ -556,7 +556,7 @@ fn the_reads_take_a_workspace_and_return_what_they_read() {
         returns,
         BTreeMap::from(
             [
-                ("issue", "\"Issue\""),
+                ("fetch_issue", "\"Issue\""),
                 ("issues", "\"list[Issue]\""),
                 ("comments", "\"list[Comment]\""),
                 ("me", "\"User\""),
@@ -630,7 +630,10 @@ fn the_reads_take_a_workspace_and_return_what_they_read() {
     let issue = required("issue", "Issue");
     let team = named_only("team", "str");
     let want = BTreeMap::from([
-        ("issue".to_string(), vec![ws.clone(), required("id", "str")]),
+        (
+            "fetch_issue".to_string(),
+            vec![ws.clone(), required("id", "str")],
+        ),
         ("issues".to_string(), issues),
         ("comments".to_string(), vec![ws.clone(), issue.clone()]),
         ("me".to_string(), vec![ws.clone()]),

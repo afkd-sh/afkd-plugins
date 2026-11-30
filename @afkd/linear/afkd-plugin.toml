@@ -1,5 +1,5 @@
 name = "@afkd/linear"
-version = "0.14.0"
+version = "0.15.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -433,10 +433,12 @@ name = "Cycle"
   doc = "Whether it is the team's current cycle"
   type = "bool"
 
-# The one kind, `service(linear)` in a config: Linear teams whose issues are claimed one per
-# run. afkd's own claim keys, `every` and `max_attempts`, are afkd's and not declared here.
+# The one kind, `issue`, the main one, written `service(linear)` in a config (afkd refuses
+# `service(linear.issue)`, the main kind written out):
+# Linear teams whose issues are claimed one per run. afkd's own claim keys, `every` and
+# `max_attempts`, are afkd's and not declared here.
 [[kind]]
-name = "intake"
+name = "issue"
 doc = "Linear teams whose issues are claimed one per run"
 role = "trigger"
 main = true
@@ -646,7 +648,7 @@ claims = true
 # One issue, by its identifier or its uuid, as Linear's own `issue(id:)` takes them: by its uuid
 # it is read anew even after it moved team. None found is refused.
 [[action]]
-name = "issue"
+name = "fetch_issue"
 doc = "Reads one issue by its identifier or uuid, refused when none"
 returns = "Issue"
 

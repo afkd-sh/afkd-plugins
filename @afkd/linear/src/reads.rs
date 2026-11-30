@@ -40,7 +40,7 @@ use crate::workspace::{
 /// The reads, in the order the manifest declares them, before the writes
 /// ([`WRITES`](crate::writes::WRITES)).
 pub(crate) const READS: &[&str] = &[
-    "issue",
+    "fetch_issue",
     "issues",
     "comments",
     "me",
@@ -192,7 +192,7 @@ pub(crate) struct HandleArg {
 /// One read, decoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ReadCall {
-    /// `issue`: the issue whose identifier or uuid `id` is.
+    /// `fetch_issue`: the issue whose identifier or uuid `id` is.
     Issue {
         id: String,
     },
@@ -304,7 +304,7 @@ pub(crate) fn decode(
     let ws = Workspace::from_arg(action, args.get("ws"))?;
     let team = || optional(action, args, "team", Value::as_str, "a string");
     let call = match action {
-        "issue" => ReadCall::Issue {
+        "fetch_issue" => ReadCall::Issue {
             id: string(action, args, "id")?,
         },
         "issues" => ReadCall::Issues(Box::new(issue_query(args)?)),
@@ -1400,7 +1400,7 @@ mod tests {
         assert_eq!(ok("me", json!({})), Ok(ReadCall::Me));
         for id in ["ENG-7", "0f6c1d2e-3b4a-4c5d-8e9f-a0b1c2d3e4f5"] {
             assert_eq!(
-                ok("issue", json!({"id": id})),
+                ok("fetch_issue", json!({"id": id})),
                 Ok(ReadCall::Issue { id: id.into() })
             );
         }
@@ -1426,11 +1426,15 @@ mod tests {
             })
         );
         for (action, extra, refusal) in [
-            ("issue", json!({}), "issue: parameter id is required"),
             (
-                "issue",
+                "fetch_issue",
+                json!({}),
+                "fetch_issue: parameter id is required",
+            ),
+            (
+                "fetch_issue",
                 json!({"id": handle}),
-                "issue: parameter id must be a string",
+                "fetch_issue: parameter id must be a string",
             ),
             (
                 "comments",

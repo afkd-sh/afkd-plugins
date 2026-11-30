@@ -1,4 +1,4 @@
-//! Read the `intake` kind's settings block — as afkd lowers it to JSON in `hello` — into a
+//! Read the `issue` kind's settings block — as afkd lowers it to JSON in `hello` — into a
 //! typed [`IntakeConfig`].
 //!
 //! afkd has already typed the block against the manifest before this plugin is spawned:
@@ -91,7 +91,7 @@ impl std::fmt::Debug for AuthConfig {
     }
 }
 
-/// A validated `intake` trigger configuration.
+/// A validated `issue` trigger configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct IntakeConfig {
     /// The keys of the teams issues are claimed from (`ENG`), in the order written; never
@@ -172,7 +172,7 @@ pub(crate) type Declared = (
     &'static [(&'static str, &'static str)],
 );
 
-/// The `intake` kind's settings as the manifest declares them, in its order: each name, its
+/// The `issue` kind's settings as the manifest declares them, in its order: each name, its
 /// `type`, and its other keys spelled as the manifest spells their values. afkd reads the
 /// manifest, never this: it is what `manifest.rs`'s test holds `afkd-plugin.toml` to, so the
 /// two cannot drift apart. afkd's own claim keys are not among them.

@@ -1,6 +1,6 @@
 # linear_api.py — what every script of the bundled `linear` skill shares.
 #
-# Each script is one of the plugin's actions (`linear.issue`, `linear.update_issue`, …) under
+# Each script is one of the plugin's actions (`linear.fetch_issue`, `linear.update_issue`, …) under
 # the action's name: it parses the action's parameters, does what the plugin does, and prints
 # what the action gives back, as JSON. This module holds the rest, once, each part a port of
 # the plugin's own: the requests and their paging (src/client.rs), an issue read whole and the
@@ -675,13 +675,13 @@ def issue(ref):
 
 
 def read_issue(ref):
-    """`linear.issue`: the handle of the issue `ref` names, an issue Linear does not hold
+    """`linear.fetch_issue`: the handle of the issue `ref` names, an issue Linear does not hold
     refused naming it and the workspace, as the plugin refuses it."""
     workspace = organization()[1]
     try:
         return issue(ref)
     except NotFound as e:
-        raise LinearError(f"issue: no issue {ref} in workspace {workspace}: {e}") from None
+        raise LinearError(f"fetch_issue: no issue {ref} in workspace {workspace}: {e}") from None
 
 
 # --- `issues`: ports of src/reads.rs -----------------------------------------------------

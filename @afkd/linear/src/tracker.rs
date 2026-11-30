@@ -1,4 +1,4 @@
-//! The mockable issue-tracker seam the `intake` kind drives, plus an in-memory mock tracker
+//! The mockable issue-tracker seam the `issue` kind drives, plus an in-memory mock tracker
 //! (`MockTracker`, test-only) for offline tests.
 //!
 //! The kind does network I/O, but its *logic* — the comment-based claim lock, the gates,

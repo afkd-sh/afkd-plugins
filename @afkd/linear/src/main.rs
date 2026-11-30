@@ -5,7 +5,7 @@
 //! replies and nothing else; every diagnostic and every success line goes to stderr, which
 //! afkd streams into the service log under `[@afkd/linear:err]`.
 //!
-//! The `intake` kind ([`issue`]) — `service(linear)` in a config — claims Linear teams'
+//! The `issue` kind ([`issue`]) — `service(linear)` in a config — claims Linear teams'
 //! issues one per run, by the scheme `@afkd/trello` claims cards with: a claim comment raced
 //! and settled on the issue, the same watermark, attempt and park comments, and the same
 //! journal keys, session threads, run env and brief. It talks to Linear's GraphQL API

@@ -1,5 +1,5 @@
 //! The plugin's state across calls, and one handler per call: the thin layer between afkd's
-//! wire ([`crate::wire`]) and the `intake` kind's vendor half ([`crate::issue`]).
+//! wire ([`crate::wire`]) and the `issue` kind's vendor half ([`crate::issue`]).
 //!
 //! **afkd runs the slots.** `on_claim` after a `poll` hands a unit over, and `on_done`,
 //! `on_park` or `on_fail` after its `finish`; each is passed the `linear.Workspace` the
@@ -48,7 +48,7 @@ use crate::wire::{
 use crate::writes::{self, WRITES};
 
 /// The one kind this plugin provides, its main one: `service(linear)` in a config.
-pub(crate) const LINEAR_KIND: &str = "intake";
+pub(crate) const LINEAR_KIND: &str = "issue";
 
 /// How many finished units' issues a post-run slot's `call`s can still reach. afkd sends
 /// them straight after `finish`, one unit at a time, so a handful would do; the rest is
@@ -677,7 +677,7 @@ mod tests {
             }
         }
 
-        /// The same, armed as the `intake` kind over `settings`.
+        /// The same, armed as the `issue` kind over `settings`.
         fn armed(settings: Value) -> Self {
             let mut f = Self::new();
             let hello = f.call(hello(settings));
@@ -784,10 +784,14 @@ mod tests {
                 "kind `card` is not provided by @afkd/linear".into(),
             ),
             (
+                with(&|r| r["kind"] = json!("intake")),
+                "kind `intake` is not provided by @afkd/linear".into(),
+            ),
+            (
                 with(&|r| {
                     r["settings"]["client_id"] = json!("app-id");
                 }),
-                "trigger intake: setting `api_key`: write api_key or client_id and \
+                "trigger issue: setting `api_key`: write api_key or client_id and \
                  client_secret, not both"
                     .into(),
             ),
@@ -795,7 +799,7 @@ mod tests {
                 with(&|r| {
                     r["settings"].as_object_mut().unwrap().remove("api_key");
                 }),
-                "trigger intake: setting `api_key`: needs api_key, or client_id and \
+                "trigger issue: setting `api_key`: needs api_key, or client_id and \
                  client_secret"
                     .into(),
             ),
@@ -805,26 +809,26 @@ mod tests {
                     s.remove("api_key");
                     s.insert("client_secret".into(), json!("s"));
                 }),
-                "trigger intake: setting `client_secret`: client_secret needs client_id".into(),
+                "trigger issue: setting `client_secret`: client_secret needs client_id".into(),
             ),
             (
                 with(&|r| {
                     r["settings"].as_object_mut().unwrap().remove("team");
                 }),
-                "trigger intake: setting `team`: `team` is required: name each team by its key"
+                "trigger issue: setting `team`: `team` is required: name each team by its key"
                     .into(),
             ),
             (
                 with(&|r| {
                     r["settings"].as_object_mut().unwrap().remove("claim_from");
                 }),
-                "trigger intake: setting `claim_from`: `claim_from` is required: name the \
+                "trigger issue: setting `claim_from`: `claim_from` is required: name the \
                  workflow state or states new issues are claimed from"
                     .into(),
             ),
             (
                 with(&|r| r["settings"]["only_cycle"] = json!(["zwölf"])),
-                "trigger intake: setting `only_cycle`: `only_cycle` expects cycle numbers, not \
+                "trigger issue: setting `only_cycle`: `only_cycle` expects cycle numbers, not \
                  \"zwölf\""
                     .into(),
             ),

@@ -213,7 +213,7 @@ fn hello_arms_and_lists_every_call_it_answers() {
 /// Each credential afkd let through that is not exactly one of an API key or an app's id
 /// and secret is refused at `hello`, naming the setting; so are a block without `team` or
 /// `claim_from` (which afkd refuses first), an `only_*` filter `issues` would refuse, and
-/// another kind.
+/// another kind: `card`, and `intake`, which this kind was called before it was `issue`.
 #[test]
 fn hello_refuses_each_wrong_auth_combination() {
     let t = team();
@@ -227,44 +227,44 @@ fn hello_refuses_each_wrong_auth_combination() {
     };
     for (kind, block, sentence) in [
         (
-            "intake",
+            "issue",
             with(
                 base.clone(),
                 json!({"client_id": CLIENT_ID, "client_secret": CLIENT_SECRET}),
             ),
-            "trigger intake: setting `api_key`: write api_key or client_id and client_secret, \
+            "trigger issue: setting `api_key`: write api_key or client_id and client_secret, \
              not both",
         ),
         (
-            "intake",
+            "issue",
             with(base.clone(), json!({"api_key": null})),
-            "trigger intake: setting `api_key`: needs api_key, or client_id and client_secret",
+            "trigger issue: setting `api_key`: needs api_key, or client_id and client_secret",
         ),
         (
-            "intake",
+            "issue",
             with(base.clone(), json!({"api_key": "", "client_id": CLIENT_ID})),
-            "trigger intake: setting `client_id`: client_id needs client_secret",
+            "trigger issue: setting `client_id`: client_id needs client_secret",
         ),
         (
-            "intake",
+            "issue",
             without(&["api_key"], json!({"client_secret": CLIENT_SECRET})),
-            "trigger intake: setting `client_secret`: client_secret needs client_id",
+            "trigger issue: setting `client_secret`: client_secret needs client_id",
         ),
         (
-            "intake",
+            "issue",
             without(&["team"], json!({})),
-            "trigger intake: setting `team`: `team` is required: name each team by its key",
+            "trigger issue: setting `team`: `team` is required: name each team by its key",
         ),
         (
-            "intake",
+            "issue",
             without(&["claim_from"], json!({})),
-            "trigger intake: setting `claim_from`: `claim_from` is required: name the \
+            "trigger issue: setting `claim_from`: `claim_from` is required: name the \
              workflow state or states new issues are claimed from",
         ),
         (
-            "intake",
+            "issue",
             with(base.clone(), json!({"only_parent": ["the epic 🧭"]})),
-            "trigger intake: setting `only_parent`: only_parent \"the epic 🧭\" is neither an \
+            "trigger issue: setting `only_parent`: only_parent \"the epic 🧭\" is neither an \
              identifier (ENG-123) nor a uuid",
         ),
         (
@@ -273,9 +273,9 @@ fn hello_refuses_each_wrong_auth_combination() {
             "kind `card` is not provided by @afkd/linear",
         ),
         (
-            "card",
+            "intake",
             base.clone(),
-            "kind `card` is not provided by @afkd/linear",
+            "kind `intake` is not provided by @afkd/linear",
         ),
     ] {
         let mut plugin = Plugin::spawn();

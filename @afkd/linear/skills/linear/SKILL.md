@@ -1,7 +1,7 @@
 ---
 name: linear
 description: Work the Linear issue this run works on, and the workspace around it — read an issue whole, find issues by any filter, read an issue's comments and the files it links, browse a team's states and labels; change an issue's title, description, state, place, priority, estimate, due date, assignee, delegate, project, milestone, cycle or parent; label it, relate it to another issue, archive it; comment on it with files, or reply in a thread; ask a question that parks the issue until a human replies, when it does not say enough to build or its premise does not hold; or file follow-up work you discovered as a new issue — where your run's instructions say, else in the team's backlog — instead of derailing onto it. Not for routine chatter.
-allowed-tools: Bash(*/issue.py *), Bash(*/issues.py *), Bash(*/comments.py *), Bash(*/states.py *), Bash(*/labels.py *), Bash(*/labels.py), Bash(*/files.py *), Bash(*/download_file.py *), Bash(*/create_issue.py *), Bash(*/update_issue.py *), Bash(*/add_label.py *), Bash(*/remove_label.py *), Bash(*/add_relation.py *), Bash(*/archive_issue.py *), Bash(*/create_comment.py *), Bash(*/ask.py *)
+allowed-tools: Bash(*/fetch_issue.py *), Bash(*/issues.py *), Bash(*/comments.py *), Bash(*/states.py *), Bash(*/labels.py *), Bash(*/labels.py), Bash(*/files.py *), Bash(*/download_file.py *), Bash(*/create_issue.py *), Bash(*/update_issue.py *), Bash(*/add_label.py *), Bash(*/remove_label.py *), Bash(*/add_relation.py *), Bash(*/archive_issue.py *), Bash(*/create_comment.py *), Bash(*/ask.py *)
 requires-executables: [python3]
 ---
 
@@ -31,7 +31,7 @@ takes a list is given once per item: `--labels Bug --labels "Needs Info"`.
 
 ## Read an issue
 
-!`"${CLAUDE_PLUGIN_ROOT}/skills/linear/issue.py" "$LINEAR_ISSUE"`
+!`"${CLAUDE_PLUGIN_ROOT}/skills/linear/fetch_issue.py" "$LINEAR_ISSUE"`
 
 It prints the issue whole: every field above, each list to its end. By its uuid an issue is
 read anew even after it moved team and took another identifier. An issue Linear does not
@@ -164,7 +164,7 @@ Each field given is set, and each one left out is left as it is:
 
 - `--title TEXT` — the whole title (the script refuses the placeholder).
 - `--description TEXT` or `--description_file PATH` — the **whole** description: read it
-  first with `issue.py`, make your change in that text, keeping every part you did not mean
+  first with `fetch_issue.py`, make your change in that text, keeping every part you did not mean
   to change, write the result into `$AFKD_SCRATCH_DIR`, and pass the file. `""` empties it.
 - `--files PATH` — beside a description: an absolute path put up and embedded after it.
 - `--state STATE` — a state of the issue's team; `--team KEY` beside a `--state` of that team

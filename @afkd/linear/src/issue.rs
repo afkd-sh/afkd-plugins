@@ -1,4 +1,4 @@
-//! The `intake` kind's **vendor half**: the Linear side of afkd's unit spine, `@afkd/trello`'s
+//! The `issue` kind's **vendor half**: the Linear side of afkd's unit spine, `@afkd/trello`'s
 //! card kind re-seated on teams' issues.
 //!
 //! afkd keeps the spine — the cadence, the queue lane, the claim journal, the attempt loop,
@@ -331,7 +331,7 @@ pub(crate) struct Identity {
     pub(crate) roster: Vec<String>,
 }
 
-/// The `intake` kind's vendor half: the tracker seam, the intake gates, the comment-lock
+/// The `issue` kind's vendor half: the tracker seam, the intake gates, the comment-lock
 /// claim and the brief.
 pub(crate) struct LinearUnits {
     tracker: Box<dyn Tracker>,
