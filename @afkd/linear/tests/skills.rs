@@ -190,7 +190,7 @@ impl Team {
 
     /// The issue the plugin reads by `id`, an identifier or a uuid.
     fn read(&self, id: &str) -> Value {
-        self.value("issue", json!({ "id": id }))
+        self.value("fetch_issue", json!({ "id": id }))
     }
 
     /// The handle `{id, key}` of the issue `id`, as afkd passes the plugin one.
@@ -305,26 +305,30 @@ fn rich(t: &Team) -> Vec<String> {
 }
 
 #[test]
-fn issue_prints_the_plugins_handle_by_identifier_or_uuid() {
+fn fetch_issue_prints_the_plugins_handle_by_identifier_or_uuid() {
     let t = team();
     rich(&t);
     let me = t.id(&t.issue);
     let plugin = t.read(&me);
     assert_eq!(plugin["fields"]["sub_issues"].as_array().unwrap().len(), 22);
     assert_eq!(plugin["fields"]["labels"].as_array().unwrap().len(), 21);
-    assert_eq!(t.json("issue.py", &[&me]), plugin);
-    assert_eq!(t.json("issue.py", &[&t.issue]), plugin, "by its uuid");
+    assert_eq!(t.json("fetch_issue.py", &[&me]), plugin);
+    assert_eq!(t.json("fetch_issue.py", &[&t.issue]), plugin, "by its uuid");
     assert!(
         t.sent("IssueChildren").len() >= 2,
         "each list read past its first page"
     );
 
-    let unknown = t.run("issue.py", &["ENG-999"]);
-    refused(&unknown, 1, &t.refusal("issue", json!({"id": "ENG-999"})));
+    let unknown = t.run("fetch_issue.py", &["ENG-999"]);
     refused(
         &unknown,
         1,
-        "issue: no issue ENG-999 in workspace acme: linear read issue: Entity not found",
+        &t.refusal("fetch_issue", json!({"id": "ENG-999"})),
+    );
+    refused(
+        &unknown,
+        1,
+        "fetch_issue: no issue ENG-999 in workspace acme: linear read issue: Entity not found",
     );
     t.done();
 }
@@ -1222,8 +1226,8 @@ fn every_script_is_an_action_with_a_leg_and_a_skill_section() {
             "create_comment.py",
             "create_issue.py",
             "download_file.py",
+            "fetch_issue.py",
             "files.py",
-            "issue.py",
             "issues.py",
             "labels.py",
             "remove_label.py",

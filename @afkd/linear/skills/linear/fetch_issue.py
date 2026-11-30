@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-# issue.py — `linear.issue`: one issue, by its identifier or its uuid.
+# fetch_issue.py — `linear.fetch_issue`: one issue, by its identifier or its uuid.
 #
 # It reads the issue whole, every list in it to its end, and prints its `linear.Issue` handle
-# as JSON, as the plugin's `issue` gives it back. By its uuid an issue is read anew even after
+# as JSON, as the plugin's `fetch_issue` gives it back. By its uuid an issue is read anew even after
 # it moved team and took another identifier. An issue Linear does not hold exits 1 naming it.
 # It reads LINEAR_API_URL and LINEAR_AUTHORIZATION.
 
