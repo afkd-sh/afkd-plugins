@@ -433,7 +433,8 @@ name = "Cycle"
   doc = "Whether it is the team's current cycle"
   type = "bool"
 
-# The one kind, `issue`, the main one, written `service(linear)` in a config:
+# The one kind, `issue`, the main one, written `service(linear)` in a config (afkd refuses
+# `service(linear.issue)`, the main kind written out):
 # Linear teams whose issues are claimed one per run. afkd's own claim keys, `every` and
 # `max_attempts`, are afkd's and not declared here.
 [[kind]]

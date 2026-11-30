@@ -1,6 +1,6 @@
 //! The gate that holds the **shipped `@afkd/linear` plugin** — a manifest v2 provider whose
-//! one kind, `issue`, is its main one, written `service(linear)`,
-//! shipped as a finished binary — to a real afkd: the `afkd` first on `PATH`, never a build,
+//! one kind, `issue`, is its main one, written `service(linear)` (afkd refuses
+//! `service(linear.issue)`, which a leg pins), shipped as a finished binary — to a real afkd: the `afkd` first on `PATH`, never a build,
 //! since a plugin is checked against the afkd it will meet ([`bin_path`]).
 //!
 //! - The **install** leg installs the tree the release holds and runs one issue through it
@@ -292,9 +292,13 @@ fn link_files(mut seeded: Seeded) -> Seeded {
     seeded
 }
 
-/// The head of the service the legs write: the main kind, by the plugin's name alone. afkd
-/// refuses the main kind written out (`service(linear.issue)`), so there is no other head.
+/// The head of the service the legs write: the main kind, by the plugin's name alone.
 const HEAD: &str = "service(linear)";
+
+/// The main kind written out, which the plugin's task asked to load alongside [`HEAD`]. The
+/// afkd this gate runs against refuses it at validate, so only
+/// [`the_main_kind_written_out_is_afkds_to_refuse`] writes it.
+const HEAD_LONG: &str = "service(linear.issue)";
 
 /// The service that drives the seeded issue, as `head` ([`HEAD`]), `home` its work dir, its credential and any gate
 /// written as `keys`. It writes no `every`, so the cadence is afkd's default and its first
@@ -810,6 +814,35 @@ fn refusal_leg_names_the_kind_in_the_daemons_report() {
         fake.invalid_requests(),
         Vec::<String>::new(),
         "requests Linear's schema refuses"
+    );
+}
+
+/// afkd refuses a plugin's main kind written out: `service(linear.issue)` is an error at
+/// validate, with the hint to write `service(linear)`, so the one kind loads only as
+/// `service(linear)` ([`HEAD`]). This pins afkd's sentence, so the day afkd accepts the long
+/// form this fails and the legs can drive an issue through [`HEAD_LONG`] as they do [`HEAD`].
+#[test]
+fn the_main_kind_written_out_is_afkds_to_refuse() {
+    let home = installed();
+    write_config(
+        home.path(),
+        &service(
+            HEAD_LONG,
+            home.path(),
+            "http://127.0.0.1:9",
+            &format!("api_key     \"{API_KEY}\""),
+            "",
+        ),
+    );
+    let (code, report) = validate(home.path());
+    assert_eq!(code, Some(1), "afkd refuses the long form:\n{report}");
+    assert!(
+        report.contains("linear.issue is the main kind of plugin linear"),
+        "afkd names the kind as the plugin's main one:\n{report}"
+    );
+    assert!(
+        report.contains("hint: write service(linear)"),
+        "afkd's hint is the short form:\n{report}"
     );
 }
 
