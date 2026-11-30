@@ -494,6 +494,8 @@ fn install_leg_places_the_plugin_and_runs_one_message_through_it() {
     assert_eq!(
         actions,
         [
+            "getFile",
+            "file",
             "setMessageReaction",
             "sendMessage",
             "editMessageText",
@@ -503,7 +505,7 @@ fn install_leg_places_the_plugin_and_runs_one_message_through_it() {
             "deleteMessage",
             "setMessageReaction",
         ],
-        "on_claim, the run's calls in order, then on_done"
+        "the poll downloads the message's photo, then on_claim, the run's calls in order, then on_done"
     );
     assert_eq!(
         fake.reaction(GROUP, MESSAGE),
