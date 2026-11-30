@@ -83,15 +83,16 @@ fn assert_handle_shape(handle: &Value) {
 
 // ---- hello ------------------------------------------------------------------------------
 
-/// A service with every setting arms, listing no optional call: a message has nothing to
-/// release, renew, watch or classify.
+/// A service with every setting arms, listing one optional call, `release`, which deletes the
+/// folder of the files a unit afkd hands back was handed over with: a message has nothing to
+/// renew, watch or classify.
 #[test]
-fn hello_arms_and_lists_no_optional_call() {
+fn hello_arms_and_lists_release() {
     let fake = FakeTelegram::start();
     let mut plugin = Plugin::spawn();
     assert_eq!(
         plugin.hello(settings(&fake)),
-        json!({"ok": true, "proto": 2})
+        json!({"ok": true, "proto": 2, "calls": ["release"]})
     );
     assert!(fake.seen().is_empty(), "arming sends nothing to Telegram");
     end(plugin, &fake);
@@ -192,8 +193,11 @@ fn a_poll_hands_over_the_first_message_a_listed_chat_sent() {
     );
     assert!(brief.contains("Replying to: message 4708"), "{brief}");
     assert!(
-        brief.contains("- photo, 1280x960, 102400 bytes: AgACAgQAAxkBAAISZ2cvPhoto_x"),
-        "{brief}"
+        brief.contains(
+            "Files, each fetched by its file id; one linked here is already in this folder:\n\
+             - photo, 1280x960, 102400 bytes: AgACAgQAAxkBAAISZ2cvPhoto_x"
+        ),
+        "no state_dir, so the file is not downloaded and is not linked: {brief}"
     );
     assert_eq!(
         fake.pending(),
@@ -223,6 +227,292 @@ fn a_poll_hands_over_the_first_message_a_listed_chat_sent() {
     let mut fresh = Plugin::armed(settings(&fake));
     assert_eq!(fresh.poll(), json!({"fire": false}));
     end(fresh, &fake);
+}
+
+// ---- files ------------------------------------------------------------------------------
+
+/// The photo the recorded message 4711 carries, its largest size.
+const PHOTO_ID: &str = "AgACAgQAAxkBAAISZ2cvPhoto_x";
+
+/// The PDF the messages of these legs carry.
+const PDF_ID: &str = "BQACAgQAAxkBAAISbmcvReport";
+
+/// The key of message `id` in `chat`.
+fn key_of(chat: i64, id: i64) -> String {
+    format!("telegram:{chat}/{id}")
+}
+
+/// A PDF's worth of bytes that are not text: a NUL, high bytes and a CRLF.
+fn pdf() -> Vec<u8> {
+    b"%PDF-1.7\n\x00\x01\xfe\xff stream\r\n\x80\x81endstream\n%%EOF\n".to_vec()
+}
+
+/// The recorded photo message 4711, carrying a `report.pdf` document as well, `size` bytes by
+/// its own account.
+fn photo_and_pdf(size: Option<u64>) -> Value {
+    let mut message = recorded(GROUP, 4711);
+    let mut document = json!({"file_name": "report.pdf", "mime_type": "application/pdf",
+                              "file_id": PDF_ID, "file_unique_id": "AgADpdf"});
+    if let Some(size) = size {
+        document["file_size"] = json!(size);
+    }
+    message["document"] = document;
+    message
+}
+
+/// Where the plugin downloads the files of the unit under `key`, under its `state_dir`.
+fn task_files(state: &TempDir, key: &str) -> std::path::PathBuf {
+    let safe = key.replace(':', "%3A").replace('/', "%2F");
+    state.path().join("task-files").join(safe)
+}
+
+/// The file of `unit` that lands at `path`.
+fn unit_file<'a>(unit: &'a Value, path: &str) -> &'a Value {
+    unit["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["path"] == path)
+        .unwrap_or_else(|| panic!("no file at {path}: {}", unit["files"]))
+}
+
+/// The names in `dir`, sorted: a temp file a write left would show here.
+fn names_in(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+/// A delivered message carrying a photo and a PDF is handed over with both downloaded: the
+/// unit's files hold the brief and the two, each copied from where the plugin wrote it, byte
+/// for byte; the brief links each by its relative name and still lists its file id; and
+/// `finish` deletes the folder.
+#[test]
+fn a_photo_and_a_pdf_are_downloaded_and_linked() {
+    let fake = FakeTelegram::start();
+    let (photo, pdf) = (png(), pdf());
+    fake.seed_file(PHOTO_ID, &photo);
+    fake.seed_file(PDF_ID, &pdf);
+    fake.deliver(photo_and_pdf(Some(pdf.len() as u64)));
+    let state = TempDir::new("state");
+    let mut plugin = Plugin::armed_in(settings(&fake), state.path());
+
+    let reply = plugin.poll();
+    assert_eq!(reply["fire"], true, "{reply}");
+    let unit = &reply["unit"];
+    let key = key_of(GROUP, 4711);
+    let dir = task_files(&state, &key);
+    assert_eq!(unit["files"].as_array().unwrap().len(), 3, "{unit}");
+    for (path, bytes) in [("task/photo.jpg", &photo), ("task/report.pdf", &pdf)] {
+        let file = unit_file(unit, path);
+        let from = file["from"].as_str().expect("a file copied from a path");
+        assert!(file.get("text").is_none(), "{file}");
+        assert!(std::path::Path::new(from).is_absolute(), "{from}");
+        assert_eq!(
+            std::path::Path::new(from).parent(),
+            Some(dir.as_path()),
+            "{from}"
+        );
+        assert_eq!(&std::fs::read(from).unwrap(), bytes, "{path}");
+    }
+    let brief = unit_file(unit, "task/README.md")["text"].as_str().unwrap();
+    assert!(
+        brief.contains(&format!(
+            "- photo ![photo.jpg](<photo.jpg>), 1280x960, 102400 bytes: {PHOTO_ID}\n"
+        )),
+        "{brief}"
+    );
+    assert!(
+        brief.contains(&format!(
+            "- document [report.pdf](<report.pdf>), {} bytes: {PDF_ID}\n",
+            pdf.len()
+        )),
+        "{brief}"
+    );
+    assert_eq!(unit["fields"]["files"], json!([PDF_ID, PHOTO_ID]));
+    assert_eq!(
+        names_in(&dir),
+        ["photo.jpg", "report.pdf"],
+        "no temp file is left"
+    );
+    assert_eq!(fake.calls("getFile").len(), 2);
+
+    assert_eq!(plugin.finish_unit(&key), json!({"ok": true}));
+    assert!(!dir.exists(), "finish deletes the folder");
+    let stderr = end(plugin, &fake);
+    assert_eq!(stderr, "", "nothing was left out, so nothing is said");
+}
+
+/// `release` deletes the folder of a unit afkd hands back and answers `{"released": null}`:
+/// no claim on Telegram is left to release. A key it never handed over is released all the
+/// same, and a key that is not a name is no path.
+#[test]
+fn release_deletes_the_folder_and_answers_null() {
+    let fake = FakeTelegram::start();
+    fake.seed_file(PHOTO_ID, &png());
+    fake.seed_file(PDF_ID, &pdf());
+    fake.deliver(photo_and_pdf(None));
+    let state = TempDir::new("state");
+    let mut plugin = Plugin::armed_in(settings(&fake), state.path());
+    assert_eq!(plugin.poll()["fire"], true);
+    let key = key_of(GROUP, 4711);
+    let dir = task_files(&state, &key);
+    assert!(dir.is_dir());
+
+    assert_eq!(plugin.release(&key), json!({"released": null}));
+    assert!(!dir.exists(), "release deletes the folder");
+    assert_eq!(
+        plugin.release(&key),
+        json!({"released": null}),
+        "a second release finds nothing and is fine"
+    );
+    let elsewhere = state.path().join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    assert_eq!(plugin.release("../../elsewhere"), json!({"released": null}));
+    assert!(elsewhere.is_dir(), "a key is one file name, never a path");
+    let stderr = end(plugin, &fake);
+    assert_eq!(stderr, "");
+}
+
+/// A file over the 20 MB a bot may fetch — by the message's own size, or by Telegram's
+/// refusal when the message gave none — is left out with a line naming the message, the file
+/// id and why, and the message is still handed over with the file's id in its brief.
+#[test]
+fn a_file_over_the_cap_is_left_out_and_the_message_is_still_handed_over() {
+    let fake = FakeTelegram::start();
+    fake.seed_file(PHOTO_ID, &png());
+    fake.seed_big_file(PDF_ID);
+    fake.deliver(photo_and_pdf(Some(common::fake::FETCH_CAP + 1)));
+    let mut undeclared = recorded(GROUP, 4712);
+    undeclared["document"] = json!({"file_name": "huge.bin", "file_id": "BQACundeclared",
+                                    "file_unique_id": "AgADhuge"});
+    fake.seed_big_file("BQACundeclared");
+    fake.deliver(undeclared);
+    let state = TempDir::new("state");
+    let mut plugin = Plugin::armed_in(settings(&fake), state.path());
+
+    let reply = plugin.poll();
+    let unit = &reply["unit"];
+    assert_eq!(unit["id"], "4711");
+    assert_eq!(
+        unit["files"].as_array().unwrap().len(),
+        2,
+        "the brief and the photo: {unit}"
+    );
+    unit_file(unit, "task/photo.jpg");
+    let brief = unit_file(unit, "task/README.md")["text"].as_str().unwrap();
+    assert!(
+        brief.contains(&format!(
+            "- document report.pdf, {} bytes: {PDF_ID}\n",
+            common::fake::FETCH_CAP + 1
+        )),
+        "{brief}"
+    );
+    assert!(brief.contains("![photo.jpg](<photo.jpg>)"), "{brief}");
+    assert!(!brief.contains("[report.pdf]"), "{brief}");
+    assert_eq!(
+        fake.calls("getFile").len(),
+        1,
+        "a file over the cap by its size is not asked for"
+    );
+    let said = plugin.stderr_soon(PDF_ID);
+    assert!(
+        said.contains(&format!(
+            "message 4711 in chat {GROUP}: the document {PDF_ID} is not downloaded"
+        )),
+        "{said}"
+    );
+    assert!(said.contains("over the 20971520"), "{said}");
+
+    let reply = plugin.poll();
+    let unit = &reply["unit"];
+    assert_eq!(unit["id"], "4712");
+    assert_eq!(unit["files"].as_array().unwrap().len(), 1, "{unit}");
+    let brief = unit["files"][0]["text"].as_str().unwrap();
+    assert!(brief.contains(": BQACundeclared\n"), "{brief}");
+    let said = plugin.stderr_soon("Telegram refused it: Bad Request: file is too big");
+    assert!(said.contains("the document BQACundeclared"), "{said}");
+    assert!(said.contains("message 4712"), "{said}");
+    end(plugin, &fake);
+}
+
+/// A file whose `getFile` Telegram fails is left out the same way, and the folder, with
+/// nothing in it, is still deleted by `finish`.
+#[test]
+fn a_file_telegram_will_not_hand_over_is_left_out_with_a_line() {
+    let fake = FakeTelegram::start();
+    fake.seed_file(PHOTO_ID, &png());
+    fake.seed_file(PDF_ID, &pdf());
+    fake.fail("getFile", "internal");
+    fake.deliver(photo_and_pdf(None));
+    let state = TempDir::new("state");
+    let mut plugin = Plugin::armed_in(settings(&fake), state.path());
+
+    let reply = plugin.poll();
+    assert_eq!(reply["fire"], true, "{reply}");
+    let unit = &reply["unit"];
+    assert_eq!(unit["files"].as_array().unwrap().len(), 1, "{unit}");
+    assert_eq!(unit["files"][0]["path"], "task/README.md");
+    let brief = unit["files"][0]["text"].as_str().unwrap();
+    assert!(
+        brief.contains(&format!("- document report.pdf: {PDF_ID}\n")),
+        "{brief}"
+    );
+    assert!(brief.contains(&format!("bytes: {PHOTO_ID}\n")), "{brief}");
+    assert!(!brief.contains("](<"), "{brief}");
+    let said = plugin.stderr_lines_soon(2);
+    for id in [PHOTO_ID, PDF_ID] {
+        assert!(
+            said.contains(&format!("{id} is not downloaded"))
+                && said.contains("Telegram refused it: Internal Server Error"),
+            "{said}"
+        );
+    }
+    assert!(said.contains("message 4711"), "{said}");
+
+    let key = key_of(GROUP, 4711);
+    assert_eq!(plugin.finish_unit(&key), json!({"ok": true}));
+    assert!(!task_files(&state, &key).exists());
+    end(plugin, &fake);
+}
+
+/// With no `state_dir` from afkd nothing is fetched: the unit carries the brief alone, which
+/// keeps the file ids, and a line says why. `finish` and `release` are no-ops, an unarmed
+/// plugin's too.
+#[test]
+fn with_no_state_dir_nothing_is_fetched() {
+    let fake = FakeTelegram::start();
+    fake.seed_file(PHOTO_ID, &png());
+    fake.seed_file(PDF_ID, &pdf());
+    fake.deliver(photo_and_pdf(None));
+    let mut plugin = Plugin::armed(settings(&fake));
+
+    let reply = plugin.poll();
+    assert_eq!(reply["fire"], true, "{reply}");
+    let unit = &reply["unit"];
+    assert_eq!(unit["files"].as_array().unwrap().len(), 1, "{unit}");
+    let brief = unit["files"][0]["text"].as_str().unwrap();
+    assert!(brief.contains(&format!(": {PDF_ID}\n")), "{brief}");
+    assert!(brief.contains(&format!("bytes: {PHOTO_ID}\n")), "{brief}");
+    assert!(!brief.contains("](<"), "{brief}");
+    assert!(fake.calls("getFile").is_empty());
+    let said = plugin.stderr_soon("no state_dir");
+    assert!(
+        said.contains("message 4711") && said.contains("its files are not downloaded"),
+        "{said}"
+    );
+    let key = key_of(GROUP, 4711);
+    assert_eq!(plugin.finish_unit(&key), json!({"ok": true}));
+    assert_eq!(plugin.release(&key), json!({"released": null}));
+    end(plugin, &fake);
+
+    let mut unarmed = Plugin::spawn();
+    assert_eq!(unarmed.finish_unit(&key), json!({"ok": true}));
+    assert_eq!(unarmed.release(&key), json!({"released": null}));
+    end(unarmed, &fake);
 }
 
 /// Nothing pending is an idle beat.

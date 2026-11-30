@@ -20,6 +20,7 @@ mod action;
 mod botapi;
 mod client;
 mod common;
+mod file;
 #[cfg(test)]
 #[path = "../tests/common/form.rs"]
 mod form;
@@ -40,6 +41,10 @@ use crate::plugin::{Answer, Plugin};
 
 /// The brief at the scratch directory's root, which afkd writes framed.
 pub(crate) const TASK_FILE: &str = "task/README.md";
+
+/// The folder a run's files are in, which afkd writes the brief into and copies every file
+/// a unit lists into.
+pub(crate) const TASK_DIR: &str = "task";
 
 fn main() {
     let mut plugin = Plugin::new(Box::new(SystemClock), Box::new(StderrDiag));

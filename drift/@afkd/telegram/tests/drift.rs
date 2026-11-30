@@ -8,6 +8,10 @@
 //!   declares and the env the plugin hands it, replies, edits the reply it got back, sends a
 //!   file, fetches the message's photo and deletes the reply, and its `on_done` reacts again;
 //!   a message from a chat the service does not list starts nothing.
+//! - The **files** leg delivers a message carrying a photo and a `report.pdf` document, each
+//!   seeded with binary bytes: its run finds both in `task/` byte for byte and `README.md`
+//!   linking each by relative path, no temp file is left, the plugin's folder of the files is
+//!   gone once the message is done, and the daemon drains clean.
 //! - The **per-call** leg runs an interval service that sends a text and edits the message it
 //!   got back, as the bot the plugin's settings file names.
 //! - The **validate** legs hold `afkd validate` to a `service(telegram)` that writes every
@@ -557,6 +561,140 @@ fn install_leg_places_the_plugin_and_runs_one_message_through_it() {
         !stderr.contains("rm -rf"),
         "a skipped message's text is never logged:\n{stderr}"
     );
+}
+
+/// The PDF the document of the files leg's message carries, and its file id.
+const REPORT: &str = "BQACAgQAAxkBAAISbmcvReport";
+
+/// What the files leg's run writes its findings to, under the service's work dir: a line for
+/// each file it compared with the seeded bytes and for each link it looked for in the README.
+const CHECKS: &str = "checks.txt";
+
+/// Where the files leg's run lists what `task/` holds, under the service's work dir.
+const LISTING: &str = "listing.txt";
+
+/// The image the files leg seeds: a PNG's signature, a NUL, a CR LF, bytes that are no UTF-8
+/// and a `--` run — nothing a text transport would hand back whole.
+const IMAGE: &[u8] = b"\x89PNG\r\n\x1a\n\0\xff\xfe--afkd--\r\n\x00end";
+
+/// The PDF the files leg seeds: its header, a binary comment line and a NUL.
+const PDF: &[u8] = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\r\n\0trailer\n%%EOF";
+
+/// The files leg's service: a run that compares `task/photo.jpg` and `task/report.pdf` with
+/// the bytes seeded under `expected`, looks for the two relative links in `task/README.md`,
+/// and lists `task/`, each into the work dir. A finding is written and never fails the run, so
+/// the leg reads every one and names what differs. `on_done` marks the unit finished.
+fn files_service(home: &Path, expected: &Path, base_url: &str) -> String {
+    format!(
+        r#"import "afkd"
+import "@afkd/telegram"
+
+ops :: service(telegram) {{
+  token     "{TOKEN}"
+  chats     "{GROUP}", "{PRIVATE}"
+  base_url  "{base_url}"
+  work_dir  "{home}"
+
+  on_run proc(run: afkd.Run, message: telegram.Message) {{
+    $ for f in photo.jpg report.pdf; do if cmp -s "$AFKD_SCRATCH_DIR/task/$f" "{expected}/$f"; then echo "$f identical" >> {CHECKS}; else echo "$f differs" >> {CHECKS}; fi; done
+    $ if grep -qF '![photo.jpg](<photo.jpg>)' "$AFKD_SCRATCH_DIR/task/README.md"; then echo readme-image >> {CHECKS}; else echo readme-image-missing >> {CHECKS}; fi
+    $ if grep -qF '[report.pdf](<report.pdf>)' "$AFKD_SCRATCH_DIR/task/README.md"; then echo readme-pdf >> {CHECKS}; else echo readme-pdf-missing >> {CHECKS}; fi
+    $ ls -A "$AFKD_SCRATCH_DIR/task" | LC_ALL=C sort >> {LISTING}
+  }}
+
+  on_done proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {{
+    $ echo done >> {DONE}
+  }}
+}}
+"#,
+        home = home.display(),
+        expected = expected.display()
+    )
+}
+
+/// Everything held in any `task-files` folder under `root`, the plugin's own state directory
+/// among it: the paths of the entries inside. A folder that vanishes mid-walk is read as empty,
+/// since the daemon is still moving things under `root`.
+fn held_in_task_files(root: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, inside: bool, out: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if inside {
+                out.push(path.clone());
+            }
+            if path.is_dir() {
+                let named = path.file_name().is_some_and(|name| name == "task-files");
+                walk(&path, inside || named, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, false, &mut out);
+    out
+}
+
+/// A group message carrying a photo and a `report.pdf` document: the recorded message 4711,
+/// with the document added.
+fn photo_and_pdf() -> serde_json::Value {
+    let mut message = recorded(GROUP, MESSAGE);
+    message["document"] = json!({"file_name": "report.pdf", "mime_type": "application/pdf",
+                                 "file_id": REPORT, "file_unique_id": "AgADpdf",
+                                 "file_size": PDF.len()});
+    message
+}
+
+/// A claimed message carrying an image and a PDF runs, on a real daemon, with both in `task/`
+/// byte for byte what was seeded, and `README.md` linking each by relative path — the photo
+/// embedded; once the message is done the plugin's folder of the unit's files is gone, no temp
+/// file was left in `task/`, and the daemon drains clean.
+#[test]
+fn files_leg_a_claimed_message_runs_with_the_image_and_pdf_it_carries_in_task() {
+    let home = installed();
+    let home = home.path();
+    let fake = FakeTelegram::start();
+    fake.seed_file(PHOTO, IMAGE);
+    fake.seed_file(REPORT, PDF);
+    fake.deliver(photo_and_pdf());
+    let expected = home.join("expected");
+    std::fs::create_dir_all(&expected).expect("mk the expected dir");
+    std::fs::write(expected.join("photo.jpg"), IMAGE).expect("write the seeded image");
+    std::fs::write(expected.join("report.pdf"), PDF).expect("write the seeded pdf");
+    write_config(home, &files_service(home, &expected, fake.base_url()));
+    let (code, report) = validate(home);
+    assert_eq!(code, Some(0), "the service validates:\n{report}");
+
+    let daemon = spawn_headless_streaming(home, &[]);
+    wait_for(home, &fake, &daemon, "the message is run and done", || {
+        home.join(DONE).exists()
+    });
+    assert_eq!(
+        read(&home.join(CHECKS)),
+        "photo.jpg identical\nreport.pdf identical\nreadme-image\nreadme-pdf\n",
+        "{}",
+        dump(home, &fake, &daemon)
+    );
+    let listing = read(&home.join(LISTING));
+    let held: Vec<&str> = listing.lines().collect();
+    for name in ["README.md", "photo.jpg", "report.pdf"] {
+        assert!(held.contains(&name), "task/ holds {name}: {held:?}");
+    }
+    assert!(
+        held.iter().all(|name| !name.starts_with('.')),
+        "no temp file is left in task/: {held:?}"
+    );
+    wait_for(
+        home,
+        &fake,
+        &daemon,
+        "the plugin's folder of the unit's files is deleted",
+        || held_in_task_files(&state_dir(home)).is_empty(),
+    );
+    assert_eq!(
+        fake.calls("getFile").len(),
+        2,
+        "each file was fetched once, and no more"
+    );
+    drain(daemon, &fake);
 }
 
 /// The per-call leg's service: an interval service, run by hand, that sends a text and edits
