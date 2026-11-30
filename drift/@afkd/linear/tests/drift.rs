@@ -1,5 +1,5 @@
 //! The gate that holds the **shipped `@afkd/linear` plugin** — a manifest v2 provider whose
-//! one kind, `issue`, is its main one, written `service(linear)` or `service(linear.issue)`,
+//! one kind, `issue`, is its main one, written `service(linear)`,
 //! shipped as a finished binary — to a real afkd: the `afkd` first on `PATH`, never a build,
 //! since a plugin is checked against the afkd it will meet ([`bin_path`]).
 //!
@@ -10,10 +10,9 @@
 //!   workspace and moving it to Done, and `on_done` commenting on the finished issue with
 //!   `create_comment`, every request with the service's key; the **app** leg does the same as
 //!   an OAuth app, on a token the plugin fetched, claiming the issue nobody delegated with
-//!   `only_delegate "me", "none"` and delegating it to the app from `on_claim`; the **kind
-//!   name** leg does the same through a `service(linear.issue)`, and the **refusal** leg
-//!   starts a daemon on one whose `only_parent` the plugin refuses at arming, and reads the
-//!   refusal under the name `@afkd/linear.issue` in the daemon's report.
+//!   `only_delegate "me", "none"` and delegating it to the app from `on_claim`; the **refusal**
+//!   leg starts a daemon on a `service(linear)` whose `only_parent` the plugin refuses at
+//!   arming, and reads the refusal under the name `@afkd/linear.issue` in the daemon's report.
 //! - The **reads** leg runs an interval service by hand whose run reads a workspace through
 //!   children afkd starts for each call — the viewer, the teams, a team's issues, an issue's
 //!   comments and files and a file downloaded — and reads the issue again once it has moved
@@ -293,15 +292,11 @@ fn link_files(mut seeded: Seeded) -> Seeded {
     seeded
 }
 
-/// The head of the service the legs write unless one names the kind: the main kind, by the
-/// plugin's name alone.
+/// The head of the service the legs write: the main kind, by the plugin's name alone. afkd
+/// refuses the main kind written out (`service(linear.issue)`), so there is no other head.
 const HEAD: &str = "service(linear)";
 
-/// The head that names the kind as well, `issue`.
-const HEAD_KIND: &str = "service(linear.issue)";
-
-/// The service that drives the seeded issue, as `head` (`service(linear)` or
-/// `service(linear.issue)`), `home` its work dir, its credential and any gate
+/// The service that drives the seeded issue, as `head` ([`HEAD`]), `home` its work dir, its credential and any gate
 /// written as `keys`. It writes no `every`, so the cadence is afkd's default and its first
 /// beat is at once. `on_claim` writes the state it claimed from, moves the issue to In
 /// Progress through the workspace it is passed and writes the state that gave back, then runs
@@ -763,23 +758,8 @@ fn app_auth_leg_runs_one_issue_with_a_fetched_token() {
     );
 }
 
-/// The kind is `issue`, and the main one: a `service(linear.issue)` validates, claims the
-/// issue, runs it and finishes it as the install leg's `service(linear)` does.
-#[test]
-fn kind_name_leg_runs_one_issue_through_service_linear_issue() {
-    let home = installed();
-    let seeded = drive_one_issue(
-        HEAD_KIND,
-        home.path(),
-        &format!("api_key    \"{API_KEY}\""),
-        "",
-    );
-    assert_eq!(read(&home.path().join(AUTH)), format!("{API_KEY}\n"));
-    assert_eq!(seeded.fake.token_fetches(), 0, "a key fetches no token");
-}
-
-/// A `service(linear.issue)` whose `only_parent` the plugin refuses at arming — afkd types it
-/// as a list of text, so the config validates — is reported under the kind's name,
+/// A `service(linear)` whose `only_parent` the plugin refuses at arming — afkd types it as a
+/// list of text, so the config validates — is reported under the kind's name,
 /// `@afkd/linear.issue`, with the plugin's own sentence, `trigger issue: …`.
 #[test]
 fn refusal_leg_names_the_kind_in_the_daemons_report() {
@@ -789,7 +769,7 @@ fn refusal_leg_names_the_kind_in_the_daemons_report() {
     write_config(
         home.path(),
         &service(
-            HEAD_KIND,
+            HEAD,
             home.path(),
             fake.base_url(),
             &format!("api_key     \"{API_KEY}\"\n  only_parent \"the epic 🧭\""),

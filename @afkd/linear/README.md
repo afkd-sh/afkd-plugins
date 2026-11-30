@@ -196,8 +196,8 @@ The last two are afkd's own, read by afkd for every kind that claims its work. E
 is the [`linear.issues` filter](#linearissuess-filters) of the name after `only_`, typed and
 read as that filter is, and refused at arming as `issues` refuses it, ``trigger issue:
 setting `only_parent`: only_parent "the epic" is neither an identifier (ENG-123) nor a
-uuid``. The kind is `issue`, the main one, so `service(linear)` and `service(linear.issue)`
-both name it, and afkd labels its errors `@afkd/linear.issue`.
+uuid``. The kind is `issue`, the plugin's main one, so it is written `service(linear)` (afkd
+refuses the main kind written out), and afkd labels its errors `@afkd/linear.issue`.
 
 The service's slots are code ([reference §10.3](https://afkd.sh/docs/reference/#103-slots)), each a `proc`
 passed the run (all but `on_claim`, which runs before one exists), the workspace, the claimed
