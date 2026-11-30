@@ -360,7 +360,7 @@ import "svc:interval"
 import "@afkd_cloud/board" as afkd_board
 
 TRAIN :: afkd_board.Board{ key: "afk_board_train-0123456789" }
-OPS  :: afkd_board.Board{ key: "afk_board_ops-0123456789", base_url: "http://127.0.0.1:8088" }
+OPS   :: afkd_board.Board{ key: "afk_board_ops-0123456789", base_url: "http://127.0.0.1:8088" }
 
 nightly :: service(interval) {
   every    1h
