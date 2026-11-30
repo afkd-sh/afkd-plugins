@@ -1,7 +1,7 @@
 //! The gate that holds the **shipped `@afkd/linear` plugin** — a manifest v2 provider whose
-//! main kind is `service(linear)`, shipped as a finished binary — to a real afkd: the `afkd`
-//! first on `PATH`, never a build, since a plugin is checked against the afkd it will meet
-//! ([`bin_path`]).
+//! one kind, `issue`, is its main one, written `service(linear)` or `service(linear.issue)`,
+//! shipped as a finished binary — to a real afkd: the `afkd` first on `PATH`, never a build,
+//! since a plugin is checked against the afkd it will meet ([`bin_path`]).
 //!
 //! - The **install** leg installs the tree the release holds and runs one issue through it
 //!   on a real daemon with an API key, every slot passed the `linear.Workspace` the service's
@@ -10,7 +10,10 @@
 //!   workspace and moving it to Done, and `on_done` commenting on the finished issue with
 //!   `create_comment`, every request with the service's key; the **app** leg does the same as
 //!   an OAuth app, on a token the plugin fetched, claiming the issue nobody delegated with
-//!   `only_delegate "me", "none"` and delegating it to the app from `on_claim`.
+//!   `only_delegate "me", "none"` and delegating it to the app from `on_claim`; the **kind
+//!   name** leg does the same through a `service(linear.issue)`, and the **refusal** leg
+//!   starts a daemon on one whose `only_parent` the plugin refuses at arming, and reads the
+//!   refusal under the name `@afkd/linear.issue` in the daemon's report.
 //! - The **reads** leg runs an interval service by hand whose run reads a workspace through
 //!   children afkd starts for each call — the viewer, the teams, a team's issues, an issue's
 //!   comments and files and a file downloaded — and reads the issue again once it has moved
@@ -290,7 +293,15 @@ fn link_files(mut seeded: Seeded) -> Seeded {
     seeded
 }
 
-/// The service that drives the seeded issue, `home` its work dir, its credential and any gate
+/// The head of the service the legs write unless one names the kind: the main kind, by the
+/// plugin's name alone.
+const HEAD: &str = "service(linear)";
+
+/// The head that names the kind as well, `issue`.
+const HEAD_KIND: &str = "service(linear.issue)";
+
+/// The service that drives the seeded issue, as `head` (`service(linear)` or
+/// `service(linear.issue)`), `home` its work dir, its credential and any gate
 /// written as `keys`. It writes no `every`, so the cadence is afkd's default and its first
 /// beat is at once. `on_claim` writes the state it claimed from, moves the issue to In
 /// Progress through the workspace it is passed and writes the state that gave back, then runs
@@ -302,12 +313,12 @@ fn link_files(mut seeded: Seeded) -> Seeded {
 /// `on_done` writes the title and comments on the finished issue. It keeps every run,
 /// because [`drive_one_issue`] counts the finished run's dir, where the default `keep_runs
 /// on_fail` leaves nothing of a clean run.
-fn service(home: &Path, base_url: &str, keys: &str, claim: &str) -> String {
+fn service(head: &str, home: &Path, base_url: &str, keys: &str, claim: &str) -> String {
     format!(
         r#"import "afkd"
 import "@afkd/linear"
 
-widgets :: service(linear) {{
+widgets :: {head} {{
   {keys}
   base_url   "{base_url}"
   team       "{TEAM}"
@@ -484,7 +495,8 @@ fn read(path: &Path) -> String {
 }
 
 /// Drive the seeded issue through the plugin, installed in `home`, on a real daemon, its
-/// service writing `keys` and its `on_claim` running `claim` (see [`service`]): it is
+/// service headed `head`, writing `keys` and its `on_claim` running `claim` (see
+/// [`service`]): it is
 /// **claimed** (the claim comment, and `on_claim` read its state and moved it through the
 /// workspace it is passed), **run** (its run dir is named for the issue, its task carries
 /// the issue and its thread whole, and `on_run` read the fields of its handle, the endpoint
@@ -493,11 +505,11 @@ fn read(path: &Path) -> String {
 /// the claim released, and `on_done` read its title and commented on it through the
 /// workspace), and the daemon then drains clean.
 /// Returns the seeded team, for the leg's own checks.
-fn drive_one_issue(home: &Path, keys: &str, claim: &str) -> Seeded {
+fn drive_one_issue(head: &str, home: &Path, keys: &str, claim: &str) -> Seeded {
     let seeded = link_files(seed());
     let linked = seeded.linked.as_ref().expect("the files are linked");
     let (fake, issue) = (&seeded.fake, seeded.issue.as_str());
-    write_config(home, &service(home, fake.base_url(), keys, claim));
+    write_config(home, &service(head, home, fake.base_url(), keys, claim));
     let (code, report) = validate(home);
     assert_eq!(code, Some(0), "the service validates:\n{report}");
 
@@ -671,7 +683,7 @@ fn install_leg_places_the_plugin_and_runs_one_issue_through_it() {
         .mode();
     assert!(mode & 0o111 != 0, "{} is executable", exec.display());
 
-    let seeded = drive_one_issue(home.path(), &format!("api_key    \"{API_KEY}\""), "");
+    let seeded = drive_one_issue(HEAD, home.path(), &format!("api_key    \"{API_KEY}\""), "");
     assert_eq!(read(&home.path().join(AUTH)), format!("{API_KEY}\n"));
     let fake = &seeded.fake;
     assert_eq!(fake.token_fetches(), 0, "a key fetches no token");
@@ -700,6 +712,7 @@ fn install_leg_places_the_plugin_and_runs_one_issue_through_it() {
 fn app_auth_leg_runs_one_issue_with_a_fetched_token() {
     let home = installed();
     let seeded = drive_one_issue(
+        HEAD,
         home.path(),
         &format!(
             "client_id     \"{CLIENT_ID}\"\n  client_secret \"{CLIENT_SECRET}\"\n  \
@@ -747,6 +760,76 @@ fn app_auth_leg_runs_one_issue_with_a_fetched_token() {
         watermark.author,
         Author::User(fake.app_user()),
         "the app is the actor"
+    );
+}
+
+/// The kind is `issue`, and the main one: a `service(linear.issue)` validates, claims the
+/// issue, runs it and finishes it as the install leg's `service(linear)` does.
+#[test]
+fn kind_name_leg_runs_one_issue_through_service_linear_issue() {
+    let home = installed();
+    let seeded = drive_one_issue(
+        HEAD_KIND,
+        home.path(),
+        &format!("api_key    \"{API_KEY}\""),
+        "",
+    );
+    assert_eq!(read(&home.path().join(AUTH)), format!("{API_KEY}\n"));
+    assert_eq!(seeded.fake.token_fetches(), 0, "a key fetches no token");
+}
+
+/// A `service(linear.issue)` whose `only_parent` the plugin refuses at arming — afkd types it
+/// as a list of text, so the config validates — is reported under the kind's name,
+/// `@afkd/linear.issue`, with the plugin's own sentence, `trigger issue: …`.
+#[test]
+fn refusal_leg_names_the_kind_in_the_daemons_report() {
+    let home = installed();
+    let fake = FakeLinear::start();
+    fake.state("Todo", "unstarted");
+    write_config(
+        home.path(),
+        &service(
+            HEAD_KIND,
+            home.path(),
+            fake.base_url(),
+            &format!("api_key     \"{API_KEY}\"\n  only_parent \"the epic 🧭\""),
+            "",
+        ),
+    );
+    let (code, report) = validate(home.path());
+    assert_eq!(code, Some(0), "the service validates:\n{report}");
+
+    let daemon = spawn_headless_streaming(home.path(), &[]);
+    let name = "@afkd/linear.issue";
+    let sentence = "trigger issue: setting `only_parent`";
+    let reported = |daemon: &StreamingDaemon| {
+        format!(
+            "{}\n{}",
+            std::fs::read_to_string(daemon_log(home.path())).unwrap_or_default(),
+            daemon.stderr_so_far()
+        )
+    };
+    let deadline = Instant::now() + BUDGET;
+    while !(reported(&daemon).contains(name) && reported(&daemon).contains(sentence)) {
+        assert!(
+            Instant::now() < deadline,
+            "the report names {name} and carries {sentence:?} within {BUDGET:?}:\n{}",
+            reported(&daemon)
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let report = reported(&daemon);
+    assert!(
+        !report.contains("@afkd/linear.intake") && !report.contains("trigger intake"),
+        "nothing names the kind `intake`:\n{report}"
+    );
+
+    daemon.signal(libc::SIGINT);
+    daemon.reap(Duration::from_secs(10));
+    assert_eq!(
+        fake.invalid_requests(),
+        Vec::<String>::new(),
+        "requests Linear's schema refuses"
     );
 }
 
@@ -1038,19 +1121,19 @@ nightly :: service(interval) {{
       .ok(_) => {{ }}
       .err(e) => fail("linear.issues: #{{e.message}}")
     }}
-    match linear.issue(WS, "ENG-1") {{
+    match linear.fetch_issue(WS, "ENG-1") {{
       .ok(one) => {{
         $ echo #{{one.id}} #{{one.uuid}} #{{one.workspace}} #{{one.parent ?? "-"}}
-        match linear.issue(APP, one.uuid) {{
+        match linear.fetch_issue(APP, one.uuid) {{
           .ok(again) => {{
             if again != one {{
               $ echo #{{again.id}} is #{{one.id}} of another workspace
             }}
           }}
-          .err(e) => fail("linear.issue: #{{e.message}}")
+          .err(e) => fail("linear.fetch_issue: #{{e.message}}")
         }}
       }}
-      .err(e) => fail("linear.issue: #{{e.message}}")
+      .err(e) => fail("linear.fetch_issue: #{{e.message}}")
     }}
     match linear.me(APP) {{
       .ok(me) => {{
@@ -1153,11 +1236,11 @@ widgets :: service(linear) {{
       }}
       .err(e) => fail("linear.issues: #{{e.message}}")
     }}
-    match linear.issue(workspace, issue.uuid) {{
+    match linear.fetch_issue(workspace, issue.uuid) {{
       .ok(anew) => {{
         $ echo #{{anew.id}} #{{anew.state}}
       }}
-      .err(e) => fail("linear.issue: #{{e.message}}")
+      .err(e) => fail("linear.fetch_issue: #{{e.message}}")
     }}
   }}
 }}

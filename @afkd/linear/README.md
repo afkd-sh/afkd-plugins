@@ -138,7 +138,7 @@ library alone.
 
 | Script              | Does                               |
 |---------------------|------------------------------------|
-| `issue.py`          | `linear.issue`                     |
+| `fetch_issue.py`    | `linear.fetch_issue`               |
 | `issues.py`         | `linear.issues`                    |
 | `comments.py`       | `linear.comments`                  |
 | `states.py`         | `linear.states`                    |
@@ -194,9 +194,10 @@ develop :: service(linear) {
 
 The last two are afkd's own, read by afkd for every kind that claims its work. Each `only_*`
 is the [`linear.issues` filter](#linearissuess-filters) of the name after `only_`, typed and
-read as that filter is, and refused at arming as `issues` refuses it, ``trigger intake:
+read as that filter is, and refused at arming as `issues` refuses it, ``trigger issue:
 setting `only_parent`: only_parent "the epic" is neither an identifier (ENG-123) nor a
-uuid``.
+uuid``. The kind is `issue`, the main one, so `service(linear)` and `service(linear.issue)`
+both name it, and afkd labels its errors `@afkd/linear.issue`.
 
 The service's slots are code ([reference §10.3](https://afkd.sh/docs/reference/#103-slots)), each a `proc`
 passed the run (all but `on_claim`, which runs before one exists), the workspace, the claimed
@@ -629,7 +630,7 @@ A field that points at an issue carries its identifier, since a field cannot hol
 
 | Call                                  | Gives |
 |---------------------------------------|-------|
-| `linear.issue(ws, id)`                | the `linear.Issue` whose identifier or uuid `id` is, as Linear's own `issue(id:)` takes them, archived and trashed ones too; by its uuid, `linear.issue(ws, issue.uuid)`, it is read anew even after it moved team; none found is an `.err` naming it, `issue: no issue ENG-999 in workspace acme: linear read issue: Entity not found: Issue` |
+| `linear.fetch_issue(ws, id)`          | the `linear.Issue` whose identifier or uuid `id` is, as Linear's own `issue(id:)` takes them, archived and trashed ones too; by its uuid, `linear.fetch_issue(ws, issue.uuid)`, it is read anew even after it moved team; none found is an `.err` naming it, `fetch_issue: no issue ENG-999 in workspace acme: linear read issue: Entity not found: Issue` |
 | `linear.issues(ws, ~filters…)`        | `list[linear.Issue]` matching every filter given, workspace-wide unless `team` says |
 | `linear.comments(ws, issue)`          | `list[linear.Comment]`, oldest first, each reply right after the comment it answers |
 | `linear.me(ws)`                       | the `linear.User` the credential acts as |
@@ -641,6 +642,11 @@ A field that points at an issue carries its identifier, since a field cannot hol
 | `linear.cycles(ws, team)`             | `list[linear.Cycle]`, oldest first |
 | `linear.files(ws, issue)`             | `list[str]`: the urls of every file Linear hosts that its description and comments link, the description's first, then the comments' oldest first; a link in one of afkd's own control markers (any comment opening `[afkd-`: its claim, attempt, ran and park comments and a config's own notes) is left out, though `comments` returns the markers themselves |
 | `linear.download_file(ws, url, to)`   | nil; saves the file at `url` to the absolute path `to`, sending the credential Linear's file host asks for, and to no other host |
+
+Since 0.15.0 the read `linear.fetch_issue` is what was `linear.issue`, and its skill script
+`fetch_issue.py` what was `issue.py`: the plugin's one kind took the name `issue`, and a
+kind and an action cannot share a name. A config that calls `linear.issue(…)` writes
+`linear.fetch_issue(…)` now.
 
 A team is named by its key. An unknown one is refused by `states` and `cycles`, `linear
 resolve team: no team with the key 'QA'`, and matches nothing in a filter.
