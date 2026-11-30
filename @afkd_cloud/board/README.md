@@ -1,4 +1,4 @@
-# `@afkd/afkd_board`
+# `@afkd_cloud/board`
 
 A **provider** plugin for a board on [app.afkd.sh](https://app.afkd.sh), with one trigger kind,
 [`service(afkd_board)`](#serviceafkd_board): it claims the board's cards, one per run, and passes
@@ -16,12 +16,15 @@ It reads the board's HTTP API, which the site's README documents (*A board's API
 [`docs/plugins.md`](https://afkd.sh/docs/plugins/) for the wire it speaks, and
 [the afk language](https://afkd.sh/docs/reference/) for the configs that use it.
 
+Every config below imports it as `import "@afkd_cloud/board" as afkd_board`, which binds the name
+`afkd_board` by that `as`; a config may pick another name, and with no `as` the import binds `board`.
+
 It is a Rust program, released as a finished binary.
 
 ## Install it
 
 ```console
-$ afkd install @afkd/afkd_board
+$ afkd install @afkd_cloud/board
 ```
 
 afkd downloads the release built for this host's platform — `x86_64-linux` or
@@ -31,15 +34,15 @@ is: the manifest, the `afkd-afkd_board` binary, its `skills/` and the `LICENSE-M
 there. Installing it needs **afkd 0.2.714 or newer**, the first whose manifests take an
 `afkd.Run?` on an action's parameter, as every write's `run` is; every older floor (a handle's
 field typed as a `time`, a parameter typed as optional) comes with it. `afkd update
-@afkd/afkd_board` moves an installed copy onto the next release.
+@afkd_cloud/board` moves an installed copy onto the next release.
 
 From a checkout of this repository, build and pack it the way the release does, then name
 the packed directory:
 
 ```console
-$ cargo build --release --locked --manifest-path @afkd/afkd_board/Cargo.toml
-$ tools/pack-release afkd_board /tmp/afkd-release @afkd/afkd_board/target/release/afkd-afkd_board
-$ afkd install /tmp/afkd-release/afkd-afkd_board
+$ cargo build --release --locked --manifest-path @afkd_cloud/board/Cargo.toml
+$ tools/pack-release board /tmp/afkd-release @afkd_cloud/board/target/release/afkd-afkd_board
+$ afkd install /tmp/afkd-release/afkd_cloud-board
 ```
 
 The configs below are written in the afk language of **afkd 0.2.714 or newer**, which reads
@@ -57,7 +60,7 @@ as a config does anywhere else:
 ```conf
 import "afkd"
 import "std:env"
-import "@afkd/afkd_board"
+import "@afkd_cloud/board" as afkd_board
 
 develop :: service(afkd_board) {
   key           env.get("AFKD_BOARD_KEY") ?? fail("AFKD_BOARD_KEY is unset")
@@ -225,7 +228,7 @@ service's settings, so it reads the same from any service's run.
 import "afkd"
 import "std:env"
 import "svc:interval"
-import "@afkd/afkd_board"
+import "@afkd_cloud/board" as afkd_board
 
 TRAIN :: afkd_board.Board{ key: env.get("AFKD_BOARD_KEY") ?? fail("AFKD_BOARD_KEY is unset") }
 
@@ -380,7 +383,7 @@ change under the key's name. A write of a list takes no run.
 import "afkd"
 import "std:env"
 import "svc:interval"
-import "@afkd/afkd_board"
+import "@afkd_cloud/board" as afkd_board
 
 TRAIN :: afkd_board.Board{ key: env.get("AFKD_BOARD_KEY") ?? fail("AFKD_BOARD_KEY is unset") }
 
@@ -463,7 +466,7 @@ Lists are written by name, and a list write takes no run:
 import "afkd"
 import "std:env"
 import "svc:interval"
-import "@afkd/afkd_board"
+import "@afkd_cloud/board" as afkd_board
 
 TRAIN :: afkd_board.Board{ key: env.get("AFKD_BOARD_KEY") ?? fail("AFKD_BOARD_KEY is unset") }
 
@@ -499,7 +502,7 @@ is refused, naming both. Each card's comments and its checklist's done items are
 import "afkd"
 import "std:env"
 import "svc:interval"
-import "@afkd/afkd_board"
+import "@afkd_cloud/board" as afkd_board
 
 TRAIN :: afkd_board.Board{ key: env.get("AFKD_BOARD_KEY") ?? fail("AFKD_BOARD_KEY is unset") }
 OPS   :: afkd_board.Board{ key: env.get("AFKD_OPS_BOARD_KEY") ?? fail("AFKD_OPS_BOARD_KEY is unset") }
@@ -556,7 +559,7 @@ A handle read by two calls is `==` itself, since `==` compares the key:
 import "afkd"
 import "std:env"
 import "svc:interval"
-import "@afkd/afkd_board"
+import "@afkd_cloud/board" as afkd_board
 
 TRAIN :: afkd_board.Board{ key: env.get("AFKD_BOARD_KEY") ?? fail("AFKD_BOARD_KEY is unset") }
 

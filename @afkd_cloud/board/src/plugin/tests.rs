@@ -87,7 +87,7 @@ fn hello_lists_release_and_touches_no_board() {
 /// unarmed: the next `poll` ends the child.
 #[test]
 fn hello_refuses_what_the_kind_cannot_arm_with_saying_why() {
-    let identity = "afkd did not say which service this is; @afkd/afkd_board needs an afkd \
+    let identity = "afkd did not say which service this is; @afkd_cloud/board needs an afkd \
                     whose `hello` carries `service` and `owner`";
     let edit = |f: &Fixture, change: &dyn Fn(&mut Value)| {
         // A `hello` the case's change has altered.
@@ -109,7 +109,7 @@ fn hello_refuses_what_the_kind_cannot_arm_with_saying_why() {
         ),
         (
             &|h| h["kind"] = json!("intake"),
-            "kind `intake` is not provided by @afkd/afkd_board",
+            "kind `intake` is not provided by @afkd_cloud/board",
         ),
         (&|h| h["service"] = json!(""), identity),
         (&|h| h["owner"] = json!(""), identity),
@@ -123,7 +123,7 @@ fn hello_refuses_what_the_kind_cannot_arm_with_saying_why() {
             &|h| {
                 h.as_object_mut().unwrap().remove("state_dir");
             },
-            "afkd did not name the plugin's state directory; @afkd/afkd_board needs an afkd \
+            "afkd did not name the plugin's state directory; @afkd_cloud/board needs an afkd \
              whose `hello` carries `state_dir`",
         ),
         (
@@ -254,7 +254,7 @@ fn a_one_shot_call_is_served_or_refused_in_a_reply() {
     let unknown = f.call(json!({"call": "call", "proto": 2, "action": "block_card"}));
     assert_eq!(
         unknown["error"],
-        "no action `block_card`; @afkd/afkd_board has card, cards, comments, checklist, lists, \
+        "no action `block_card`; @afkd_cloud/board has card, cards, comments, checklist, lists, \
          labels, create_card, update_card, move_card, add_label, remove_label, add_item, \
          check_item, remove_item, mark_done, add_blocked_by, remove_blocked_by, create_comment, \
          archive_card, unarchive_card, delete_card, create_list, update_list and delete_list"

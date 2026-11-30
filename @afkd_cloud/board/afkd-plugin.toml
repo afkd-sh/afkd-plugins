@@ -1,5 +1,5 @@
-name = "@afkd/afkd_board"
-version = "0.4.0"
+name = "@afkd_cloud/board"
+version = "0.5.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -177,7 +177,8 @@ name = "Comment"
   doc = "The link to its card, since a comment has no address of its own"
   type = "str"
 
-# The one kind, `service(afkd_board)` in a config: a board whose cards are claimed one per run.
+# The one kind, `service(afkd_board)` in a config that imports the plugin with
+# `import "@afkd_cloud/board" as afkd_board`: a board whose cards are claimed one per run.
 # `key` and `base_url` are `Board`'s own fields, and are the `Board` every slot is passed. A card
 # is claimed by the `afkd/claimed` label, which comes off once the card's `on_done`, `on_park` or
 # `on_fail` has run, or at the next start after a crash.
