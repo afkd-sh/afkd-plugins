@@ -188,7 +188,21 @@ message does not carry:
 **What a run gets.** The run's thread is `telegram:<chat>`, so an agent with
 `session=.per_item` carries a chat's conversation on. Its brief, `task/README.md`, holds who sent
 the message, in which chat, when, what it replies to, its text, and a line per file with its
-kind, name, size and file id. Its env holds what the skill reads:
+kind, name, size and file id.
+
+The files the message carries — its document, the largest size of its photo, its video, audio
+and voice note — are downloaded into `task/` before the run starts, byte for byte, and the
+brief links each by its relative path: a photo embedded, `![photo.jpg](<photo.jpg>)`, any other
+file linked, `[report.pdf](<report.pdf>)`, the file id kept on its line. A file is named as
+Telegram names it, else `photo.jpg`, `video.mp4`, `audio.mp3`, `voice.ogg` or `document`, and
+is never `README.md`. A file is not downloaded when it is over the 20 MB Telegram hands a bot,
+when Telegram refuses it, or when afkd gave the plugin no directory of its own to keep it in
+(`state_dir`): the service log says which and why, the message is handed over all the same, and
+the brief lists the file by its id alone, which `fetch_file` takes. The downloaded files are
+kept in the plugin's own directory, under `task-files/`, so afkd copies them in again on every
+attempt, and are deleted when the run is finished or afkd hands the message back.
+
+Its env holds what the skill reads:
 
 | Variable              |                       |
 |-----------------------|-----------------------|

@@ -91,11 +91,40 @@ impl Plugin {
         plugin
     }
 
+    /// Spawn and greet with `settings` and the plugin's own directory `state_dir`, asserting
+    /// it arms.
+    pub fn armed_in(settings: Value, state_dir: &Path) -> Self {
+        let mut plugin = Self::spawn();
+        let reply = plugin.hello_in(settings, state_dir);
+        assert_eq!(reply["ok"], true, "hello refused: {}", plugin.stderr());
+        plugin
+    }
+
     /// Greet as today's afkd does: the kind and its settings, and who is asking beside them.
     pub fn hello(&mut self, settings: Value) -> Value {
         self.call(json!({"call": "hello", "proto": 2, "kind": "message",
                          "service": "ops", "roster": ["ops"], "owner": "afkd-4242",
                          "settings": settings}))
+    }
+
+    /// Greet with the plugin's own directory `state_dir` beside the rest, as afkd does.
+    pub fn hello_in(&mut self, settings: Value, state_dir: &Path) -> Value {
+        self.call(json!({"call": "hello", "proto": 2, "kind": "message",
+                         "service": "ops", "roster": ["ops"], "owner": "afkd-4242",
+                         "settings": settings, "state_dir": state_dir}))
+    }
+
+    /// Tell the plugin a unit's run ended, as afkd does, its facts left out.
+    pub fn finish_unit(&mut self, key: &str) -> Value {
+        self.call(
+            json!({"call": "finish", "id": "x", "key": key, "outcome": "clean",
+                         "facts": {}}),
+        )
+    }
+
+    /// Give a unit back, as afkd does.
+    pub fn release(&mut self, key: &str) -> Value {
+        self.call(json!({"call": "release", "key": key, "handed_back": true}))
     }
 
     /// One action on this child, as afkd sends it on an armed service's: its name and its

@@ -10,6 +10,13 @@
 //! - **Every call answers within 45 seconds**: each runs under [`CALL_BUDGET`], and a
 //!   Telegram too slow for it reads as a Telegram out of reach.
 //! - **The lines go to stderr**, which afkd files under `[@afkd/telegram:err]`.
+//!
+//! **The files of a message** are downloaded into a folder under the `state_dir` of the
+//! `hello` ([`crate::trigger`]). The folder goes on `finish`, and on `release`, the one
+//! optional call the plugin lists: a unit afkd gives back would otherwise leave it behind
+//! for good. Both are no-ops for an unarmed plugin and for one with no `state_dir`.
+
+use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
 
@@ -20,6 +27,10 @@ use crate::common::{Clock, Diag, CALL_BUDGET};
 use crate::settings::{call_credentials, message_config, Credentials};
 use crate::trigger::{Polled, Trigger, MESSAGE_KIND};
 use crate::wire::{handle_line, refusal_line, Request, PROTO};
+
+/// The optional calls the plugin lists in its `hello` reply: `release`, which deletes the
+/// folder of a unit afkd hands back.
+const CALLS: [&str; 1] = ["release"];
 
 /// What the process does with one request.
 #[derive(Debug, PartialEq)]
@@ -70,12 +81,19 @@ impl Plugin {
                 proto,
                 kind,
                 settings,
+                state_dir,
             } => {
-                self.armed = arm(&self.connect, proto, &kind, &settings)
+                let state_dir = state_dir.filter(|d| !d.is_empty()).map(PathBuf::from);
+                self.armed = arm(&self.connect, proto, &kind, &settings, state_dir)
                     .map_err(|problem| diag.err(&problem))
                     .ok();
-                let ok = self.armed.is_some();
-                Answer::Reply(json!({"ok": ok, "proto": PROTO}).to_string())
+                Answer::Reply(
+                    match self.armed {
+                        Some(_) => json!({"ok": true, "proto": PROTO, "calls": CALLS}),
+                        None => json!({"ok": false, "proto": PROTO}),
+                    }
+                    .to_string(),
+                )
             }
             Request::Poll => {
                 let Some(armed) = &mut self.armed else {
@@ -92,8 +110,21 @@ impl Plugin {
                     Polled::Fatal(reason) => Answer::Fatal(reason),
                 }
             }
-            // A message has nothing to settle once its run ends.
-            Request::Finish => Answer::Reply(json!({"ok": true}).to_string()),
+            // A message has nothing to settle once its run ends but the files it was handed
+            // over with.
+            Request::Finish { key } => {
+                if let Some(armed) = &self.armed {
+                    armed.trigger.remove_task_files(&key, diag);
+                }
+                Answer::Reply(json!({"ok": true}).to_string())
+            }
+            // No claim on Telegram is left to release, only the folder.
+            Request::Release { key } => {
+                if let Some(armed) = &self.armed {
+                    armed.trigger.remove_task_files(&key, diag);
+                }
+                Answer::Reply(json!({"released": null}).to_string())
+            }
             Request::Call {
                 action,
                 args,
@@ -151,7 +182,13 @@ impl Plugin {
 /// block to the manifest, so what can be wrong here is the protocol, the kind, or an empty
 /// token or chat list. Nothing is sent to Telegram: an outage when the service arms is a
 /// poll's idle beat, not a refused service.
-fn arm(connect: &Connect, proto: u32, kind: &str, settings: &Value) -> Result<Armed, String> {
+fn arm(
+    connect: &Connect,
+    proto: u32,
+    kind: &str,
+    settings: &Value,
+    state_dir: Option<PathBuf>,
+) -> Result<Armed, String> {
     if proto != PROTO {
         return Err(format!(
             "afkd speaks plugin protocol {proto}, and this plugin speaks {PROTO}"
@@ -165,6 +202,6 @@ fn arm(connect: &Connect, proto: u32, kind: &str, settings: &Value) -> Result<Ar
     let cfg = message_config(settings).map_err(|e| format!("trigger {kind}: {e}"))?;
     Ok(Armed {
         api: connect(&cfg.credentials),
-        trigger: Trigger::new(cfg),
+        trigger: Trigger::new(cfg, state_dir),
     })
 }
