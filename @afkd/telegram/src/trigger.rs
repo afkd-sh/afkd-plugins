@@ -16,12 +16,23 @@
 //! naming its chat, never its text. A batch with nothing to hand over moves the offset past
 //! its last update, so the next poll confirms the batch: a skipped message is fetched and
 //! said once, and a backlog of them never stands in front of one that matches.
+//!
+//! **Its files are downloaded.** Once a message is confirmed and before the poll replies,
+//! each file it carries is downloaded ([`fetch_files`]) under the plugin's own directory,
+//! `<state_dir>/task-files/<key>/`, within the poll's budget, and handed over as a file afkd
+//! copies into the run's `task/` byte for byte on every attempt. The brief links each by its
+//! relative name. A file that is not downloaded — too large, refused by Telegram, or any
+//! file when afkd gave no `state_dir` — is said and left to `fetch_file`; it never stops the
+//! message being handed over. The folder goes when the unit is finished or released, or
+//! when its message is dropped.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use crate::botapi::{ApiError, BotApi, TgMessage};
 use crate::common::{Diag, ENV_API_URL, ENV_CHAT_ID, ENV_MESSAGE_ID, ENV_TOKEN};
-use crate::message::{brief, handle, has_content, thread};
+use crate::file::{fetch_files, task_files_dir, FetchedFile};
+use crate::message::{brief, files_of, handle, has_content, key, thread};
 use crate::settings::MessageConfig;
 use crate::wire::{fire_line, WireFile, WireUnit};
 
@@ -48,11 +59,32 @@ pub(crate) struct Trigger {
     /// The `offset` the next `getUpdates` asks with, `None` before the first read: then
     /// Telegram starts at the oldest update it holds.
     offset: Option<i64>,
+    /// The plugin's own directory, where the files of a message are downloaded; `None` when
+    /// afkd gave none, and then no file is.
+    state_dir: Option<PathBuf>,
 }
 
 impl Trigger {
-    pub(crate) fn new(cfg: MessageConfig) -> Self {
-        Self { cfg, offset: None }
+    pub(crate) fn new(cfg: MessageConfig, state_dir: Option<PathBuf>) -> Self {
+        Self {
+            cfg,
+            offset: None,
+            state_dir,
+        }
+    }
+
+    /// Delete the folder of the files the unit under `key` was handed over with, if there is
+    /// one. A folder that is not there is fine; one that cannot be deleted is said and left.
+    pub(crate) fn remove_task_files(&self, key: &str, diag: &dyn Diag) {
+        let Some(state_dir) = &self.state_dir else {
+            return;
+        };
+        let dir = task_files_dir(state_dir, key);
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => diag.err(&format_args!("cannot delete {}: {e}", dir.display())),
+        }
     }
 
     /// One beat: read the pending updates, skip what does not start a run, and hand over the
@@ -117,9 +149,27 @@ impl Trigger {
                 return Polled::Idle;
             }
             self.offset = Some(next);
-            return match fire_line(&self.unit(message)) {
+            let unit_key = key(&chat, message.message_id);
+            let fetched = match &self.state_dir {
+                Some(state_dir) => {
+                    fetch_files(api, message, &task_files_dir(state_dir, &unit_key), diag)
+                }
+                None => {
+                    if !files_of(message).is_empty() {
+                        diag.err(&format_args!(
+                            "message {} in chat {chat}: its files are not downloaded, afkd gave \
+                             this plugin no state_dir, so the brief keeps their file ids for \
+                             fetch_file",
+                            message.message_id
+                        ));
+                    }
+                    Vec::new()
+                }
+            };
+            return match fire_line(&self.unit(message, &fetched)) {
                 Some(line) => Polled::Fire(line),
                 None => {
+                    self.remove_task_files(&unit_key, diag);
                     diag.err(&format_args!(
                         "message {} in chat {chat} is over afkd's 64 KiB plugin line and was \
                          dropped",
@@ -136,10 +186,18 @@ impl Trigger {
     }
 
     /// The unit handing `message` over: its handle, the chat's thread, the env a run reaches
-    /// Telegram and the message with, and the brief.
-    fn unit(&self, message: &TgMessage) -> WireUnit {
+    /// Telegram and the message with, the brief, and each file of `fetched`, copied into
+    /// `task/` from where it was downloaded.
+    fn unit(&self, message: &TgMessage, fetched: &[FetchedFile]) -> WireUnit {
         let handle = handle(message);
         let creds = &self.cfg.credentials;
+        let mut files = vec![WireFile::text(crate::TASK_FILE, brief(message, fetched))];
+        files.extend(fetched.iter().map(|file| {
+            WireFile::from_path(
+                format!("{}/{}", crate::TASK_DIR, file.name),
+                file.path.to_string_lossy(),
+            )
+        }));
         WireUnit {
             thread: thread(&handle.fields.chat),
             env: BTreeMap::from([
@@ -148,10 +206,7 @@ impl Trigger {
                 (ENV_CHAT_ID.to_string(), handle.fields.chat.clone()),
                 (ENV_MESSAGE_ID.to_string(), handle.id.clone()),
             ]),
-            files: vec![WireFile {
-                path: crate::TASK_FILE.to_string(),
-                text: brief(message),
-            }],
+            files,
             handle,
         }
     }

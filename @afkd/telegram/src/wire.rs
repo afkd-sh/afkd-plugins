@@ -30,12 +30,23 @@ pub(crate) enum Request {
         proto: u32,
         kind: String,
         settings: serde_json::Value,
+        /// The plugin's own directory, which outlives the child: where the files a message
+        /// carries are downloaded. Absent from an afkd that has none to give.
+        #[serde(default)]
+        state_dir: Option<String>,
     },
     /// Sent once a beat.
     Poll,
-    /// Sent after a unit's run ends. A message has nothing to settle, so nothing of it is
-    /// read.
-    Finish,
+    /// Sent after a unit's run ends. A message has nothing to settle, so only its key is
+    /// read: the folder of the files it was handed over with goes.
+    Finish {
+        #[serde(default)]
+        key: String,
+    },
+    /// Sent for a unit afkd gives back. The plugin lists it in its `hello` reply so a folder
+    /// of downloaded files is not left behind for good. A message holds no claim on Telegram,
+    /// so there is nothing to release but the folder.
+    Release { key: String },
     /// One action a config calls, by its own name, and the arguments afkd bound to its
     /// parameters, by name. A child started for this one call gets no `hello`: the request
     /// carries the `proto` a `hello` would have, and the plugin's own settings file, typed
@@ -68,8 +79,39 @@ pub(crate) struct WireUnit {
 /// One file of the attempt's scratch layout, as data: afkd writes it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct WireFile {
+    /// Where it lands, under `task/`.
     pub(crate) path: String,
-    pub(crate) text: String,
+    #[serde(flatten)]
+    pub(crate) source: FileSource,
+}
+
+/// Where afkd gets a file's bytes: the text the reply carries, or a file on this machine it
+/// copies in byte for byte on each attempt.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum FileSource {
+    /// Inline text.
+    Text(String),
+    /// The absolute path of a file to copy.
+    From(String),
+}
+
+impl WireFile {
+    /// A file at `path` holding `text`.
+    pub(crate) fn text(path: impl Into<String>, text: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            source: FileSource::Text(text.into()),
+        }
+    }
+
+    /// A file at `path` that afkd copies from the absolute path `from`.
+    pub(crate) fn from_path(path: impl Into<String>, from: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            source: FileSource::From(from.into()),
+        }
+    }
 }
 
 /// The `poll` reply that hands `unit` over, serialized, or `None` when it would not fit
@@ -114,10 +156,10 @@ mod tests {
             },
             thread: "telegram:-1001234567890".into(),
             env: BTreeMap::from([("TELEGRAM_CHAT_ID".into(), "-1001234567890".into())]),
-            files: vec![WireFile {
-                path: crate::TASK_FILE.into(),
-                text: format!("Message 4711\n\n{text}\n"),
-            }],
+            files: vec![WireFile::text(
+                crate::TASK_FILE,
+                format!("Message 4711\n\n{text}\n"),
+            )],
         }
     }
 
@@ -133,7 +175,8 @@ mod tests {
         .unwrap();
         assert!(matches!(
             &hello,
-            Request::Hello { proto: 2, kind, settings } if kind == "message" && settings["chats"][0] == "-100"
+            Request::Hello { proto: 2, kind, settings, state_dir: None }
+                if kind == "message" && settings["chats"][0] == "-100"
         ));
         let finish: Request = serde_json::from_str(
             r#"{"call":"finish","id":"4711","key":"telegram:-100/4711","outcome":"clean",
@@ -141,7 +184,7 @@ mod tests {
                          "turns":null,"tokens":null,"run_name":"261109-100400-unit-4711-1"}}"#,
         )
         .unwrap();
-        assert!(matches!(finish, Request::Finish));
+        assert!(matches!(finish, Request::Finish { key } if key == "telegram:-100/4711"));
 
         let armed: Request = serde_json::from_str(
             r#"{"call":"call","action":"reply",
@@ -173,6 +216,52 @@ mod tests {
         ));
         let later: Request = serde_json::from_str(r#"{"call":"renew","key":"k"}"#).unwrap();
         assert!(matches!(later, Request::Unknown));
+    }
+
+    /// A `hello` decodes with the plugin's `state_dir` and without one, `finish` and `release`
+    /// with the key they name; a `finish` without a key has an empty one.
+    #[test]
+    fn hello_finish_and_release_decode_their_members() {
+        let with: Request = serde_json::from_str(
+            r#"{"call":"hello","proto":2,"kind":"message","settings":{},"state_dir":"/var/afkd/tg"}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            with,
+            Request::Hello { state_dir: Some(d), .. } if d == "/var/afkd/tg"
+        ));
+        let without: Request =
+            serde_json::from_str(r#"{"call":"hello","proto":2,"kind":"message","settings":{}}"#)
+                .unwrap();
+        assert!(matches!(
+            without,
+            Request::Hello {
+                state_dir: None,
+                ..
+            }
+        ));
+        let release: Request = serde_json::from_str(
+            r#"{"call":"release","key":"telegram:-100/7","handed_back":true}"#,
+        )
+        .unwrap();
+        assert!(matches!(release, Request::Release { key } if key == "telegram:-100/7"));
+        let bare: Request = serde_json::from_str(r#"{"call":"finish"}"#).unwrap();
+        assert!(matches!(bare, Request::Finish { key } if key.is_empty()));
+    }
+
+    /// A file serializes with its path and exactly one source, flat beside it.
+    #[test]
+    fn a_file_serializes_with_exactly_one_source() {
+        let text = serde_json::to_value(WireFile::text("task/README.md", "hej")).unwrap();
+        assert_eq!(
+            text,
+            serde_json::json!({"path": "task/README.md", "text": "hej"})
+        );
+        let from = serde_json::to_value(WireFile::from_path("task/a.pdf", "/s/a.pdf")).unwrap();
+        assert_eq!(
+            from,
+            serde_json::json!({"path": "task/a.pdf", "from": "/s/a.pdf"})
+        );
     }
 
     /// The unit's handle members sit at the top of `unit`, beside what its run gets, as

@@ -9,7 +9,10 @@ requires-executables: [python3]
 
 A run of a `service(telegram)` starts on one message the bot received, and its brief,
 `task/README.md`, holds it: who sent it, in which chat, when, what it replies to, its text, and a
-line per file it carries with the file id `fetch_file.py` takes. That brief is the only way
+line per file it carries with its file id. The files themselves are already in `task/`, and the
+brief links each by its relative path, `![photo.jpg](<photo.jpg>)` or `[report.pdf](<report.pdf>)`:
+read them there. A file the brief lists by its id alone was not downloaded (over 20 MB, or one
+Telegram refused), and `fetch_file.py` takes that id. That brief is the only way
 to read an incoming message: Telegram hands a bot's messages to one reader, the service, so
 this skill reads none. The service also sets the env every script reads, so you pass no
 credential:

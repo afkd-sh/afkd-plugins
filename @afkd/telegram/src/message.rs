@@ -8,6 +8,7 @@ use std::fmt::Write as _;
 use serde::Serialize;
 
 use crate::botapi::{TgFile, TgMessage};
+use crate::file::FetchedFile;
 
 /// The most UTF-16 code units Telegram takes in one message's text.
 pub(crate) const TEXT_CAP: usize = 4096;
@@ -184,9 +185,12 @@ pub(crate) fn has_content(message: &TgMessage) -> bool {
 }
 
 /// The brief a run reads in `task/README.md`: who sent the message, where and when, what it
-/// replies to, its text, and a line per file with what `fetch_file` takes. afkd frames it
-/// as data before writing it.
-pub(crate) fn brief(message: &TgMessage) -> String {
+/// replies to, its text, and a line per file with what `fetch_file` takes. A file in
+/// `fetched` is in the folder beside the brief, and its line links it by its relative name,
+/// a photo embedded `![name](<name>)` and any other file linked `[name](<name>)`; the line
+/// of a file that is not there is the file id alone. afkd frames the brief as data before
+/// writing it.
+pub(crate) fn brief(message: &TgMessage, fetched: &[FetchedFile]) -> String {
     let h = handle(message);
     let mut out = format!("# Telegram message {} in chat {}", h.id, h.fields.chat);
     if let Some(title) = &message.chat.title {
@@ -212,10 +216,16 @@ pub(crate) fn brief(message: &TgMessage) -> String {
     }
     let files = files_of(message);
     if !files.is_empty() {
-        out.push_str("\nFiles, each fetched by its file id:\n");
+        out.push_str(
+            "\nFiles, each fetched by its file id; one linked here is already in this folder:\n",
+        );
         for f in files {
             let _ = write!(out, "- {}", f.kind);
-            if let Some(name) = &f.name {
+            if let Some(file) = fetched.iter().find(|file| file.id == f.id) {
+                let text = file.name.replace('[', "\\[").replace(']', "\\]");
+                let embed = if f.kind == "photo" { "!" } else { "" };
+                let _ = write!(out, " {embed}[{text}](<{}>)", file.name);
+            } else if let Some(name) = &f.name {
                 let _ = write!(out, " {name}");
             }
             if let Some((w, h)) = f.dims {
@@ -409,13 +419,13 @@ mod tests {
     #[test]
     fn the_brief_names_sender_reply_text_and_files() {
         assert_eq!(
-            brief(&message(PHOTO_REPLY)),
+            brief(&message(PHOTO_REPLY), &[]),
             "# Telegram message 4711 in chat -1001234567890 (Drift 🚀)\n\n\
              From: Anna Lindqvist (user 111111111)\n\
              Sent: 2026-11-09T09:58:00Z\n\
              Replying to: message 4710\n\n\
              デプロイ failed here — see the log ⬇\n\n\
-             Files, each fetched by its file id:\n\
+             Files, each fetched by its file id; one linked here is already in this folder:\n\
              - photo, 1280x960, 102400 bytes: AgACAgQAAxkBAAIBPWcS_large\n"
         );
         let doc = message(
@@ -425,10 +435,46 @@ mod tests {
                             "file_id":"BQACAgQ","file_unique_id":"u","file_size":2048}}"#,
         );
         assert_eq!(
-            brief(&doc),
+            brief(&doc, &[]),
             "# Telegram message 5 in chat 1\n\nFrom: Ola (user 1)\nSent: 1970-01-01T00:00:00Z\n\n\
-             (no text)\n\nFiles, each fetched by its file id:\n\
+             (no text)\n\n\
+             Files, each fetched by its file id; one linked here is already in this folder:\n\
              - document deploy.log, 2048 bytes: BQACAgQ\n"
+        );
+    }
+
+    /// A photo and a PDF that were downloaded are linked by their relative names, the photo
+    /// embedded, each keeping its kind, size and file id; a third file that was not keeps the
+    /// line it has without them.
+    #[test]
+    fn the_brief_links_the_files_it_downloaded() {
+        let m = message(
+            r#"{"message_id":8,"from":{"id":1,"is_bot":false,"first_name":"Ola"},
+                "chat":{"id":1,"type":"private","first_name":"Ola"},"date":0,
+                "photo":[{"file_id":"PH","file_unique_id":"u","file_size":900,
+                          "width":800,"height":600}],
+                "document":{"file_name":"report [final].pdf","file_id":"DOC",
+                            "file_unique_id":"u","file_size":2048},
+                "video":{"file_name":"big.mp4","file_id":"VID","file_unique_id":"u",
+                         "file_size":99999999}}"#,
+        );
+        let fetched = |id: &str, name: &str| FetchedFile {
+            id: id.into(),
+            name: name.into(),
+            path: format!("/state/{name}").into(),
+        };
+        let files = [
+            fetched("PH", "photo.jpg"),
+            fetched("DOC", "report [final].pdf"),
+        ];
+        assert_eq!(
+            brief(&m, &files),
+            "# Telegram message 8 in chat 1\n\nFrom: Ola (user 1)\nSent: 1970-01-01T00:00:00Z\n\n\
+             (no text)\n\n\
+             Files, each fetched by its file id; one linked here is already in this folder:\n\
+             - document [report \\[final\\].pdf](<report [final].pdf>), 2048 bytes: DOC\n\
+             - photo ![photo.jpg](<photo.jpg>), 800x600, 900 bytes: PH\n\
+             - video big.mp4, 99999999 bytes: VID\n"
         );
     }
 
