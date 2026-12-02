@@ -357,7 +357,7 @@ fn the_writes_type_their_parameters() {
     for action in ["create_card", "move_card", "create_list", "update_list"] {
         assert_eq!(
             types(action, "at"),
-            ("enum".to_string(), Some(r#"["top", "bottom"]"#.to_string())),
+            ("enum".to_string(), Some(r#"["Top", "Bottom"]"#.to_string())),
             "{action}"
         );
     }
@@ -392,7 +392,7 @@ fn sample(ty: &str) -> Value {
         "bool" | "bool?" => json!(true),
         "list[str]" => json!(["Todo"]),
         "list[Item]" => json!([{"text": "Reproduce it", "done": false}]),
-        "enum" => json!("top"),
+        "enum" => json!("Top"),
         "afkd.Run?" => json!({"machine": "nexus", "service": "develop/review.0", "instance": "0",
                               "id": "261116-163511-card-17-2"}),
         other => panic!("no sample of {other}"),
@@ -443,7 +443,7 @@ fn every_parameter_is_one_the_read_decodes() {
             let e = decode_any(action, &after).unwrap_err();
             assert!(e.contains("parameter after "), "{action}(after): {e}");
             let mut both = samples;
-            both.insert("at".to_string(), json!("top"));
+            both.insert("at".to_string(), json!("Top"));
             assert_eq!(
                 decode_any(action, &both).unwrap_err(),
                 format!("{action}: at and after cannot both be given")

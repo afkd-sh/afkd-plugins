@@ -213,7 +213,9 @@ fn served(action: &str, args: &Map<String, Value>) -> String {
         Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
         None => String::new(),
     };
-    refusal(&format!("no action `{action}`; @afkd_cloud/board has {has}"))
+    refusal(&format!(
+        "no action `{action}`; @afkd_cloud/board has {has}"
+    ))
 }
 
 #[cfg(test)]
