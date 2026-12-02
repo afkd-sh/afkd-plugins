@@ -95,10 +95,10 @@ pub(crate) fn from_call(action: &str, args: &Map<String, Value>) -> Result<Call,
                 None => FileKind::Document,
                 Some(_) => {
                     let word = string("kind")?;
-                    FileKind::from_word(&word).ok_or_else(|| {
+                    FileKind::from_member(&word).ok_or_else(|| {
                         format!(
                             "{action}: parameter kind is `{word}`, not one of {}",
-                            FileKind::ALL.map(FileKind::word).join(", ")
+                            FileKind::ALL.map(FileKind::member).join(", ")
                         )
                     })?
                 }
@@ -267,7 +267,7 @@ fn read_upload(path: &str, kind: FileKind, caption: &str) -> Result<Upload, Stri
             "{path} is {} bytes, over the {} bytes Telegram takes in a {}",
             meta.len(),
             kind.cap(),
-            kind.word()
+            kind.part()
         )));
     }
     let bytes = std::fs::read(path).map_err(|e| refuse(format!("cannot read {path}: {e}")))?;
@@ -368,7 +368,7 @@ mod tests {
         assert_eq!(
             from_call(
                 "send_file",
-                &args(json!({"chat": "42", "path": "/tmp/a.png", "kind": "photo",
+                &args(json!({"chat": "42", "path": "/tmp/a.png", "kind": "Photo",
                              "caption": "ビルド"}))
             ),
             Ok(Call::SendFile {
@@ -437,7 +437,13 @@ mod tests {
             (
                 "send_file",
                 json!({"chat": "1", "path": "/a", "kind": "gif"}),
-                "not one of document",
+                "not one of Document",
+            ),
+            (
+                "send_file",
+                json!({"chat": "1", "path": "/a", "kind": "photo"}),
+                "send_file: parameter kind is `photo`, not one of Document, Photo, Video, Audio, \
+                 Voice",
             ),
             (
                 "edit",
