@@ -509,15 +509,20 @@ def is_date(text):
     return 1 <= month <= 12 and 1 <= day <= days
 
 
+def member(word):
+    """The `linear` enum member a lower-case word names, as the plugin writes it: `Blocked_By`."""
+    return "_".join(part[:1].upper() + part[1:] for part in word.split("_"))
+
+
 def state_type(stage, kind):
-    """The `linear.State_Type` Linear's `type` names, `duplicate` read as `canceled`."""
+    """The `linear.State_Type` Linear's `type` names, `duplicate` read as `Canceled`."""
     if kind == "duplicate":
-        return "canceled"
+        return member("canceled")
     if kind not in STATE_TYPES:
         raise undecodable(
             stage, f"a workflow state of a type Linear does not document: {quoted(kind)}"
         )
-    return kind
+    return member(kind)
 
 
 # --- the workspace and its issues ------------------------------------------------------
@@ -633,7 +638,7 @@ def issue_fields(stage, i):
         "branch": str_at(stage, i, "branchName"),
         "state": str_at(stage, state, "name"),
         "state_type": state_type(stage, str_at(stage, state, "type")),
-        "priority": PRIORITIES[int(priority)],
+        "priority": member(PRIORITIES[int(priority)]),
         "estimate": whole(estimate) if is_number(estimate) else None,
         "due": opt_str_at(i, "dueDate"),
         "assignee": opt_str_at(i.get("assignee"), "displayName"),

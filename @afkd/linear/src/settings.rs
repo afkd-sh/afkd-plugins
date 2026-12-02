@@ -653,8 +653,8 @@ mod tests {
     #[test]
     fn each_only_setting_is_the_filter_it_names() {
         let gate = cfg(json!({
-            "only_state_type": ["unstarted", "started"],
-            "only_priority": ["urgent", "high"],
+            "only_state_type": ["Unstarted", "Started"],
+            "only_priority": ["Urgent", "High"],
             "only_labels": ["afkd/ready", "Väntar på svar"],
             "only_assignee": ["me", "none"],
             "only_delegate": ["陳大文", "none"],

@@ -1,5 +1,5 @@
 name = "@afkd/linear"
-version = "0.15.0"
+version = "0.16.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -8,17 +8,17 @@ exec = "afkd-linear"
 # An issue's priority, Linear's 0 to 4.
 [[enum]]
 name = "Priority"
-values = ["none", "urgent", "high", "medium", "low"]
+values = ["None", "Urgent", "High", "Medium", "Low"]
 
-# The category of a workflow state. Linear's `duplicate` reads as `canceled`.
+# The category of a workflow state. Linear's `duplicate` reads as `Canceled`.
 [[enum]]
 name = "State_Type"
-values = ["triage", "backlog", "unstarted", "started", "completed", "canceled"]
+values = ["Triage", "Backlog", "Unstarted", "Started", "Completed", "Canceled"]
 
 # A key of Linear's own sort on issues, what `issues` orders by, at most three to an `order`.
 [[enum]]
 name = "Sort"
-values = ["manual", "team", "state", "priority", "assignee", "project", "cycle", "due", "estimate", "title", "created", "updated", "completed"]
+values = ["Manual", "Team", "State", "Priority", "Assignee", "Project", "Cycle", "Due", "Estimate", "Title", "Created", "Updated", "Completed"]
 
 # The credentials a read reaches Linear with: exactly one of a personal API key, or an OAuth
 # app's client id and secret, which the plugin trades for the app's own token. A credential
@@ -848,7 +848,7 @@ returns = "list[Issue]"
   doc = "Linear's own sort, at most three keys, each breaking ties"
   type = "list[Sort]"
   named_only = true
-  default = ["team", "state", "manual"]
+  default = ["Team", "State", "Manual"]
 
   # 1 to 250, Linear's largest page.
   [[action.param]]
@@ -1089,7 +1089,7 @@ returns = "Issue"
   name = "at"
   doc = "Whether it goes at the top or the bottom of its state"
   type = "enum"
-  values = ["top", "bottom"]
+  values = ["Top", "Bottom"]
   named_only = true
 
   # Right below this issue in the state.
@@ -1225,7 +1225,7 @@ returns = "Issue"
   name = "at"
   doc = "Whether it goes at the top or the bottom of its state"
   type = "enum"
-  values = ["top", "bottom"]
+  values = ["Top", "Bottom"]
   named_only = true
 
   # Right below this issue in the state.
@@ -1368,7 +1368,7 @@ returns = "Issue"
   name = "relation"
   doc = "The field of the issue that the other issue goes in"
   type = "enum"
-  values = ["blocks", "blocked_by", "related", "similar", "duplicate_of", "duplicates"]
+  values = ["Blocks", "Blocked_By", "Related", "Similar", "Duplicate_Of", "Duplicates"]
   required = true
 
   [[action.param]]
@@ -1400,7 +1400,7 @@ returns = "Issue"
   name = "relation"
   doc = "The field of the issue that the other issue is taken out of"
   type = "enum"
-  values = ["blocks", "blocked_by", "related", "similar", "duplicate_of", "duplicates"]
+  values = ["Blocks", "Blocked_By", "Related", "Similar", "Duplicate_Of", "Duplicates"]
   required = true
 
   [[action.param]]

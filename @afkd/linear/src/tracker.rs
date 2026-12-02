@@ -49,7 +49,7 @@ pub(crate) struct State {
 /// reads as [`Canceled`](Self::Canceled): an issue closed as a duplicate is closed unfinished,
 /// and the handle's enum has no member of its own for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "PascalCase")]
 pub(crate) enum StateType {
     Triage,
     Backlog,
@@ -88,7 +88,7 @@ impl StateType {
 
 /// An issue's priority, as `linear.Priority` names it: Linear's 0 to 4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "PascalCase")]
 pub(crate) enum Priority {
     #[default]
     None,
@@ -1326,14 +1326,14 @@ mod mock {
         }
         assert_eq!(
             serde_json::to_value([StateType::Unstarted, StateType::Canceled]).unwrap(),
-            serde_json::json!(["unstarted", "canceled"])
+            serde_json::json!(["Unstarted", "Canceled"])
         );
         for (number, priority, name) in [
-            (0.0, Priority::None, "none"),
-            (1.0, Priority::Urgent, "urgent"),
-            (2.0, Priority::High, "high"),
-            (3.0, Priority::Medium, "medium"),
-            (4.0, Priority::Low, "low"),
+            (0.0, Priority::None, "None"),
+            (1.0, Priority::Urgent, "Urgent"),
+            (2.0, Priority::High, "High"),
+            (3.0, Priority::Medium, "Medium"),
+            (4.0, Priority::Low, "Low"),
         ] {
             assert_eq!(Priority::from_linear(number), Some(priority));
             assert_eq!(f64::from(priority.linear()), number);

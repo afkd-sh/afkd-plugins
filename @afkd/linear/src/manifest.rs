@@ -718,7 +718,7 @@ fn the_writes_take_a_workspace_and_return_what_they_change() {
         "at",
         "enum",
         &[
-            ("values", &quoted_list(&["top", "bottom"])),
+            ("values", &quoted_list(&["Top", "Bottom"])),
             ("named_only", "true"),
         ],
     ));
@@ -737,10 +737,14 @@ fn the_writes_take_a_workspace_and_return_what_they_change() {
         update_issue.push(named_only(name, ty));
     }
     let issue = [required("ws", "Workspace"), required("issue", "Issue")];
-    let relations: Vec<&str> = crate::writes::Relation::ALL
-        .iter()
-        .map(|r| r.name())
-        .collect();
+    let relations: Vec<&str> = vec![
+        "Blocks",
+        "Blocked_By",
+        "Related",
+        "Similar",
+        "Duplicate_Of",
+        "Duplicates",
+    ];
     let relate = [
         issue.to_vec(),
         vec![
@@ -839,7 +843,7 @@ fn the_writes_take_a_workspace_and_return_what_they_change() {
         .iter()
         .map(|at| serde_json::to_value(at).unwrap())
         .collect();
-    assert_eq!(at, ["top", "bottom"], "the words `at` decodes");
+    assert_eq!(at, ["Top", "Bottom"], "the words `at` decodes");
 }
 
 /// A plugin's kinds, actions, withables, handle types, enums and structs share one namespace
