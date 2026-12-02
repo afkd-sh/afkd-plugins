@@ -970,7 +970,7 @@ widgets :: service(linear) {{
       Ok(urls) => {{
         for i, url in urls {{
           match linear.download_file(workspace, url, "/srv/acme/widgets/files 計画/#{{int.to_str(i + 1)}}") {{
-            Ok(_) => {{ }}
+            Ok() => {{ }}
             Err(e) => fail("linear.download_file: #{{e.message}}")
           }}
         }}
@@ -1126,7 +1126,7 @@ nightly :: service(interval) {{
             Ok(urls) => {{
               for url in urls {{
                 match linear.download_file(WS, url, "/srv/acme/widgets/files/#{{issue.id}}.bin") {{
-                  Ok(_) => {{ }}
+                  Ok() => {{ }}
                   Err(e) => fail("linear.download_file: #{{e.message}}")
                 }}
               }}
@@ -1546,7 +1546,7 @@ nightly :: service(interval) {{
                     Err(e) => fail("linear.unresolve_comment: #{{e.message}}")
                   }}
                   match linear.delete_comment(WS, reply) {{
-                    Ok(_) => {{ }}
+                    Ok() => {{ }}
                     Err(e) => fail("linear.delete_comment: #{{e.message}}")
                   }}
                 }}
@@ -1670,7 +1670,7 @@ nightly :: service(interval) {{
               for url in urls {{
                 $ echo file #{{url}} >> {READS}
                 match linear.download_file(WS, url, "{home}/downloaded.png") {{
-                  Ok(_) => {{ }}
+                  Ok() => {{ }}
                   Err(e) => fail("linear.download_file: #{{e.message}}")
                 }}
               }}
@@ -1865,7 +1865,7 @@ sweep :: proc(issue: linear.Issue, blocker: linear.Issue) {{
       match linear.create_comment(WS, issue, "Resolved by the nightly sweep.", reply_to=comment) {{
         Ok(reply) => {{
           match linear.delete_comment(WS, reply) {{
-            Ok(_) => {{
+            Ok() => {{
               $ echo deleted >> "{home}/{WRITES}"
             }}
             Err(e) => fail("linear.delete_comment: #{{e.message}}")
@@ -2281,7 +2281,7 @@ widgets :: service(linear) {{
       Ok(urls) => {{
         for i, url in urls {{
           match linear.download_file(workspace, url, "{home}/fetched/#{{int.to_str(i + 1)}}-{SHOT}") {{
-            Ok(_) => {{ }}
+            Ok() => {{ }}
             Err(e) => fail("linear.download_file: #{{e.message}}")
           }}
         }}

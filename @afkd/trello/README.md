@@ -324,7 +324,7 @@ develop :: service(trello) {
         for att in held {
           if att.name == "plan.md" {
             match trello.download_attachment(account, att, "/srv/acme/widgets/earlier-plan.md") {
-              Ok(_) => { }
+              Ok() => { }
               Err(e) => fail("trello.download_attachment: #{e.message}")
             }
           }
@@ -876,7 +876,7 @@ develop :: service(trello) {
         for file in files {
           if file.is_upload {
             match trello.download_attachment(ACME, file, "/srv/acme/widgets/#{file.name}") {
-              Ok(_) => { }
+              Ok() => { }
               Err(e) => fail("trello.download_attachment: #{e.message}")
             }
           }

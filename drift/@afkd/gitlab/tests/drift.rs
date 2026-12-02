@@ -192,11 +192,11 @@ widgets :: service(gitlab) {{
   every        1s
   max_attempts 1
 
-  on_claim proc(issue: gitlab.Issue) {{ gitlab.assign_me(issue) }}
+  on_claim proc(issue: gitlab.Issue) {{ _ = gitlab.assign_me(issue) }}
   on_done proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {{
-    gitlab.remove_label(issue, "afkd::claimed")
-    gitlab.comment(issue, "done in #{{duration.to_str(outcome.duration)}} by #{{BOT}}: #{{issue.title}}")
-    gitlab.close(issue)
+    _ = gitlab.remove_label(issue, "afkd::claimed")
+    _ = gitlab.comment(issue, "done in #{{duration.to_str(outcome.duration)}} by #{{BOT}}: #{{issue.title}}")
+    _ = gitlab.close(issue)
   }}
 
   work_dir "{home}"
@@ -433,7 +433,7 @@ reviews :: service(gitlab.mr) {{
   max_attempts 1
 
   on_done proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) {{
-    gitlab.mr_comment(mr, "round answered: #{{mr.title}}")
+    _ = gitlab.mr_comment(mr, "round answered: #{{mr.title}}")
   }}
 
   work_dir "{work}"
@@ -549,30 +549,30 @@ widgets :: service(gitlab) {{
 
   on_claim proc(issue: gitlab.Issue) {{
     match gitlab.assign_me(issue) {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("assign_me")
     }}
   }}
   on_fail proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {{
     match gitlab.remove_label(issue, "afkd::ready") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("remove_label afkd::ready")
     }}
     match gitlab.unassign(issue) {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("unassign")
     }}
     match gitlab.add_label(issue, "{NEEDS_HUMAN}") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("add_label")
     }}
     if outcome.error == nil {{ fail("on_fail without an error") }}
     match gitlab.comment(issue, "attempts spent: #{{outcome.error.message}}") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("comment")
     }}
     match gitlab.remove_label(issue, "afkd::claimed") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("remove_label afkd::claimed")
     }}
   }}
@@ -859,7 +859,7 @@ reviews :: service(gitlab.mr) {{
     };
     write_config(
         home.path(),
-        &config(r#"gitlab.comment(mr, "round answered — 完了 ✅")"#),
+        &config(r#"_ = gitlab.comment(mr, "round answered — 完了 ✅")"#),
     );
     let (code, report) = validate(home.path());
     assert_eq!(
@@ -875,7 +875,7 @@ reviews :: service(gitlab.mr) {{
     // wrong.
     write_config(
         home.path(),
-        &config(r#"gitlab.mr_comment(mr, "round answered — 完了 ✅")"#),
+        &config(r#"_ = gitlab.mr_comment(mr, "round answered — 完了 ✅")"#),
     );
     let (code, report) = validate(home.path());
     assert_eq!(code, Some(0), "the mr action validates:\n{report}");

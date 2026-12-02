@@ -869,13 +869,13 @@ widgets :: service(trello) {{
         for att in held {{
           if att.name == "plan.md" {{
             match trello.download_attachment(account, att, "{home}/earlier-plan.md") {{
-              Ok(_) => {{ }}
+              Ok() => {{ }}
               Err(e) => fail("trello.download_attachment: #{{e.message}}")
             }}
           }}
           if att.name == "work.patch" {{
             match trello.download_attachment(account, att, "{home}/earlier.patch") {{
-              Ok(_) => {{ }}
+              Ok() => {{ }}
               Err(e) => fail("trello.download_attachment: #{{e.message}}")
             }}
           }}

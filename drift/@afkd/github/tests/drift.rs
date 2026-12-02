@@ -191,11 +191,11 @@ widgets :: service(github) {{
   every        1s
   max_attempts 1
 
-  on_claim proc(issue: github.Issue) {{ github.assign_me(issue) }}
+  on_claim proc(issue: github.Issue) {{ _ = github.assign_me(issue) }}
   on_done proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {{
-    github.remove_label(issue, "afkd/claimed")
-    github.comment(issue, "done in #{{duration.to_str(outcome.duration)}} by #{{BOT}}: #{{issue.title}}")
-    github.close(issue)
+    _ = github.remove_label(issue, "afkd/claimed")
+    _ = github.comment(issue, "done in #{{duration.to_str(outcome.duration)}} by #{{BOT}}: #{{issue.title}}")
+    _ = github.close(issue)
   }}
 
   work_dir "{home}"
@@ -432,7 +432,7 @@ reviews :: service(github.pr) {{
   max_attempts 1
 
   on_done proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) {{
-    github.pr_comment(pr, "round answered: #{{pr.title}}")
+    _ = github.pr_comment(pr, "round answered: #{{pr.title}}")
   }}
 
   work_dir "{work}"
@@ -542,30 +542,30 @@ widgets :: service(github) {{
 
   on_claim proc(issue: github.Issue) {{
     match github.assign_me(issue) {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("assign_me")
     }}
   }}
   on_fail proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {{
     match github.remove_label(issue, "afkd/ready") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("remove_label afkd/ready")
     }}
     match github.unassign(issue) {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("unassign")
     }}
     match github.add_label(issue, "{NEEDS_HUMAN}") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("add_label")
     }}
     if outcome.error == nil {{ fail("on_fail without an error") }}
     match github.comment(issue, "attempts spent: #{{outcome.error.message}}") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("comment")
     }}
     match github.remove_label(issue, "afkd/claimed") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("remove_label afkd/claimed")
     }}
   }}
@@ -852,7 +852,7 @@ reviews :: service(github.pr) {{
     };
     write_config(
         home.path(),
-        &config(r#"github.comment(pr, "round answered — 完了 ✅")"#),
+        &config(r#"_ = github.comment(pr, "round answered — 完了 ✅")"#),
     );
     let (code, report) = validate(home.path());
     assert_eq!(
@@ -868,7 +868,7 @@ reviews :: service(github.pr) {{
     // wrong.
     write_config(
         home.path(),
-        &config(r#"github.pr_comment(pr, "round answered — 完了 ✅")"#),
+        &config(r#"_ = github.pr_comment(pr, "round answered — 完了 ✅")"#),
     );
     let (code, report) = validate(home.path());
     assert_eq!(code, Some(0), "the pr action validates:\n{report}");

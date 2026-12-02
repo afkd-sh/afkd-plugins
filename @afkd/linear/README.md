@@ -377,7 +377,7 @@ develop :: service(linear) {
       Ok(urls) => {
         for i, url in urls {
           match linear.download_file(workspace, url, "/srv/acme/widgets/files/#{int.to_str(i + 1)}") {
-            Ok(_) => { }
+            Ok() => { }
             Err(e) => fail("linear.download_file: #{e.message}")
           }
         }

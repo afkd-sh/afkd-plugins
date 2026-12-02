@@ -79,17 +79,17 @@ develop :: service(github) {
   every        1m~3m
 
   on_claim proc(issue: github.Issue) {
-    github.assign_me(issue)
-    github.add_label(issue, "afkd/working")
+    _ = github.assign_me(issue)
+    _ = github.add_label(issue, "afkd/working")
   }
   on_done proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {
-    github.remove_label(issue, "afkd/working")
-    github.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} by #{BOT}.")
-    github.close(issue)
+    _ = github.remove_label(issue, "afkd/working")
+    _ = github.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} by #{BOT}.")
+    _ = github.close(issue)
   }
   on_fail proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {
-    github.remove_label(issue, "afkd/working")
-    github.unassign(issue)
+    _ = github.remove_label(issue, "afkd/working")
+    _ = github.unassign(issue)
   }
 
   work_dir "/srv/acme/widgets"
@@ -102,12 +102,12 @@ reviews :: service(github.pr) {
   author_me true
   every     2m~4m
 
-  on_claim proc(pr: github.Pull_Request) { github.pr_add_label(pr, "afkd/reviewing") }
+  on_claim proc(pr: github.Pull_Request) { _ = github.pr_add_label(pr, "afkd/reviewing") }
   on_done proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) {
-    github.pr_remove_label(pr, "afkd/reviewing")
-    github.pr_comment(pr, "Round done in #{duration.to_str(outcome.duration)}.")
+    _ = github.pr_remove_label(pr, "afkd/reviewing")
+    _ = github.pr_comment(pr, "Round done in #{duration.to_str(outcome.duration)}.")
   }
-  on_fail proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) { github.pr_remove_label(pr, "afkd/reviewing") }
+  on_fail proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) { _ = github.pr_remove_label(pr, "afkd/reviewing") }
 
   work_dir "/srv/acme/widgets"
   on_run proc(run: afkd.Run, pr: github.Pull_Request) { task() }
@@ -199,14 +199,14 @@ widgets :: service(github) {
   token "REPLACE_ME"
 
   on_done proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {
-    github.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} — run #{run.id}.")
-    github.close(issue)
+    _ = github.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} — run #{run.id}.")
+    _ = github.close(issue)
   }
   on_fail proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {
     if outcome.error != nil {
-      github.comment(issue, "Gave up after #{duration.to_str(outcome.duration)}: #{outcome.error.message}")
+      _ = github.comment(issue, "Gave up after #{duration.to_str(outcome.duration)}: #{outcome.error.message}")
     }
-    github.unassign(issue)
+    _ = github.unassign(issue)
   }
 
   work_dir "/srv/acme/widgets"
@@ -350,13 +350,13 @@ reviews :: service(github.pr) {
   author_me true
 
   on_claim proc(pr: github.Pull_Request) {
-    github.pr_assign_me(pr)
-    github.pr_add_label(pr, "afkd/reviewing")
+    _ = github.pr_assign_me(pr)
+    _ = github.pr_add_label(pr, "afkd/reviewing")
   }
-  on_done proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) { github.pr_remove_label(pr, "afkd/reviewing") }
+  on_done proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) { _ = github.pr_remove_label(pr, "afkd/reviewing") }
   on_fail proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) {
-    github.pr_remove_label(pr, "afkd/reviewing")
-    github.pr_unassign(pr)
+    _ = github.pr_remove_label(pr, "afkd/reviewing")
+    _ = github.pr_unassign(pr)
   }
 
   work_dir "/srv/acme/widgets"

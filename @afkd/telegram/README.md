@@ -65,7 +65,7 @@ ops :: service(telegram) {
 
   on_claim proc(message: telegram.Message) {
     match telegram.react(message, "👀") {
-      Ok(_) => { }
+      Ok() => { }
       Err(e) => fail("telegram.react: #{e.message}")
     }
   }
@@ -81,7 +81,7 @@ ops :: service(telegram) {
 
   on_done proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {
     match telegram.react(message, "👍") {
-      Ok(_) => { }
+      Ok() => { }
       Err(e) => fail("telegram.react: #{e.message}")
     }
   }
@@ -116,7 +116,7 @@ nightly :: service(interval) {
       Ok(sent) => {
         $ make nightly
         match telegram.edit(sent, "nightly build — ビルド done ✓") {
-          Ok(_) => { }
+          Ok() => { }
           Err(e) => fail("telegram.edit: #{e.message}")
         }
         match telegram.send_file(
