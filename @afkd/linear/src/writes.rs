@@ -95,7 +95,7 @@ impl<T> Change<T> {
 
 /// Where `at` places an issue in its state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "PascalCase")]
 pub(crate) enum At {
     Top,
     Bottom,
@@ -112,12 +112,14 @@ pub(crate) enum Place {
 /// How `add_relation` and `remove_relation` relate an issue to another: afterwards the issue's
 /// field of that name holds the other's identifier, or no longer does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "PascalCase")]
 pub(crate) enum Relation {
     Blocks,
+    #[serde(rename = "Blocked_By")]
     BlockedBy,
     Related,
     Similar,
+    #[serde(rename = "Duplicate_Of")]
     DuplicateOf,
     Duplicates,
 }
@@ -512,7 +514,7 @@ pub(crate) fn decode(
 }
 
 /// What a `relation` argument must be, as a refusal says it.
-const RELATIONS: &str = "blocks, blocked_by, related, similar, duplicate_of or duplicates";
+const RELATIONS: &str = "Blocks, Blocked_By, Related, Similar, Duplicate_Of or Duplicates";
 
 /// The `T?` argument `param` of `action` read by `read`: [`Change::Keep`] when it is left out,
 /// [`Change::Clear`] for `nil`, or the sentence refusing a value that is not `what`.
@@ -565,7 +567,7 @@ fn uploads(action: &str, paths: &[String]) -> Result<Vec<Upload>, String> {
 /// Where `args`' `at` or `after` place the issue `action` files or changes, `None` when
 /// neither is given, or the sentence refusing the two together or one of another type.
 fn place(action: &str, args: &Map<String, Value>) -> Result<Option<Place>, String> {
-    let at = optional(action, args, "at", member::<At>, "top or bottom")?;
+    let at = optional(action, args, "at", member::<At>, "Top or Bottom")?;
     let after = match args.get("after") {
         None => None,
         Some(_) => Some(handle_arg(action, args, "after")?),
@@ -1344,7 +1346,7 @@ mod tests {
         );
         let set = update(json!({
             "title": "修复 the retry storm 🚨", "description": "", "files": ["/srv/a b/shot.png"],
-            "state": "In Progress", "team": "OPS", "at": "top", "priority": "urgent",
+            "state": "In Progress", "team": "OPS", "at": "Top", "priority": "Urgent",
             "estimate": 0, "due": "2024-02-29", "assignee": "chen@acme.example",
             "delegate": "me", "project": "Trackers 🧭", "milestone": "B — reads", "cycle": 12,
             "parent": {"id": "ENG-100", "key": "linear:org/ENG-100"},
@@ -1378,7 +1380,7 @@ mod tests {
             Some(Place::After(handle("ENG-9")))
         );
         assert_eq!(
-            update(json!({"at": "bottom"})).unwrap().place,
+            update(json!({"at": "Bottom"})).unwrap().place,
             Some(Place::At(At::Bottom))
         );
     }
@@ -1403,7 +1405,7 @@ mod tests {
                 "update_issue: files go only beside description",
             ),
             (
-                json!({"at": "top", "after": after}),
+                json!({"at": "Top", "after": after}),
                 "update_issue: at and after cannot both be given",
             ),
             (
@@ -1416,7 +1418,7 @@ mod tests {
             ),
             (
                 json!({"at": "middle"}),
-                "update_issue: parameter at must be top or bottom",
+                "update_issue: parameter at must be Top or Bottom",
             ),
             (
                 json!({"priority": 1}),
@@ -1570,7 +1572,7 @@ mod tests {
         );
         let set = new(json!({
             "description": "## Steps\n\n1. run it", "files": ["/srv/a b/shot.png"],
-            "state": "In Progress", "at": "bottom", "priority": "high", "estimate": 0,
+            "state": "In Progress", "at": "Bottom", "priority": "High", "estimate": 0,
             "due": "2028-02-29", "labels": ["Bug 🐛", "Needs Info"],
             "assignee": "chen@acme.example", "delegate": "me", "project": "Trackers 🧭",
             "milestone": "B — reads", "cycle": 12,
@@ -1617,7 +1619,7 @@ mod tests {
         let after = json!({"id": "ENG-9", "key": "linear:org/ENG-9"});
         for (extra, refusal) in [
             (
-                json!({"at": "top", "after": after}),
+                json!({"at": "Top", "after": after}),
                 "create_issue: at and after cannot both be given",
             ),
             (
@@ -1702,7 +1704,7 @@ mod tests {
             ),
             (
                 "add_relation",
-                json!({"relation": "duplicate_of", "other": other}),
+                json!({"relation": "Duplicate_Of", "other": other}),
                 IssueChange::Relation {
                     relation: Relation::DuplicateOf,
                     other: handle("ENG-9"),
@@ -1711,7 +1713,7 @@ mod tests {
             ),
             (
                 "remove_relation",
-                json!({"relation": "blocked_by", "other": other}),
+                json!({"relation": "Blocked_By", "other": other}),
                 IssueChange::Relation {
                     relation: Relation::BlockedBy,
                     other: handle("ENG-9"),
@@ -1803,12 +1805,12 @@ mod tests {
             (
                 "add_relation",
                 json!({"relation": "duplicate", "other": other}),
-                "add_relation: parameter relation must be blocks, blocked_by, related, similar, \
-                 duplicate_of or duplicates",
+                "add_relation: parameter relation must be Blocks, Blocked_By, Related, Similar, \
+                 Duplicate_Of or Duplicates",
             ),
             (
                 "remove_relation",
-                json!({"relation": "related"}),
+                json!({"relation": "Related"}),
                 "remove_relation: parameter other is required",
             ),
             ("add_link", json!({}), "add_link: parameter url is required"),

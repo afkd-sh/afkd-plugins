@@ -2087,7 +2087,7 @@ mod tests {
         let query = crate::reads::issue_query(
             json!({
                 "id": ["ENG-12", issue], "team": ["ENG", "ÅÄÖ"], "state": ["Todo 🚦"],
-                "state_type": ["canceled", "started"], "priority": ["urgent", "none"],
+                "state_type": ["Canceled", "Started"], "priority": ["Urgent", "None"],
                 "labels": ["afkd/ready", "見出し"], "without_labels": ["Hold"],
                 "assignee": ["me", "none", "chen@acme.example"], "delegate": ["陳大文"],
                 "project": ["Trackers"], "milestone": ["B"], "cycle": [3], "parent": ["ENG-1"],

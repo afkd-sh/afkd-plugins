@@ -776,7 +776,7 @@ mod tests {
                 "title": "修复 the retry storm 🚨",
                 "url": "https://linear.app/acme/issue/ENG-421/retry-storm",
                 "description": "## 背景\n\nIt resets.", "branch": "eng-421-retry-storm",
-                "state": "Todo", "state_type": "unstarted", "priority": "none",
+                "state": "Todo", "state_type": "Unstarted", "priority": "None",
                 "estimate": null, "due": null, "assignee": null, "delegate": null,
                 "creator": null, "project": null, "milestone": null, "cycle": null,
                 "labels": ["afkd/ready", "Väntar på svar"], "parent": "ENG-400",

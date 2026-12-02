@@ -15,7 +15,7 @@ mod common;
 use serde_json::{json, Value};
 
 use common::fake::{now_ms, png, Author, FakeLinear};
-use common::{once, ws, TempDir};
+use common::{member, once, ws, TempDir};
 
 /// The title of the issue every field is set on: wide CJK, an emoji and a quote.
 const TITLE: &str = "修复 the retry storm 🚨";
@@ -289,7 +289,7 @@ fn update_issue_clears_each_nil() {
         assert_eq!(fields[field], Value::Null, "{field}");
     }
     assert_eq!(fields["title"], TITLE);
-    assert_eq!(fields["priority"], "urgent");
+    assert_eq!(fields["priority"], "Urgent");
     assert_eq!(fields["labels"], json!(["Bug 🐛", "Needs Info"]));
     assert_eq!(
         writes_seen(f),
@@ -317,7 +317,7 @@ fn update_issue_sets_every_field() {
         f,
         &issue,
         json!({"title": "Cap it — 30 s ⏱", "description": "", "state": "In Progress",
-               "priority": "high", "estimate": 5, "due": "2027-01-31",
+               "priority": "High", "estimate": 5, "due": "2027-01-31",
                "assignee": "chen@acme.example", "delegate": "me", "project": "Billing",
                "milestone": "M1", "cycle": 13, "parent": handle_of(&parent)}),
         &state,
@@ -330,8 +330,8 @@ fn update_issue_sets_every_field() {
         ("title", json!("Cap it — 30 s ⏱")),
         ("description", json!("")),
         ("state", json!("In Progress")),
-        ("state_type", json!("started")),
-        ("priority", json!("high")),
+        ("state_type", json!("Started")),
+        ("priority", json!("High")),
         ("estimate", json!(5)),
         ("due", json!("2027-01-31")),
         ("assignee", json!("chen")),
@@ -425,7 +425,7 @@ fn what_cannot_be_written_is_refused_before_any_request() {
             "update_issue: files go only beside description",
         ),
         (
-            json!({"at": "top", "after": handle}),
+            json!({"at": "Top", "after": handle}),
             "update_issue: at and after cannot both be given",
         ),
         (
@@ -467,15 +467,15 @@ fn at_and_after_place_the_issue() {
         let (reply, _) = once("update_issue", args, state.path());
         assert_eq!(reply["ok"], true, "{reply}");
     };
-    place(e3, json!({"at": "top"}));
+    place(e3, json!({"at": "Top"}));
     assert_eq!(todo(), [e3, e1, e2]);
-    place(e3, json!({"at": "bottom"}));
+    place(e3, json!({"at": "Bottom"}));
     assert_eq!(todo(), [e1, e2, e3]);
     place(e3, json!({"after": handle(e1)}));
     assert_eq!(todo(), [e1, e3, e2], "after one mid-state");
     place(e1, json!({"after": handle(e2)}));
     assert_eq!(todo(), [e3, e2, e1], "after the last");
-    place(e4, json!({"state": "Todo", "at": "top"}));
+    place(e4, json!({"state": "Todo", "at": "Top"}));
     assert_eq!(todo(), [e4, e3, e2, e1]);
     place(e5, json!({"state": "Todo", "after": handle(e3)}));
     assert_eq!(todo(), [e4, e3, e5, e2, e1]);
@@ -625,7 +625,7 @@ fn a_handle_of_another_workspace_is_refused() {
             ),
         );
     }
-    let relation = |other: &Value| json!({"relation": "blocks", "other": other});
+    let relation = |other: &Value| json!({"relation": "Blocks", "other": other});
     for (action, issue, args, param) in [
         ("add_relation", &theirs, relation(&ours), "issue"),
         ("add_relation", &ours, relation(&theirs), "other"),
@@ -788,7 +788,7 @@ fn create_issue_files_every_field() {
         "ENG",
         "子任务: read Retry-After 🚦 — \"seconds\"",
         json!({
-            "description": text, "files": [shot], "state": "In Progress", "priority": "high",
+            "description": text, "files": [shot], "state": "In Progress", "priority": "High",
             "estimate": 5, "due": "2028-02-29", "labels": ["Bug 🐛", "Needs Info", "Bug 🐛"],
             "assignee": "chen@acme.example", "delegate": "me", "project": "Trackers 🧭",
             "milestone": "C — writes", "cycle": 13, "parent": handle_of(&parent),
@@ -821,7 +821,7 @@ fn create_issue_files_every_field() {
             )),
         ),
         ("state", json!("In Progress")),
-        ("priority", json!("high")),
+        ("priority", json!("High")),
         ("estimate", json!(5)),
         ("due", json!("2028-02-29")),
         ("labels", json!(["Bug 🐛", "Needs Info"])),
@@ -901,7 +901,7 @@ fn create_issue_lands_in_the_default_state_unless_state_says() {
     }
     assert_eq!(fields["description"], "");
     assert_eq!(fields["labels"], json!([]));
-    assert_eq!(fields["priority"], "none");
+    assert_eq!(fields["priority"], "None");
     let nil = json!({
         "estimate": null, "due": null, "assignee": null, "delegate": null, "project": null,
         "milestone": null, "cycle": null, "parent": null,
@@ -953,21 +953,21 @@ fn create_issue_at_and_after_place_it() {
             .unwrap()
             .to_string()
     };
-    let top = filed(json!({"at": "top"}));
+    let top = filed(json!({"at": "Top"}));
     assert_eq!(
         todo(),
         [top.as_str(), e1, e2, e3],
         "the default state's top"
     );
-    let bottom = filed(json!({"at": "bottom"}));
+    let bottom = filed(json!({"at": "Bottom"}));
     assert_eq!(todo(), [top.as_str(), e1, e2, e3, bottom.as_str()]);
     let after = filed(json!({"after": handle_of(&read_issue(f, e1, &state))}));
     assert_eq!(
         todo(),
         [top.as_str(), e1, after.as_str(), e2, e3, bottom.as_str()]
     );
-    let first = filed(json!({"state": "In Progress", "at": "bottom"}));
-    let second = filed(json!({"state": "In Progress", "at": "top"}));
+    let first = filed(json!({"state": "In Progress", "at": "Bottom"}));
+    let second = filed(json!({"state": "In Progress", "at": "Top"}));
     assert_eq!(
         f.in_state("In Progress"),
         [second.as_str(), w.issue(104), first.as_str()]
@@ -991,7 +991,7 @@ fn create_issue_at_and_after_place_it() {
             f,
             "ENG",
             "Nowhere",
-            json!({"at": "top", "after": e2_handle}),
+            json!({"at": "Top", "after": e2_handle}),
             &state,
         ),
         "create_issue: at and after cannot both be given",
@@ -999,7 +999,7 @@ fn create_issue_at_and_after_place_it() {
     assert_eq!(f.seen().len(), seen, "refused before any request");
     f.team("QA", "Quality — 品質");
     refused(
-        &create(f, "QA", "Nowhere", json!({"at": "top"}), &state),
+        &create(f, "QA", "Nowhere", json!({"at": "Top"}), &state),
         "create_issue: team QA has no default state to place the issue in; name its state",
     );
     assert_eq!(creates_seen(f).len(), made, "nothing filed");
@@ -1277,7 +1277,7 @@ fn add_and_remove_relation_for_each_member() {
     ] {
         let issue = read_issue(f, "ENG-103", &state);
         let other = handle_of(&read_issue(f, "ENG-104", &state));
-        let args = json!({"relation": relation, "other": other});
+        let args = json!({"relation": member(relation), "other": other});
         let (reply, stderr) = write(f, "add_relation", &issue, args.clone(), &state);
         assert_eq!(reply["ok"], true, "{relation}: {reply}");
         assert_eq!(
@@ -1352,7 +1352,7 @@ fn a_symmetric_relation_is_removed_from_either_side() {
     assert_eq!(issue["fields"]["related"], json!(["ENG-104"]));
     assert_eq!(issue["fields"]["similar"], json!(["ENG-104"]));
     for relation in ["related", "similar"] {
-        let args = json!({"relation": relation, "other": other});
+        let args = json!({"relation": member(relation), "other": other});
         let (reply, _) = write(f, "remove_relation", &issue, args, &state);
         assert_eq!(reply["ok"], true, "{reply}");
         assert_eq!(reply["handle"]["fields"][relation], json!([]), "{relation}");
@@ -1410,7 +1410,7 @@ fn adding_a_held_relation_and_removing_a_missing_one_send_nothing() {
             "ENG-104 not in the duplicate_of of ENG-103",
         ),
     ] {
-        let args = json!({"relation": relation, "other": other});
+        let args = json!({"relation": member(relation), "other": other});
         let (reply, stderr) = write(f, action, &issue, args, &state);
         assert_eq!(reply["ok"], true, "{action} {relation}: {reply}");
         assert_eq!(reply["handle"], issue, "{action} {relation}");
@@ -1434,7 +1434,7 @@ fn a_relation_to_itself_is_refused() {
     let state = TempDir::new("writes-itself");
     let issue = read_issue(f, "ENG-103", &state);
     for action in ["add_relation", "remove_relation"] {
-        let args = json!({"relation": "blocks", "other": handle_of(&issue)});
+        let args = json!({"relation": "Blocks", "other": handle_of(&issue)});
         refused(
             &write(f, action, &issue, args, &state),
             &format!("{action}: other is ENG-103 itself"),
@@ -1443,7 +1443,7 @@ fn a_relation_to_itself_is_refused() {
     f.move_team(w.issue(103), "OPS");
     let moved = handle_of(&read_issue(f, w.issue(103), &state));
     assert_eq!(moved["id"], "OPS-107");
-    let args = json!({"relation": "related", "other": moved});
+    let args = json!({"relation": "Related", "other": moved});
     refused(
         &write(f, "add_relation", &issue, args, &state),
         "add_relation: other is ENG-103 itself",

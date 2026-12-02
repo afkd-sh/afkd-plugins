@@ -353,7 +353,7 @@ fn issues_prints_what_the_plugins_issues_keeps() {
         ),
         (
             vec!["--team", TEAM, "--order", "title", "--order", "created"],
-            json!({"team": [TEAM], "order": ["title", "created"]}),
+            json!({"team": [TEAM], "order": ["Title", "Created"]}),
         ),
         (
             vec![
@@ -375,11 +375,11 @@ fn issues_prints_what_the_plugins_issues_keeps() {
                 "--blocked",
                 "true",
             ],
-            json!({"state_type": ["started", "canceled"], "blocked": true}),
+            json!({"state_type": ["Started", "Canceled"], "blocked": true}),
         ),
         (
             vec!["--parent", &me, "--text", "PART", "--priority", "none"],
-            json!({"parent": [me.clone()], "text": "PART", "priority": ["none"]}),
+            json!({"parent": [me.clone()], "text": "PART", "priority": ["None"]}),
         ),
         (
             vec![
@@ -418,7 +418,7 @@ fn issues_prints_what_the_plugins_issues_keeps() {
             vec![
                 "--order", "team", "--order", "state", "--order", "title", "--order", "due",
             ],
-            json!({"order": ["team", "state", "title", "due"]}),
+            json!({"order": ["Team", "State", "Title", "Due"]}),
         ),
     ] {
         refused(&t.run("issues.py", &args), 1, &t.refusal("issues", plugin));
@@ -669,7 +669,7 @@ fn create_issue_files_every_field_as_the_plugin_reads_it() {
         ),
         (
             &json!("Up Next"),
-            &json!("high"),
+            &json!("High"),
             &json!(3),
             &json!("2026-12-24"),
             &json!("chen"),
@@ -728,7 +728,7 @@ fn create_issue_refuses_as_the_plugin_does_and_files_nothing() {
         (vec!["--labels", "Blocked"], json!({"labels": ["Blocked"]})),
         (
             vec!["--at", "top", "--after", &elsewhere],
-            json!({"at": "top", "after": elsewhere_handle}),
+            json!({"at": "Top", "after": elsewhere_handle}),
         ),
         (
             vec!["--state", "Up Next", "--after", &elsewhere],
@@ -842,7 +842,7 @@ fn update_issue_sets_clears_and_places_as_the_plugin_reads_it() {
     );
     assert_eq!(
         (&fields["title"], &fields["priority"]),
-        (&json!(title), &json!("urgent"))
+        (&json!(title), &json!("Urgent"))
     );
     assert_eq!(t.fake.in_state("Up Next")[0], t.issue);
 
@@ -963,7 +963,7 @@ fn add_relation_relates_both_ways_once() {
     let handle = t.handle(&me);
     let refusal = t.refusal(
         "add_relation",
-        json!({"issue": handle, "relation": "related", "other": handle}),
+        json!({"issue": handle, "relation": "Related", "other": handle}),
     );
     refused(
         &t.run("add_relation.py", &[&me, "related", &me]),

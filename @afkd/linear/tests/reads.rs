@@ -21,7 +21,7 @@ use common::fake::{
     operation_document, png, Author, FakeLinear, API_KEY, CLIENT_ID, GLOBEX_API_KEY,
     GLOBEX_CLIENT_ID,
 };
-use common::{app_ws, once, ws, TempDir};
+use common::{app_ws, member, once, ws, TempDir};
 
 /// The moment the seeded issues are filed from, a whole second: 2026-10-26T07:33:20Z.
 const T0: u64 = 1_793_000_000_000;
@@ -301,7 +301,7 @@ fn issues_hands_back_every_field_of_each_issue() {
             "fields": {
                 "uuid": e1, "workspace": "acme", "team": "ENG", "title": TITLE,
                 "url": f.url(e1), "description": BODY, "branch": f.branch(e1),
-                "state": "Todo", "state_type": "unstarted", "priority": "urgent",
+                "state": "Todo", "state_type": "Unstarted", "priority": "Urgent",
                 "estimate": 3, "due": "2026-12-24", "assignee": "phil", "delegate": "afkd-app",
                 "creator": "chen", "project": "Trackers 🧭", "milestone": "B — reads",
                 "cycle": 12, "labels": ["afkd/ready", "Bug 🐛"], "parent": null,
@@ -336,11 +336,11 @@ fn issues_hands_back_every_field_of_each_issue() {
     assert_eq!(fields("ENG-104")["blocks"], json!(["ENG-102"]));
     assert_eq!(fields("ENG-104")["completed_at"], T0 + 3 * DAY + 2 * HOUR);
     assert_eq!(fields("ENG-106")["duplicate_of"], "ENG-101");
-    assert_eq!(fields("ENG-106")["state_type"], "canceled");
+    assert_eq!(fields("ENG-106")["state_type"], "Canceled");
     assert_eq!(fields("OPS-108")["related"], json!(["ENG-101"]));
     assert_eq!(fields("OPS-108")["team"], "OPS");
     assert_eq!(fields("ENG-103")["parent"], "ENG-101");
-    assert_eq!(fields("ENG-103")["priority"], "none");
+    assert_eq!(fields("ENG-103")["priority"], "None");
     end(f);
 }
 
@@ -360,12 +360,12 @@ fn issues_keeps_what_each_filter_names() {
         (json!({"id": ["ENG-103", w.issue(107)]}), named(&[103, 107])),
         (json!({"team": ["OPS"]}), named(&[107, 108])),
         (json!({"state": ["Done"]}), named(&[104, 108])),
-        (json!({"state_type": ["canceled"]}), named(&[105, 106])),
+        (json!({"state_type": ["Canceled"]}), named(&[105, 106])),
         (
-            json!({"state_type": ["unstarted", "started"]}),
+            json!({"state_type": ["Unstarted", "Started"]}),
             named(&[101, 109, 102, 103, 107]),
         ),
-        (json!({"priority": ["urgent", "low"]}), named(&[101, 104])),
+        (json!({"priority": ["Urgent", "Low"]}), named(&[101, 104])),
         (json!({"labels": ["afkd/ready"]}), named(&[101, 102])),
         (json!({"labels": ["afkd/ready", "Bug 🐛"]}), named(&[101])),
         (
@@ -412,8 +412,8 @@ fn issues_keeps_what_each_filter_names() {
         (json!({"due_after": "2026-12-01"}), named(&[101])),
         (json!({"due_before": "2026-12-01"}), named(&[102])),
         (
-            json!({"team": ["ENG"], "state_type": ["unstarted"], "without_labels": ["Hold"],
-                   "priority": ["urgent", "high", "none"]}),
+            json!({"team": ["ENG"], "state_type": ["Unstarted"], "without_labels": ["Hold"],
+                   "priority": ["Urgent", "High", "None"]}),
             named(&[101, 109, 102]),
         ),
     ] {
@@ -446,7 +446,7 @@ fn issues_orders_by_each_key_alone() {
         ("completed", [108, 104, 101, 102, 103, 105, 106, 107, 109]),
     ] {
         assert_eq!(
-            issues(&w, json!({ "order": [key] }), &state),
+            issues(&w, json!({ "order": [member(key)] }), &state),
             named(&order),
             "{key}"
         );
@@ -464,7 +464,7 @@ fn issues_orders_by_three_keys_each_breaking_the_ties_of_the_one_before() {
     assert_eq!(
         issues(
             &w,
-            json!({"order": ["priority", "assignee", "title"]}),
+            json!({"order": ["Priority", "Assignee", "Title"]}),
             &state
         ),
         named(&[101, 102, 107, 104, 109, 108, 103, 106, 105])
@@ -538,7 +538,7 @@ fn issues_default_order_is_team_then_state_then_manual() {
     let all = named(&[101, 109, 102, 103, 104, 105, 106, 107, 108]);
     assert_eq!(issues(&w, json!({}), &state), all);
     assert_eq!(
-        issues(&w, json!({"order": ["team", "state", "manual"]}), &state),
+        issues(&w, json!({"order": ["Team", "State", "Manual"]}), &state),
         all
     );
     let sorts: Vec<Value> = w
@@ -645,7 +645,7 @@ fn issues_refuses_an_empty_list_a_bad_limit_date_or_id() {
             "issues: `order` is empty; leave it out for the default order",
         ),
         (
-            json!({"order": ["priority", "created", "title", "team"]}),
+            json!({"order": ["Priority", "Created", "Title", "Team"]}),
             "issues: `order` names 4 keys, and Linear sorts by at most 3",
         ),
         (json!({"limit": 0}), "issues: limit 0 is outside 1 to 250"),
@@ -1006,12 +1006,12 @@ fn states_reads_a_team_in_workflow_order() {
     assert_eq!(
         names,
         [
-            ("Triage", "triage"),
-            ("Todo", "unstarted"),
-            ("In Progress", "started"),
-            ("Done", "completed"),
-            ("Canceled", "canceled"),
-            ("Duplicate", "canceled"),
+            ("Triage", "Triage"),
+            ("Todo", "Unstarted"),
+            ("In Progress", "Started"),
+            ("Done", "Completed"),
+            ("Canceled", "Canceled"),
+            ("Duplicate", "Canceled"),
         ]
         .map(|(n, t)| (json!(n), json!(t)))
     );

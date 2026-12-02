@@ -312,3 +312,17 @@ impl Drop for TempDir {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
+/// The enum member a lower-case word names, as afkd sends it and the plugin writes it:
+/// `blocked_by` is `Blocked_By`.
+pub fn member(word: &str) -> String {
+    word.split('_')
+        .map(|part| {
+            let mut chars = part.chars();
+            chars
+                .next()
+                .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+        })
+        .collect::<Vec<_>>()
+        .join("_")
+}

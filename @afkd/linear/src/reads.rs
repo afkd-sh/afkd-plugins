@@ -81,7 +81,7 @@ const DUE_FILTERS: &[(&str, &str)] = &[("due_after", "gt"), ("due_before", "lt")
 
 /// A key of `issues`'s `order`, as `linear.Sort` names it: a key of Linear's own `sort`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "PascalCase")]
 pub(crate) enum Sort {
     Manual,
     Team,
@@ -1053,11 +1053,11 @@ mod tests {
                 json!({"state": {"name": {"in": ["Todo", "Väntar på svar 🚦"]}}}),
             ),
             (
-                json!({"state_type": ["started", "canceled"]}),
+                json!({"state_type": ["Started", "Canceled"]}),
                 json!({"state": {"type": {"in": ["started", "canceled", "duplicate"]}}}),
             ),
             (
-                json!({"priority": ["urgent", "none"]}),
+                json!({"priority": ["Urgent", "None"]}),
                 json!({"priority": {"in": [1, 0]}}),
             ),
             (
@@ -1143,15 +1143,15 @@ mod tests {
     #[test]
     fn every_filter_together_sends_a_clause_each() {
         let q = query(json!({
-            "id": ["ENG-1"], "team": ["ENG"], "state": ["Todo"], "state_type": ["started"],
-            "priority": ["low"], "labels": ["x"], "without_labels": ["y"],
+            "id": ["ENG-1"], "team": ["ENG"], "state": ["Todo"], "state_type": ["Started"],
+            "priority": ["Low"], "labels": ["x"], "without_labels": ["y"],
             "assignee": ["me"], "delegate": ["none"], "project": ["P"], "milestone": ["M"],
             "cycle": [1], "parent": ["ENG-2"], "blocked": true, "text": "t",
             "created_after": 1000, "created_before": 2000, "updated_after": 3000,
             "updated_before": 4000, "completed_after": 5000, "completed_before": 6000,
             "canceled_after": 7000, "canceled_before": 8000,
             "due_after": "2026-01-01", "due_before": "2026-12-31",
-            "include_archived": true, "order": ["priority", "created"], "limit": 250,
+            "include_archived": true, "order": ["Priority", "Created"], "limit": 250,
         }));
         let filter = issue_filter(&q);
         let keys: Vec<String> = filter["and"]
@@ -1214,19 +1214,19 @@ mod tests {
         let linear = json!({"nulls": "last"});
         let newest = json!({"order": "Descending"});
         for (name, element) in [
-            ("manual", json!({"manual": {"order": "Ascending"}})),
-            ("team", json!({"team": linear})),
-            ("state", json!({"workflowState": linear})),
-            ("priority", json!({"priority": linear})),
-            ("assignee", json!({"assignee": linear})),
-            ("project", json!({"project": linear})),
-            ("cycle", json!({"cycle": linear})),
-            ("due", json!({"dueDate": newest})),
-            ("estimate", json!({"estimate": linear})),
-            ("title", json!({"title": linear})),
-            ("created", json!({"createdAt": newest})),
-            ("updated", json!({"updatedAt": newest})),
-            ("completed", json!({"completedAt": newest})),
+            ("Manual", json!({"manual": {"order": "Ascending"}})),
+            ("Team", json!({"team": linear})),
+            ("State", json!({"workflowState": linear})),
+            ("Priority", json!({"priority": linear})),
+            ("Assignee", json!({"assignee": linear})),
+            ("Project", json!({"project": linear})),
+            ("Cycle", json!({"cycle": linear})),
+            ("Due", json!({"dueDate": newest})),
+            ("Estimate", json!({"estimate": linear})),
+            ("Title", json!({"title": linear})),
+            ("Created", json!({"createdAt": newest})),
+            ("Updated", json!({"updatedAt": newest})),
+            ("Completed", json!({"completedAt": newest})),
         ] {
             let order = query(json!({ "order": [name] })).order;
             assert_eq!(issue_sort(&order), json!([element]), "{name}");
@@ -1237,7 +1237,7 @@ mod tests {
                    {"manual": {"order": "Ascending"}}])
         );
         assert_eq!(
-            issue_sort(&query(json!({"order": ["completed", "assignee", "manual"]})).order),
+            issue_sort(&query(json!({"order": ["Completed", "Assignee", "Manual"]})).order),
             json!([{"completedAt": newest}, {"assignee": linear},
                    {"manual": {"order": "Ascending"}}]),
             "three keys, each breaking the ties of the one before"
@@ -1249,19 +1249,19 @@ mod tests {
         assert_eq!(
             names,
             json!([
-                "manual",
-                "team",
-                "state",
-                "priority",
-                "assignee",
-                "project",
-                "cycle",
-                "due",
-                "estimate",
-                "title",
-                "created",
-                "updated",
-                "completed"
+                "Manual",
+                "Team",
+                "State",
+                "Priority",
+                "Assignee",
+                "Project",
+                "Cycle",
+                "Due",
+                "Estimate",
+                "Title",
+                "Created",
+                "Updated",
+                "Completed"
             ])
             .as_array()
             .unwrap()[..]
@@ -1292,7 +1292,7 @@ mod tests {
                 "issues: `order` is empty; leave it out for the default order",
             ),
             (
-                json!({"order": ["priority", "created", "title", "team"]}),
+                json!({"order": ["Priority", "Created", "Title", "Team"]}),
                 "issues: `order` names 4 keys, and Linear sorts by at most 3",
             ),
             (json!({"limit": 0}), "issues: limit 0 is outside 1 to 250"),
@@ -1371,7 +1371,7 @@ mod tests {
         assert_eq!(query(json!({"text": ""})).text.as_deref(), Some(""));
         assert_eq!(query(json!({"limit": 1})).limit, 1);
         assert_eq!(
-            query(json!({"order": ["priority", "created", "title"]})).order,
+            query(json!({"order": ["Priority", "Created", "Title"]})).order,
             [Sort::Priority, Sort::Created, Sort::Title],
             "three keys are Linear's most"
         );

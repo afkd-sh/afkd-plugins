@@ -35,10 +35,9 @@ afkd downloads the release built for this host's platform — `x86_64-linux` or
 `aarch64-linux`, a static binary that runs on any Linux of that CPU — and places it as it
 is: the manifest, the `afkd-linear` binary, its `skills/` and the `LICENSE-MIT` and
 `LICENSE-APACHE` texts, nothing else. Nothing is compiled on your host, and no Rust
-toolchain is needed there. Installing it needs **afkd 0.2.714 or newer**, the first whose
-unit brief is the folder `task/`, where a plugin's `task/README.md` is framed and its files
-are copied in from a `from` path; `afkd update @afkd/linear` moves an installed copy onto
-the next release.
+toolchain is needed there. Installing it needs **afkd 0.2.755 or newer**, the first that
+holds a plugin's enum words to Ada_Case, which this manifest writes (`Urgent`, `Top`,
+`Blocked_By`); `afkd update @afkd/linear` moves an installed copy onto the next release.
 
 From a checkout of this repository, build and pack it the way the release does, then name
 the packed directory:

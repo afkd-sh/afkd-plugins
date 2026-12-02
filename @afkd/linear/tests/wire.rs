@@ -328,8 +328,8 @@ fn a_won_race_hands_over_the_unit() {
             "fields": {
                 "uuid": t.issue, "workspace": "acme", "team": "ENG", "title": TITLE,
                 "url": t.fake.url(&t.issue), "description": BODY,
-                "branch": t.fake.branch(&t.issue), "state": "Todo", "state_type": "unstarted",
-                "priority": "none", "estimate": null, "due": null, "assignee": null,
+                "branch": t.fake.branch(&t.issue), "state": "Todo", "state_type": "Unstarted",
+                "priority": "None", "estimate": null, "due": null, "assignee": null,
                 "delegate": null, "creator": null, "project": null, "milestone": null,
                 "cycle": null, "labels": ["afkd/ready", "Väntar på svar"], "parent": null,
                 "sub_issues": [], "blocks": [], "blocked_by": [], "related": [], "similar": [],
@@ -593,13 +593,13 @@ fn each_only_setting_claims_only_what_its_filter_keeps() {
         (
             "only_state_type",
             json!({"claim_from": ["Todo", "Backlog"],
-                                   "only_state_type": ["backlog"]}),
+                                   "only_state_type": ["Backlog"]}),
             false,
             |t| t.fake.issue("Backlog", "Bakgrund 🌆", ""),
         ),
         (
             "only_priority",
-            json!({"only_priority": ["urgent", "high"]}),
+            json!({"only_priority": ["Urgent", "High"]}),
             false,
             |t| {
                 let kept = t.fake.issue("Todo", "Brådskande 🚨", "");
@@ -779,7 +779,7 @@ fn a_slots_write_reaches_linear_with_the_services_credential() {
         let issue = json!({"id": unit["id"], "key": unit["key"]});
         let moved = plugin.read_call(
             "update_issue",
-            json!({"ws": workspace, "issue": issue, "state": "In Progress", "at": "top"}),
+            json!({"ws": workspace, "issue": issue, "state": "In Progress", "at": "Top"}),
         );
         assert_eq!(moved["ok"], true, "{moved}");
         assert_eq!(moved["handle"]["fields"]["state"], "In Progress");
@@ -1114,7 +1114,7 @@ fn the_claimed_issue_carries_every_field_of_the_handle() {
         json!({
             "uuid": t.issue, "workspace": "acme", "team": "ENG", "title": TITLE,
             "url": f.url(&t.issue), "description": BODY, "branch": f.branch(&t.issue),
-            "state": "Todo", "state_type": "unstarted", "priority": "high", "estimate": 5,
+            "state": "Todo", "state_type": "Unstarted", "priority": "High", "estimate": 5,
             "due": "2026-12-24", "assignee": "phil", "delegate": "afkd-app", "creator": "chen",
             "project": "Trackers 🧭", "milestone": "B — reads", "cycle": 12,
             "labels": ["afkd/ready"], "parent": id(&r.epic),
