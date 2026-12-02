@@ -255,8 +255,8 @@ requirement remains:
     work_dir "/srv/acme/widgets"
     on_run proc(run: afkd.Run, issue: gitea.Issue) {
       match fixer("fix the issue; run the gitea skill's ask action if unclear") {
-        .ok(_) => { }
-        .err(e) => fail(e.message)
+        Ok(_) => { }
+        Err(e) => fail(e.message)
       }
       if fs.is_file("#{run.scratch_dir}/park") { fail("parked: awaiting a human reply") }
       // reviewer / commit / PR steps below never run when the agent asked

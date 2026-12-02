@@ -202,7 +202,7 @@ widgets :: service(gitlab) {{
     $ i=0; until [ -f release ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done
     $ echo title #{{issue.title}} >> {FIELDS}
     $ echo url #{{issue.url}} >> {FIELDS}
-    $ echo number #{{issue.number}} >> {FIELDS}
+    $ echo number #{{int.to_str(issue.number)}} >> {FIELDS}
     for label in issue.labels {{
       $ echo label #{{label}} >> {FIELDS}
     }}
@@ -437,7 +437,7 @@ reviews :: service(gitlab.mr) {{
   on_run proc(run: afkd.Run, mr: gitlab.Merge_Request) {{
     $ echo title #{{mr.title}} >> {FIELDS}
     $ echo url #{{mr.url}} >> {FIELDS}
-    $ echo number #{{mr.number}} >> {FIELDS}
+    $ echo number #{{int.to_str(mr.number)}} >> {FIELDS}
     $ echo branch #{{mr.branch}} >> {FIELDS}
     $ echo file $(cat $AFKD_SCRATCH_DIR/task/mr/number) >> {FIELDS}
   }}
@@ -546,31 +546,31 @@ widgets :: service(gitlab) {{
 
   on_claim proc(issue: gitlab.Issue) {{
     match gitlab.assign_me(issue) {{
-      .ok(_) => {{ }}
-      .err(_) => fail("assign_me")
+      Ok(_) => {{ }}
+      Err(_) => fail("assign_me")
     }}
   }}
   on_fail proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {{
     match gitlab.remove_label(issue, "afkd::ready") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("remove_label afkd::ready")
+      Ok(_) => {{ }}
+      Err(_) => fail("remove_label afkd::ready")
     }}
     match gitlab.unassign(issue) {{
-      .ok(_) => {{ }}
-      .err(_) => fail("unassign")
+      Ok(_) => {{ }}
+      Err(_) => fail("unassign")
     }}
     match gitlab.add_label(issue, "{NEEDS_HUMAN}") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("add_label")
+      Ok(_) => {{ }}
+      Err(_) => fail("add_label")
     }}
     if outcome.error == nil {{ fail("on_fail without an error") }}
     match gitlab.comment(issue, "attempts spent: #{{outcome.error.message}}") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("comment")
+      Ok(_) => {{ }}
+      Err(_) => fail("comment")
     }}
     match gitlab.remove_label(issue, "afkd::claimed") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("remove_label afkd::claimed")
+      Ok(_) => {{ }}
+      Err(_) => fail("remove_label afkd::claimed")
     }}
   }}
 

@@ -64,8 +64,8 @@ ops :: service(telegram) {
 
   on_claim proc(message: telegram.Message) {
     match telegram.react(message, "👀") {
-      .ok(_) => { }
-      .err(e) => fail("telegram.react: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("telegram.react: #{e.message}")
     }
   }
 
@@ -73,22 +73,22 @@ ops :: service(telegram) {
     match helper(
       "Do what #{message.sender_name} asks in #{run.scratch_dir}/task/README.md, and answer them with the telegram skill's reply.py.",
     ) {
-      .ok(_) => { }
-      .err(e) => fail("helper: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("helper: #{e.message}")
     }
   }
 
   on_done proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {
     match telegram.react(message, "👍") {
-      .ok(_) => { }
-      .err(e) => fail("telegram.react: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("telegram.react: #{e.message}")
     }
   }
 
   on_fail proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {
     match telegram.reply(message, "That failed after #{outcome.duration}; the run log says why.") {
-      .ok(_) => { }
-      .err(e) => fail("telegram.reply: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("telegram.reply: #{e.message}")
     }
   }
 }
@@ -112,22 +112,22 @@ nightly :: service(interval) {
 
   on_run proc(run: afkd.Run) {
     match telegram.send("-1001234567890", "nightly build — ビルド started") {
-      .ok(sent) => {
+      Ok(sent) => {
         $ make nightly
         match telegram.edit(sent, "nightly build — ビルド done ✓") {
-          .ok(_) => { }
-          .err(e) => fail("telegram.edit: #{e.message}")
+          Ok(_) => { }
+          Err(e) => fail("telegram.edit: #{e.message}")
         }
         match telegram.send_file(
           "-1001234567890",
           "/srv/acme/widgets/build.log",
           caption="the build log",
         ) {
-          .ok(_) => { }
-          .err(e) => fail("telegram.send_file: #{e.message}")
+          Ok(_) => { }
+          Err(e) => fail("telegram.send_file: #{e.message}")
         }
       }
-      .err(e) => fail("telegram.send: #{e.message}")
+      Err(e) => fail("telegram.send: #{e.message}")
     }
   }
 }
@@ -186,7 +186,7 @@ message does not carry:
 | `files`       | `list[str]` | the file ids of its document, photo (the largest size), video, audio or voice |
 
 **What a run gets.** The run's thread is `telegram:<chat>`, so an agent with
-`session=.per_item` carries a chat's conversation on. Its brief, `task/README.md`, holds who sent
+`session=Per_Item` carries a chat's conversation on. Its brief, `task/README.md`, holds who sent
 the message, in which chat, when, what it replies to, its text, and a line per file with its
 kind, name, size and file id.
 

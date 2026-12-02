@@ -202,7 +202,7 @@ widgets :: service(gitea) {{
     $ i=0; until [ -f release ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done
     $ echo title #{{issue.title}} >> {FIELDS}
     $ echo url #{{issue.url}} >> {FIELDS}
-    $ echo number #{{issue.number}} >> {FIELDS}
+    $ echo number #{{int.to_str(issue.number)}} >> {FIELDS}
     for label in issue.labels {{
       $ echo label #{{label}} >> {FIELDS}
     }}
@@ -432,7 +432,7 @@ reviews :: service(gitea.pr) {{
   on_run proc(run: afkd.Run, pr: gitea.Pull_Request) {{
     $ echo title #{{pr.title}} >> {FIELDS}
     $ echo url #{{pr.url}} >> {FIELDS}
-    $ echo number #{{pr.number}} >> {FIELDS}
+    $ echo number #{{int.to_str(pr.number)}} >> {FIELDS}
     $ echo branch #{{pr.branch}} >> {FIELDS}
     $ echo file $(cat $AFKD_SCRATCH_DIR/task/pr/number) >> {FIELDS}
   }}
@@ -541,31 +541,31 @@ widgets :: service(gitea) {{
 
   on_claim proc(issue: gitea.Issue) {{
     match gitea.assign_me(issue) {{
-      .ok(_) => {{ }}
-      .err(_) => fail("assign_me")
+      Ok(_) => {{ }}
+      Err(_) => fail("assign_me")
     }}
   }}
   on_fail proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {{
     match gitea.remove_label(issue, "afkd/ready") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("remove_label afkd/ready")
+      Ok(_) => {{ }}
+      Err(_) => fail("remove_label afkd/ready")
     }}
     match gitea.unassign(issue) {{
-      .ok(_) => {{ }}
-      .err(_) => fail("unassign")
+      Ok(_) => {{ }}
+      Err(_) => fail("unassign")
     }}
     match gitea.add_label(issue, "{NEEDS_HUMAN}") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("add_label")
+      Ok(_) => {{ }}
+      Err(_) => fail("add_label")
     }}
     if outcome.error == nil {{ fail("on_fail without an error") }}
     match gitea.comment(issue, "attempts spent: #{{outcome.error.message}}") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("comment")
+      Ok(_) => {{ }}
+      Err(_) => fail("comment")
     }}
     match gitea.remove_label(issue, "afkd/claimed") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("remove_label afkd/claimed")
+      Ok(_) => {{ }}
+      Err(_) => fail("remove_label afkd/claimed")
     }}
   }}
 

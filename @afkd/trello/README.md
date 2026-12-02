@@ -88,38 +88,38 @@ develop :: service(trello) {
 
   on_claim proc(account: trello.Account, card: trello.Card) {
     match trello.add_member(account, card) {
-      .ok(_) => { }
-      .err(e) => fail("trello.add_member: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.add_member: #{e.message}")
     }
     match trello.update_card(account, card, list="In Progress", at=Top) {
-      .ok(_) => { }
-      .err(e) => fail("trello.update_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.update_card: #{e.message}")
     }
   }
   on_done proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
     match trello.update_card(account, card, list="Review", at=Top) {
-      .ok(_) => { }
-      .err(e) => fail("trello.update_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.update_card: #{e.message}")
     }
     match trello.create_comment(account, card, "afkd landed this card in #{outcome.duration}.") {
-      .ok(_) => { }
-      .err(e) => fail("trello.create_comment: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.create_comment: #{e.message}")
     }
   }
   on_park proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
     match trello.create_comment(account, card, "parked after #{outcome.duration}: waiting for a reply.") {
-      .ok(_) => { }
-      .err(e) => fail("trello.create_comment: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.create_comment: #{e.message}")
     }
   }
   on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
     match trello.update_card(account, card, list="Backlog", at=Bottom) {
-      .ok(_) => { }
-      .err(e) => fail("trello.update_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.update_card: #{e.message}")
     }
     match trello.add_label(account, card, "Problem") {
-      .ok(_) => { }
-      .err(e) => fail("trello.add_label: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.add_label: #{e.message}")
     }
   }
 
@@ -319,27 +319,27 @@ develop :: service(trello) {
 
   on_claim proc(account: trello.Account, card: trello.Card) {
     match trello.attachments(account, card) {
-      .ok(held) => {
+      Ok(held) => {
         for att in held {
           if att.name == "plan.md" {
             match trello.download_attachment(account, att, "/srv/acme/widgets/earlier-plan.md") {
-              .ok(_) => { }
-              .err(e) => fail("trello.download_attachment: #{e.message}")
+              Ok(_) => { }
+              Err(e) => fail("trello.download_attachment: #{e.message}")
             }
           }
         }
       }
-      .err(e) => fail("trello.attachments: #{e.message}")
+      Err(e) => fail("trello.attachments: #{e.message}")
     }
   }
   on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
     match trello.create_attachment(account, card, "#{run.scratch_dir}/plan.md", name="plan.md") {
-      .ok(_) => { }
-      .err(e) => fail("trello.create_attachment: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.create_attachment: #{e.message}")
     }
     match trello.create_comment(account, card, "the attempt failed; its plan is attached as plan.md") {
-      .ok(_) => { }
-      .err(e) => fail("trello.create_comment: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.create_comment: #{e.message}")
     }
   }
 
@@ -420,12 +420,12 @@ implement :: service(trello) {
 
   on_claim proc(account: trello.Account, card: trello.Card) {
     match trello.update_card(account, card, list="In Progress", at=Top) {
-      .ok(_) => { }
-      .err(e) => fail("trello.update_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.update_card: #{e.message}")
     }
     match trello.remove_label(account, card, "ready") {
-      .ok(_) => { }
-      .err(e) => fail("trello.remove_label: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.remove_label: #{e.message}")
     }
   }
 
@@ -471,8 +471,8 @@ groom :: service(trello) {
 
   on_claim proc(account: trello.Account, card: trello.Card) {
     match trello.add_member(account, card) {
-      .ok(_) => { }
-      .err(e) => fail("trello.add_member: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.add_member: #{e.message}")
     }
   }
 
@@ -562,16 +562,16 @@ widgets :: service(trello) {
 
   on_claim proc(account: trello.Account, card: trello.Card) {
     match trello.update_card(account, card, list="In Progress", at=Top) {
-      .ok(_) => { }
-      .err(e) => fail("trello.update_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.update_card: #{e.message}")
     }
   }
 
   work_dir "/srv/acme/widgets"
   on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {
     match builder("build the card; ask through the trello skill if unclear") {
-      .ok(_) => { }
-      .err(e) => fail(e.message)
+      Ok(_) => { }
+      Err(e) => fail(e.message)
     }
     if fs.is_file("#{run.scratch_dir}/park") { fail("parked: awaiting a human reply") }
     // reviewer / commit steps below never run when the agent asked
@@ -604,26 +604,26 @@ widgets :: service(trello) {
 
   on_claim proc(account: trello.Account, card: trello.Card) {
     match trello.update_card(account, card, list="In Progress", at=Top) {
-      .ok(_) => { }
-      .err(e) => fail("trello.update_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.update_card: #{e.message}")
     }
   }
   on_done proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
     match trello.update_card(account, card, list="Review", at=Top) {
-      .ok(_) => { }
-      .err(e) => fail("trello.update_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.update_card: #{e.message}")
     }
   }
   on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
     match trello.update_card(account, card, list="Backlog", at=Bottom) {
-      .ok(_) => { }
-      .err(e) => fail("trello.update_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.update_card: #{e.message}")
     }
   }
   on_park proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
     match trello.create_comment(account, card, "parked after #{outcome.duration} — waiting on you") {
-      .ok(_) => { }
-      .err(e) => fail("trello.create_comment: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.create_comment: #{e.message}")
     }
   }
 
@@ -655,18 +655,18 @@ widgets :: service(trello) {
 
   on_claim proc(account: trello.Account, card: trello.Card) {
     match trello.update_card(account, card, list="In Progress", at=Top) {
-      .ok(_) => { }
-      .err(e) => fail("trello.update_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.update_card: #{e.message}")
     }
   }
   on_done proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
     match trello.update_card(account, card, list="Done", at=Bottom, due_complete=true) {
-      .ok(_) => { }
-      .err(e) => fail("trello.update_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.update_card: #{e.message}")
     }
     match trello.archive_card(account, card) {
-      .ok(_) => { }
-      .err(e) => fail("trello.archive_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.archive_card: #{e.message}")
     }
   }
 
@@ -709,7 +709,7 @@ standup :: service(interval) {
 
   on_run proc(run: afkd.Run) {
     match trello.cards(ACME, "https://trello.com/b/REPLACE_ME/board", list=[ "Review", "Blocked" ], without_labels=[ "Hold" ], members=[ "me" ], limit=20) {
-      .ok(cards) => {
+      Ok(cards) => {
         for card in cards {
           $ echo #{card.id} #{card.list} #{card.name}
           if card.due != nil && !card.due_complete {
@@ -717,7 +717,7 @@ standup :: service(interval) {
           }
         }
       }
-      .err(e) => fail("trello.cards: #{e.message}")
+      Err(e) => fail("trello.cards: #{e.message}")
     }
   }
 }
@@ -864,37 +864,37 @@ develop :: service(trello) {
 
   on_claim proc(account: trello.Account, card: trello.Card) {
     match trello.comments(account, card, limit=50) {
-      .ok(comments) => {
+      Ok(comments) => {
         for comment in comments {
           $ echo #{comment.author ?? "nobody"}: #{comment.body}
         }
       }
-      .err(e) => fail("trello.comments: #{e.message}")
+      Err(e) => fail("trello.comments: #{e.message}")
     }
     match trello.attachments(ACME, card) {
-      .ok(files) => {
+      Ok(files) => {
         for file in files {
           if file.is_upload {
             match trello.download_attachment(ACME, file, "/srv/acme/widgets/#{file.name}") {
-              .ok(_) => { }
-              .err(e) => fail("trello.download_attachment: #{e.message}")
+              Ok(_) => { }
+              Err(e) => fail("trello.download_attachment: #{e.message}")
             }
           }
         }
       }
-      .err(e) => fail("trello.attachments: #{e.message}")
+      Err(e) => fail("trello.attachments: #{e.message}")
     }
     match trello.boards(GLOBEX) {
-      .ok(reachable) => {
+      Ok(reachable) => {
         for other in reachable {
           $ echo #{other.id} #{other.name}
         }
       }
-      .err(e) => fail("trello.boards: #{e.message}")
+      Err(e) => fail("trello.boards: #{e.message}")
     }
     match trello.update_card(account, card, list="In Progress", at=Top) {
-      .ok(_) => { }
-      .err(e) => fail("trello.update_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.update_card: #{e.message}")
     }
   }
 
@@ -1043,30 +1043,30 @@ planner :: service(interval) {
 
   on_run proc(run: afkd.Run) {
     match trello.create_card(ACME, BOARD, "Backlog", "Part 1: the schema", description="Split off from the plan.", labels=[ "afkd/ready" ], members=[ "me" ], at=Top) {
-      .ok(card) => {
+      Ok(card) => {
         match trello.create_checklist(ACME, card, "Acceptance", items=[ "migration runs", "rollback tested" ]) {
-          .ok(_) => { }
-          .err(e) => fail("trello.create_checklist: #{e.message}")
+          Ok(_) => { }
+          Err(e) => fail("trello.create_checklist: #{e.message}")
         }
         match trello.create_comment(ACME, card, "filed from the plan at #{run.scratch_dir}") {
-          .ok(note) => {
+          Ok(note) => {
             match trello.update_comment(ACME, note, "filed from the plan") {
-              .ok(_) => { }
-              .err(e) => fail("trello.update_comment: #{e.message}")
+              Ok(_) => { }
+              Err(e) => fail("trello.update_comment: #{e.message}")
             }
           }
-          .err(e) => fail("trello.create_comment: #{e.message}")
+          Err(e) => fail("trello.create_comment: #{e.message}")
         }
         match trello.update_card(ACME, card, list="Doing", at=Bottom) {
-          .ok(_) => { }
-          .err(e) => fail("trello.update_card: #{e.message}")
+          Ok(_) => { }
+          Err(e) => fail("trello.update_card: #{e.message}")
         }
         match trello.create_attachment(ACME, card, "#{run.scratch_dir}/plan.md", name="plan.md") {
-          .ok(_) => { }
-          .err(e) => fail("trello.create_attachment: #{e.message}")
+          Ok(_) => { }
+          Err(e) => fail("trello.create_attachment: #{e.message}")
         }
       }
-      .err(e) => fail("trello.create_card: #{e.message}")
+      Err(e) => fail("trello.create_card: #{e.message}")
     }
   }
 }
@@ -1088,17 +1088,17 @@ sweep :: service(daily) {
 
   on_run proc(run) {
     match trello.cards(ACME, BOARD, list=[ "Klart" ]) {
-      .ok(done) => {
+      Ok(done) => {
         for card in done {
           if time.since(card.last_activity_at) > 168h {
             match trello.archive_card(ACME, card) {
-              .ok(_) => { }
-              .err(e) => fail("trello.archive_card #{card.id}: #{e.message}")
+              Ok(_) => { }
+              Err(e) => fail("trello.archive_card #{card.id}: #{e.message}")
             }
           }
         }
       }
-      .err(e) => fail("trello.cards: #{e.message}")
+      Err(e) => fail("trello.cards: #{e.message}")
     }
   }
 }
@@ -1119,8 +1119,8 @@ develop :: service(trello) {
 
   on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
     match trello.create_card(account, "https://trello.com/b/REPLACE_ME/board", "Backlog", "Follow up: #{card.name}", description="Run #{run.id} failed after #{outcome.duration}: #{card.url}", labels=[ "Problem" ], at=Top) {
-      .ok(_) => { }
-      .err(e) => fail("trello.create_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("trello.create_card: #{e.message}")
     }
   }
 
@@ -1143,7 +1143,7 @@ setting that was renamed.
 
   | Removed                                   | Use                                                              |
   |-------------------------------------------|------------------------------------------------------------------|
-  | `trello.move_to(card, "<list>", at=.top)` | `trello.update_card(account, card, list="<list>", at=Top)`       |
+  | `trello.move_to(card, "<list>", at=Top)` | `trello.update_card(account, card, list="<list>", at=Top)`       |
   | `trello.comment(card, "<text>")`          | `trello.create_comment(account, card, "<text>")`                 |
   | `trello.add_label(card, "<name>")`        | `trello.add_label(account, card, "<name>")`, which no longer creates the label |
   | `trello.remove_label(card, "<name>")`     | `trello.remove_label(account, card, "<name>")`                   |
