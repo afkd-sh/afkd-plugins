@@ -56,6 +56,7 @@ A config file uses the plugin by importing it, and then names it by its leaf, `l
 
 ```conf
 import "afkd"
+import "std:duration"
 import "std:env"
 import "@afkd/linear"
 
@@ -72,30 +73,30 @@ develop :: service(linear) {
 
   on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {
     match linear.update_issue(workspace, issue, state="In Progress") {
-      .ok(_) => { }
-      .err(e) => fail("linear.update_issue: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("linear.update_issue: #{e.message}")
     }
   }
   on_done proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {
     match linear.update_issue(workspace, issue, state="In Review") {
-      .ok(_) => { }
-      .err(e) => fail("linear.update_issue: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("linear.update_issue: #{e.message}")
     }
-    match linear.create_comment(workspace, issue, "afkd landed this issue in #{outcome.duration}.") {
-      .ok(_) => { }
-      .err(e) => fail("linear.create_comment: #{e.message}")
+    match linear.create_comment(workspace, issue, "afkd landed this issue in #{duration.to_str(outcome.duration)}.") {
+      Ok(_) => { }
+      Err(e) => fail("linear.create_comment: #{e.message}")
     }
   }
   on_park proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {
-    match linear.create_comment(workspace, issue, "parked after #{outcome.duration}: waiting for a reply.") {
-      .ok(_) => { }
-      .err(e) => fail("linear.create_comment: #{e.message}")
+    match linear.create_comment(workspace, issue, "parked after #{duration.to_str(outcome.duration)}: waiting for a reply.") {
+      Ok(_) => { }
+      Err(e) => fail("linear.create_comment: #{e.message}")
     }
   }
   on_fail proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {
-    match linear.update_issue(workspace, issue, state="Backlog", priority=.high) {
-      .ok(_) => { }
-      .err(e) => fail("linear.update_issue: #{e.message}")
+    match linear.update_issue(workspace, issue, state="Backlog", priority=High) {
+      Ok(_) => { }
+      Err(e) => fail("linear.update_issue: #{e.message}")
     }
   }
 
@@ -298,13 +299,13 @@ implement :: service(linear) {
   claim_from    "Todo", "Backlog 📥"
   only_assignee "me"
   only_labels   "afkd/ready"
-  only_priority .urgent, .high
+  only_priority Urgent, High
   skip_labels   "Blocked", "needs design — ask 陳大文"
 
   on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {
-    match linear.update_issue(workspace, issue, state="In Progress", at=.top) {
-      .ok(_) => { }
-      .err(e) => fail("linear.update_issue: #{e.message}")
+    match linear.update_issue(workspace, issue, state="In Progress", at=Top) {
+      Ok(_) => { }
+      Err(e) => fail("linear.update_issue: #{e.message}")
     }
   }
 
@@ -336,8 +337,8 @@ develop :: service(linear) {
 
   on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {
     match linear.update_issue(workspace, issue, delegate="me") {
-      .ok(_) => { }
-      .err(e) => fail("linear.update_issue: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("linear.update_issue: #{e.message}")
     }
   }
 
@@ -363,6 +364,7 @@ read them back; see [the writes](#the-writes) and [the reads](#the-reads).
 ```conf
 import "afkd"
 import "std:env"
+import "std:int"
 import "@afkd/linear"
 
 develop :: service(linear) {
@@ -372,15 +374,15 @@ develop :: service(linear) {
 
   on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {
     match linear.files(workspace, issue) {
-      .ok(urls) => {
+      Ok(urls) => {
         for i, url in urls {
-          match linear.download_file(workspace, url, "/srv/acme/widgets/files/#{i + 1}") {
-            .ok(_) => { }
-            .err(e) => fail("linear.download_file: #{e.message}")
+          match linear.download_file(workspace, url, "/srv/acme/widgets/files/#{int.to_str(i + 1)}") {
+            Ok(_) => { }
+            Err(e) => fail("linear.download_file: #{e.message}")
           }
         }
       }
-      .err(e) => fail("linear.files: #{e.message}")
+      Err(e) => fail("linear.files: #{e.message}")
     }
   }
   on_fail proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {
@@ -390,8 +392,8 @@ develop :: service(linear) {
       "The attempt failed; its plan and log:",
       files=[ "#{run.scratch_dir}/plan.md", "#{run.scratch_dir}/run.log" ],
     ) {
-      .ok(_) => { }
-      .err(e) => fail("linear.create_comment: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("linear.create_comment: #{e.message}")
     }
   }
 
@@ -458,6 +460,7 @@ A **multi-step** run must stop at the ask itself, so nothing runs past the quest
 ```conf
 import "afkd"
 import "ai:claude"
+import "std:duration"
 import "std:env"
 import "std:fs"
 import "@afkd/linear"
@@ -475,14 +478,14 @@ widgets :: service(linear) {
 
   on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {
     match linear.update_issue(workspace, issue, state="In Progress") {
-      .ok(_) => { }
-      .err(e) => fail("linear.update_issue: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("linear.update_issue: #{e.message}")
     }
   }
   on_park proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {
-    match linear.create_comment(workspace, issue, "parked after #{outcome.duration} — waiting on you") {
-      .ok(_) => { }
-      .err(e) => fail("linear.create_comment: #{e.message}")
+    match linear.create_comment(workspace, issue, "parked after #{duration.to_str(outcome.duration)} — waiting on you") {
+      Ok(_) => { }
+      Err(e) => fail("linear.create_comment: #{e.message}")
     }
   }
 
@@ -523,15 +526,15 @@ standup :: service(interval) {
   work_dir "/srv/acme/widgets"
 
   on_run proc(run: afkd.Run) {
-    match linear.issues(ACME, team=[ "ENG", "OPS" ], state=[ "Todo" ], order=[ .priority, .created ]) {
-      .ok(issues) => {
+    match linear.issues(ACME, team=[ "ENG", "OPS" ], state=[ "Todo" ], order=[ Priority, Created ]) {
+      Ok(issues) => {
         for issue in issues {
-          if issue.priority == .urgent {
+          if issue.priority == Urgent {
             $ echo #{issue.id} #{issue.title} #{issue.assignee ?? "nobody"}
           }
         }
       }
-      .err(e) => fail("linear.issues: #{e.message}")
+      Err(e) => fail("linear.issues: #{e.message}")
     }
   }
 }
@@ -720,18 +723,18 @@ triage :: service(interval) {
   work_dir "/srv/acme/widgets"
 
   on_run proc(run: afkd.Run) {
-    match linear.issues(ACME, team=[ "ENG" ], state=[ "Triage" ], priority=[ .urgent ]) {
-      .ok(issues) => {
+    match linear.issues(ACME, team=[ "ENG" ], state=[ "Triage" ], priority=[ Urgent ]) {
+      Ok(issues) => {
         for issue in issues {
-          match linear.update_issue(ACME, issue, state="Todo", at=.top, assignee=nil) {
-            .ok(moved) => {
+          match linear.update_issue(ACME, issue, state="Todo", at=Top, assignee=nil) {
+            Ok(moved) => {
               $ echo #{moved.id} is at the top of #{moved.state}
             }
-            .err(e) => fail("linear.update_issue: #{e.message}")
+            Err(e) => fail("linear.update_issue: #{e.message}")
           }
         }
       }
-      .err(e) => fail("linear.issues: #{e.message}")
+      Err(e) => fail("linear.issues: #{e.message}")
     }
   }
 }
@@ -751,14 +754,14 @@ sweep :: service(daily) {
 
   on_run proc(run) {
     ws := linear.Workspace{ api_key: env.get("LINEAR_API_KEY") ?? fail("LINEAR_API_KEY is unset") }
-    done := match linear.issues(ws, state_type=[ .completed ], completed_before=time.add(time.now(), -72h), limit=250) {
-      .ok(found) => found
-      .err(e) => fail("linear.issues: #{e.message}")
+    done := match linear.issues(ws, state_type=[ Completed ], completed_before=time.add(time.now(), -72h), limit=250) {
+      Ok(found) => found
+      Err(e) => fail("linear.issues: #{e.message}")
     }
     for issue in done {
       match linear.archive_issue(ws, issue) {
-        .ok(_) => { }
-        .err(e) => fail("linear.archive_issue #{issue.id}: #{e.message}")
+        Ok(_) => { }
+        Err(e) => fail("linear.archive_issue #{issue.id}: #{e.message}")
       }
     }
   }
@@ -779,20 +782,20 @@ develop :: service(linear) {
   skip_labels    "Blocked"
 
   on_claim proc(workspace, issue) {
-    match linear.update_issue(workspace, issue, state="In Progress", at=.top) {
-      .ok(_) => { }
-      .err(e) => fail("linear.update_issue: #{e.message}")
+    match linear.update_issue(workspace, issue, state="In Progress", at=Top) {
+      Ok(_) => { }
+      Err(e) => fail("linear.update_issue: #{e.message}")
     }
   }
 
   on_fail proc(run, workspace, issue, outcome) {
     follow_up := match linear.create_issue(workspace, issue.team, "Investigate the failed run on #{issue.id}", parent=issue, priority=issue.priority, labels=[ "Problem" ]) {
-      .ok(made) => made
-      .err(e) => fail("linear.create_issue: #{e.message}")
+      Ok(made) => made
+      Err(e) => fail("linear.create_issue: #{e.message}")
     }
-    match linear.add_relation(workspace, issue, .blocked_by, follow_up) {
-      .ok(_) => { }
-      .err(e) => fail("linear.add_relation: #{e.message}")
+    match linear.add_relation(workspace, issue, Blocked_By, follow_up) {
+      Ok(_) => { }
+      Err(e) => fail("linear.add_relation: #{e.message}")
     }
   }
 

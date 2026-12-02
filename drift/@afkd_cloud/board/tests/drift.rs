@@ -356,11 +356,13 @@ fn every_read_validates() {
     write_config(
         home.path(),
         r###"import "afkd"
+import "std:int"
+import "std:time"
 import "svc:interval"
 import "@afkd_cloud/board" as afkd_board
 
 TRAIN :: afkd_board.Board{ key: "afk_board_train-0123456789" }
-OPS   :: afkd_board.Board{ key: "afk_board_ops-0123456789", base_url: "http://127.0.0.1:8088" }
+OPS   ::afkd_board.Board{ key: "afk_board_ops-0123456789", base_url: "http://127.0.0.1:8088" }
 
 nightly :: service(interval) {
   every    1h
@@ -368,24 +370,24 @@ nightly :: service(interval) {
 
   on_run proc(run: afkd.Run) {
     match afkd_board.lists(TRAIN) {
-      .ok(lists) => {
+      Ok(lists) => {
         for list in lists {
           $ echo #{list.id} #{list.name}
         }
       }
-      .err(e) => fail("afkd_board.lists: #{e.message}")
+      Err(e) => fail("afkd_board.lists: #{e.message}")
     }
     match afkd_board.labels(OPS) {
-      .ok(labels) => {
+      Ok(labels) => {
         for label in labels {
           $ echo #{label.name} #{label.colour}
         }
       }
-      .err(e) => fail("afkd_board.labels: #{e.message}")
+      Err(e) => fail("afkd_board.labels: #{e.message}")
     }
     lead := match afkd_board.card(TRAIN, 17) {
-      .ok(card) => card
-      .err(e) => fail("afkd_board.card: #{e.message}")
+      Ok(card) => card
+      Err(e) => fail("afkd_board.card: #{e.message}")
     }
     match afkd_board.cards(
       TRAIN,
@@ -398,18 +400,18 @@ nightly :: service(interval) {
       include_archived=true,
       limit=250,
     ) {
-      .ok(cards) => {
+      Ok(cards) => {
         for card in cards {
-          $ echo #{card.id} #{card.number} #{card.title} #{card.list} #{card.url}
-          $ echo #{card.description} #{card.created_at} #{card.updated_at}
+          $ echo #{card.id} #{int.to_str(card.number)} #{card.title} #{card.list} #{card.url}
+          $ echo #{card.description} #{time.to_str(card.created_at)} #{time.to_str(card.updated_at)}
           for label in card.labels {
             $ echo #{label}
           }
           for blocker in card.blocked_by {
-            $ echo blocked by #{blocker}
+            $ echo blocked by #{int.to_str(blocker)}
           }
           for blocked in card.blocking {
-            $ echo blocks #{blocked}
+            $ echo blocks #{int.to_str(blocked)}
           }
           if card.archived {
             $ echo archived
@@ -424,16 +426,16 @@ nightly :: service(interval) {
             $ echo same
           }
           match afkd_board.comments(TRAIN, card) {
-            .ok(comments) => {
+            Ok(comments) => {
               for comment in comments {
-                $ echo #{comment.id} #{comment.card} #{comment.author ?? "key"} #{comment.run ?? "-"}
-                $ echo #{comment.body} #{comment.created_at} #{comment.url}
+                $ echo #{comment.id} #{int.to_str(comment.card)} #{comment.author ?? "key"} #{comment.run ?? "-"}
+                $ echo #{comment.body} #{time.to_str(comment.created_at)} #{comment.url}
               }
             }
-            .err(e) => fail("afkd_board.comments: #{e.message}")
+            Err(e) => fail("afkd_board.comments: #{e.message}")
           }
           match afkd_board.checklist(TRAIN, card) {
-            .ok(items) => {
+            Ok(items) => {
               for item in items {
                 $ echo #{item.text}
                 if item.done {
@@ -441,19 +443,19 @@ nightly :: service(interval) {
                 }
               }
             }
-            .err(e) => fail("afkd_board.checklist: #{e.message}")
+            Err(e) => fail("afkd_board.checklist: #{e.message}")
           }
         }
       }
-      .err(e) => fail("afkd_board.cards: #{e.message}")
+      Err(e) => fail("afkd_board.cards: #{e.message}")
     }
     match afkd_board.cards(OPS, done=true, blocked=false) {
-      .ok(cards) => {
+      Ok(cards) => {
         for card in cards {
           $ echo #{card.id}
         }
       }
-      .err(e) => fail("afkd_board.cards: #{e.message}")
+      Err(e) => fail("afkd_board.cards: #{e.message}")
     }
   }
 }
@@ -464,15 +466,21 @@ nightly :: service(interval) {
 }
 
 /// A match on the call `call`, of an action that gives nothing a config reads, which fails the run
-/// with the call's name on an `.err`.
+/// with the call's name on an `Err`. `delete_list` gives nothing at all, so its arm is `Ok()`;
+/// every other call gives a value the arm ignores.
 fn checked(call: &str) -> String {
     let name = call
         .trim_start_matches("afkd_board.")
         .split('(')
         .next()
         .unwrap_or(call);
+    let pattern = if name == "delete_list" {
+        "Ok()"
+    } else {
+        "Ok(_)"
+    };
     format!(
-        "    match {call} {{\n      .ok(_) => {{ }}\n      .err(e) => fail(\"afkd_board.{name}: \
+        "    match {call} {{\n      {pattern} => {{ }}\n      Err(e) => fail(\"afkd_board.{name}: \
          #{{e.message}}\")\n    }}\n"
     )
 }
@@ -488,15 +496,15 @@ fn checked(call: &str) -> String {
 fn every_write_validates() {
     let home = installed();
     let calls = [
-        r#"afkd_board.create_list(TRAIN, "Icebox", at=.top)"#,
+        r#"afkd_board.create_list(TRAIN, "Icebox", at=Top)"#,
         r#"afkd_board.create_list(TRAIN, "Mid", after="Todo")"#,
         r#"afkd_board.update_list(TRAIN, "Review", name="Reviewed", after="Todo")"#,
-        r#"afkd_board.update_list(TRAIN, "Icebox", at=.bottom)"#,
+        r#"afkd_board.update_list(TRAIN, "Icebox", at=Bottom)"#,
         r#"afkd_board.create_card(TRAIN, "Todo", "Placed", after=lead, run=run)"#,
         r#"afkd_board.create_card(TRAIN, "Todo", "Bare")"#,
         r#"afkd_board.update_card(TRAIN, lead, title="Renamed 🚨", run=run)"#,
         r#"afkd_board.update_card(TRAIN, lead, description="Text", run=nil)"#,
-        r#"afkd_board.move_card(TRAIN, lead, "Doing", at=.top, run=run)"#,
+        r#"afkd_board.move_card(TRAIN, lead, "Doing", at=Top, run=run)"#,
         r#"afkd_board.move_card(TRAIN, lead, "Doing", after=other, run=run)"#,
         r#"afkd_board.move_card(TRAIN, lead, "Todo")"#,
         r#"afkd_board.add_label(TRAIN, lead, "bug", run=run)"#,
@@ -516,6 +524,7 @@ fn every_write_validates() {
     ];
     let checked: String = calls.iter().map(|call| checked(call)).collect();
     let config = r###"import "afkd"
+import "std:int"
 import "svc:interval"
 import "@afkd_cloud/board" as afkd_board
 
@@ -527,17 +536,17 @@ nightly :: service(interval) {
 
   on_run proc(run: afkd.Run) {
     made := match afkd_board.create_list(TRAIN, "Review") {
-      .ok(list) => list
-      .err(e) => fail("afkd_board.create_list: #{e.message}")
+      Ok(list) => list
+      Err(e) => fail("afkd_board.create_list: #{e.message}")
     }
     $ echo #{made.id} #{made.name}
     lead := match afkd_board.card(TRAIN, 17) {
-      .ok(card) => card
-      .err(e) => fail("afkd_board.card: #{e.message}")
+      Ok(card) => card
+      Err(e) => fail("afkd_board.card: #{e.message}")
     }
     other := match afkd_board.card(TRAIN, 18) {
-      .ok(card) => card
-      .err(e) => fail("afkd_board.card: #{e.message}")
+      Ok(card) => card
+      Err(e) => fail("afkd_board.card: #{e.message}")
     }
     first := match afkd_board.create_card(
       TRAIN,
@@ -546,18 +555,18 @@ nightly :: service(interval) {
       description="Why 🚨",
       labels=[ "bug", "待定" ],
       checklist=[ afkd_board.Item{ text: "Reproduce it", done: false } ],
-      at=.top,
+      at=Top,
       run=run,
     ) {
-      .ok(card) => card
-      .err(e) => fail("afkd_board.create_card: #{e.message}")
+      Ok(card) => card
+      Err(e) => fail("afkd_board.create_card: #{e.message}")
     }
-    $ echo #{first.id} #{first.number} #{first.title} #{first.list} #{first.url}
+    $ echo #{first.id} #{int.to_str(first.number)} #{first.title} #{first.list} #{first.url}
     comment := match afkd_board.create_comment(TRAIN, lead, "Looks good", run=run) {
-      .ok(written) => written
-      .err(e) => fail("afkd_board.create_comment: #{e.message}")
+      Ok(written) => written
+      Err(e) => fail("afkd_board.create_comment: #{e.message}")
     }
-    $ echo #{comment.id} #{comment.card} #{comment.body} #{comment.author ?? "key"} #{comment.run ?? "-"}
+    $ echo #{comment.id} #{int.to_str(comment.card)} #{comment.body} #{comment.author ?? "key"} #{comment.run ?? "-"}
 CHECKED  }
 }
 "###
@@ -605,63 +614,66 @@ nightly :: service(interval) {{
 
   on_run proc(run: afkd.Run) {{
     match afkd_board.lists(TRAIN) {{
-      .ok(lists) => {{
+      Ok(lists) => {{
         for list in lists {{
           $ echo list #{{list.name}} >> {READS}
         }}
       }}
-      .err(e) => fail("afkd_board.lists: #{{e.message}}")
+      Err(e) => fail("afkd_board.lists: #{{e.message}}")
     }}
     match afkd_board.labels(TRAIN) {{
-      .ok(labels) => {{
+      Ok(labels) => {{
         for label in labels {{
           $ echo label #{{label.name}} #{{label.colour}} >> {READS}
         }}
       }}
-      .err(e) => fail("afkd_board.labels: #{{e.message}}")
+      Err(e) => fail("afkd_board.labels: #{{e.message}}")
     }}
     match afkd_board.cards(TRAIN, list=[ "In progress", "Todo" ]) {{
-      .ok(cards) => {{
+      Ok(cards) => {{
         for card in cards {{
           $ echo card #{{card.id}} #{{card.title}} #{{card.list}} >> {READS}
         }}
       }}
-      .err(e) => fail("afkd_board.cards: #{{e.message}}")
+      Err(e) => fail("afkd_board.cards: #{{e.message}}")
     }}
     match afkd_board.cards(OPS) {{
-      .ok(cards) => {{
+      Ok(cards) => {{
         for card in cards {{
           $ echo ops #{{card.id}} #{{card.title}} >> {READS}
         }}
       }}
-      .err(e) => fail("afkd_board.cards: #{{e.message}}")
+      Err(e) => fail("afkd_board.cards: #{{e.message}}")
     }}
     lead := match afkd_board.card(TRAIN, 1) {{
-      .ok(card) => card
-      .err(e) => fail("afkd_board.card: #{{e.message}}")
+      Ok(card) => card
+      Err(e) => fail("afkd_board.card: #{{e.message}}")
     }}
     $ echo key #{{lead.key}} >> {READS}
     match afkd_board.cards(TRAIN, labels=[ "bug" ]) {{
-      .ok(cards) => {{
+      Ok(cards) => {{
         for card in cards {{
           if card == lead {{
             $ echo same >> {READS}
           }}
         }}
       }}
-      .err(e) => fail("afkd_board.cards: #{{e.message}}")
+      Err(e) => fail("afkd_board.cards: #{{e.message}}")
     }}
     match afkd_board.comments(TRAIN, lead) {{
-      .ok(comments) => {{
+      Ok(comments) => {{
         for comment in comments {{
           $ echo comment #{{comment.author ?? "key"}} #{{comment.run ?? "-"}} #{{comment.body}} >> {READS}
         }}
       }}
-      .err(e) => fail("afkd_board.comments: #{{e.message}}")
+      Err(e) => fail("afkd_board.comments: #{{e.message}}")
     }}
     match afkd_board.checklist(TRAIN, lead) {{
-      .ok(items) => {{
-        $ echo first #{{items[0].text}} >> {READS}
+      Ok(items) => {{
+        f := items[0]
+        if f != nil {{
+          $ echo first #{{f.text}} >> {READS}
+        }}
         for item in items {{
           $ echo item #{{item.text}} >> {READS}
           if item.done {{
@@ -669,21 +681,21 @@ nightly :: service(interval) {{
           }}
         }}
       }}
-      .err(e) => fail("afkd_board.checklist: #{{e.message}}")
+      Err(e) => fail("afkd_board.checklist: #{{e.message}}")
     }}
     match afkd_board.comments(OPS, lead) {{
-      .ok(comments) => fail("afkd_board.comments read a card of TRAIN through OPS")
-      .err(e) => {{
+      Ok(_) => fail("afkd_board.comments read a card of TRAIN through OPS")
+      Err(e) => {{
         $ echo refused #{{e.message}} >> {READS}
       }}
     }}
     match afkd_board.cards(TRAIN, include_archived=true) {{
-      .ok(cards) => {{
+      Ok(cards) => {{
         for card in cards {{
           $ echo all #{{card.id}} >> {READS}
         }}
       }}
-      .err(e) => fail("afkd_board.cards: #{{e.message}}")
+      Err(e) => fail("afkd_board.cards: #{{e.message}}")
     }}
     $ echo end >> {READS}
   }}
@@ -880,6 +892,7 @@ const WRITTEN: &str = "writes.txt";
 /// under `home`, and `end` last. The board is the one at `train`.
 fn writes_service(home: &Path, train: &str) -> String {
     r###"import "afkd"
+import "std:int"
 import "svc:interval"
 import "@afkd_cloud/board" as afkd_board
 
@@ -895,20 +908,20 @@ nightly :: service(interval) {
     $ echo instance #{run.instance} >> ECHOED
     $ echo id #{run.id} >> ECHOED
     lead := match afkd_board.card(TRAIN, 1) {
-      .ok(card) => card
-      .err(e) => fail("afkd_board.card: #{e.message}")
+      Ok(card) => card
+      Err(e) => fail("afkd_board.card: #{e.message}")
     }
     match afkd_board.create_card(TRAIN, "Todo", "Made in a run 🚀", description="By a run", run=run) {
-      .ok(card) => {
+      Ok(card) => {
         $ echo card #{card.id} #{card.title} >> WRITTEN
       }
-      .err(e) => fail("afkd_board.create_card: #{e.message}")
+      Err(e) => fail("afkd_board.create_card: #{e.message}")
     }
     match afkd_board.create_comment(TRAIN, lead, "No run here") {
-      .ok(comment) => {
-        $ echo comment #{comment.card} #{comment.run ?? "-"} >> WRITTEN
+      Ok(comment) => {
+        $ echo comment #{int.to_str(comment.card)} #{comment.run ?? "-"} >> WRITTEN
       }
-      .err(e) => fail("afkd_board.create_comment: #{e.message}")
+      Err(e) => fail("afkd_board.create_comment: #{e.message}")
     }
     $ echo end >> WRITTEN
   }
@@ -1043,24 +1056,24 @@ CLAIM_FROM
   only_blocked  false
 
   on_run proc(run: afkd.Run, b: afkd_board.Board, card: afkd_board.Card) {
-    match afkd_board.move_card(b, card, "In progress", at=.top, run=run) {
-      .ok(_) => { }
-      .err(e) => fail("afkd_board.move_card: #{e.message}")
+    match afkd_board.move_card(b, card, "In progress", at=Top, run=run) {
+      Ok(_) => { }
+      Err(e) => fail("afkd_board.move_card: #{e.message}")
     }
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 
   on_done proc(run: afkd.Run, b: afkd_board.Board, card: afkd_board.Card, outcome: afkd.Outcome) {
     match afkd_board.move_card(b, card, "In review", run=run) {
-      .ok(_) => { }
-      .err(e) => fail("afkd_board.move_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("afkd_board.move_card: #{e.message}")
     }
   }
 
   on_fail proc(run: afkd.Run, b: afkd_board.Board, card: afkd_board.Card, outcome: afkd.Outcome) {
     match afkd_board.add_label(b, card, "blocked", run=run) {
-      .ok(_) => { }
-      .err(e) => fail("afkd_board.add_label: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("afkd_board.add_label: #{e.message}")
     }
   }
 }
@@ -1114,9 +1127,9 @@ develop :: service(NAME) {
   claim_from    "Todo"
 
   on_run proc(run: afkd.Run, b: NAME.Board, card: NAME.Card) {
-    match NAME.move_card(b, card, "In progress", at=.top, run=run) {
-      .ok(_) => { }
-      .err(e) => fail("move_card: #{e.message}")
+    match NAME.move_card(b, card, "In progress", at=Top, run=run) {
+      Ok(_) => { }
+      Err(e) => fail("move_card: #{e.message}")
     }
   }
 }
@@ -1174,6 +1187,7 @@ const CLAIM_BUDGET: Duration = Duration::from_secs(60);
 /// again, notes its labels and faults unless `afkd/claimed` is still on it, since the label comes
 /// off only once the slot has run, and notes it ran.
 const CLAIMING_SERVICE: &str = r###"import "afkd"
+import "std:int"
 import "@afkd_cloud/board" as afkd_board
 
 develop :: service(afkd_board) {
@@ -1185,40 +1199,40 @@ develop :: service(afkd_board) {
 
   on_claim proc(b: afkd_board.Board, card: afkd_board.Card) {
     match afkd_board.card(b, card.number) {
-      .ok(read) => {
+      Ok(read) => {
         if read != card {
           fail("on_claim: the card read is not the card claimed")
         }
       }
-      .err(e) => fail("afkd_board.card: #{e.message}")
+      Err(e) => fail("afkd_board.card: #{e.message}")
     }
-    $ echo #{card.number} >> @HOME@/claimed.txt
+    $ echo #{int.to_str(card.number)} >> @HOME@/claimed.txt
   }
 
   work_dir "@HOME@"
   on_run proc(run: afkd.Run, b: afkd_board.Board, card: afkd_board.Card) {
     $ echo #{run.id} >> @HOME@/run-ids.txt
     match afkd_board.move_card(b, card, "Doing", run=run) {
-      .ok(_) => { }
-      .err(e) => fail("afkd_board.move_card: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("afkd_board.move_card: #{e.message}")
     }
     match afkd_board.create_comment(b, card, "run=#{run.id}", run=run) {
-      .ok(_) => { }
-      .err(e) => fail("afkd_board.create_comment: #{e.message}")
+      Ok(_) => { }
+      Err(e) => fail("afkd_board.create_comment: #{e.message}")
     }
     $ i=0; until [ -f @GO@ ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done
   }
 
   on_done proc(run: afkd.Run, b: afkd_board.Board, card: afkd_board.Card, outcome: afkd.Outcome) {
     match afkd_board.card(b, card.number) {
-      .ok(read) => {
+      Ok(read) => {
         for label in read.labels {
-          $ echo #{label} >> @HOME@/labels-#{card.number}.txt
+          $ echo #{label} >> @HOME@/labels-#{int.to_str(card.number)}.txt
         }
       }
-      .err(e) => fail("afkd_board.card: #{e.message}")
+      Err(e) => fail("afkd_board.card: #{e.message}")
     }
-    $ grep -qx afkd/claimed @HOME@/labels-#{card.number}.txt
+    $ grep -qx afkd/claimed @HOME@/labels-#{int.to_str(card.number)}.txt
     $ echo done >> @HOME@/done.txt
   }
 }

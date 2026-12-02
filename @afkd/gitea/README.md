@@ -60,6 +60,7 @@ A config file uses the plugin by importing it, and then names it by its leaf, `g
 
 ```conf
 import "afkd"
+import "std:duration"
 import "std:env"
 import "@afkd/gitea"
 
@@ -82,11 +83,11 @@ develop :: service(gitea) {
   }
   on_done proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
     gitea.remove_label(issue, "afkd/working")
-    gitea.comment(issue, "Fixed in #{outcome.duration} by #{BOT}.")
+    gitea.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} by #{BOT}.")
     gitea.close(issue)
   }
   on_park proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
-    gitea.comment(issue, "parked after #{outcome.duration}: waiting for a reply.")
+    gitea.comment(issue, "parked after #{duration.to_str(outcome.duration)}: waiting for a reply.")
   }
   on_fail proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
     gitea.remove_label(issue, "afkd/working")
@@ -107,7 +108,7 @@ reviews :: service(gitea.pr) {
   on_claim proc(pr: gitea.Pull_Request) { gitea.pr_add_label(pr, "afkd/working") }
   on_done proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) {
     gitea.pr_remove_label(pr, "afkd/working")
-    gitea.pr_comment(pr, "Round done in #{outcome.duration}.")
+    gitea.pr_comment(pr, "Round done in #{duration.to_str(outcome.duration)}.")
   }
   on_fail proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) { gitea.pr_remove_label(pr, "afkd/working") }
 
@@ -234,6 +235,7 @@ requirement remains:
   ```conf
   import "afkd"
   import "ai:claude"
+  import "std:duration"
   import "std:fs"
   import "@afkd/gitea"
 
@@ -249,14 +251,14 @@ requirement remains:
     token    "REPLACE_ME"
 
     on_park proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
-      gitea.comment(issue, "parked after #{outcome.duration} — waiting on you")
+      gitea.comment(issue, "parked after #{duration.to_str(outcome.duration)} — waiting on you")
     }
 
     work_dir "/srv/acme/widgets"
     on_run proc(run: afkd.Run, issue: gitea.Issue) {
       match fixer("fix the issue; run the gitea skill's ask action if unclear") {
-        .ok(_) => { }
-        .err(e) => fail(e.message)
+        Ok(_) => { }
+        Err(e) => fail(e.message)
       }
       if fs.is_file("#{run.scratch_dir}/park") { fail("parked: awaiting a human reply") }
       // reviewer / commit / PR steps below never run when the agent asked

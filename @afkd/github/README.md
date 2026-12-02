@@ -61,6 +61,7 @@ A config file uses the plugin by importing it, and then names it by its leaf, `g
 
 ```conf
 import "afkd"
+import "std:duration"
 import "std:env"
 import "@afkd/github"
 
@@ -83,7 +84,7 @@ develop :: service(github) {
   }
   on_done proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {
     github.remove_label(issue, "afkd/working")
-    github.comment(issue, "Fixed in #{outcome.duration} by #{BOT}.")
+    github.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} by #{BOT}.")
     github.close(issue)
   }
   on_fail proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {
@@ -104,7 +105,7 @@ reviews :: service(github.pr) {
   on_claim proc(pr: github.Pull_Request) { github.pr_add_label(pr, "afkd/reviewing") }
   on_done proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) {
     github.pr_remove_label(pr, "afkd/reviewing")
-    github.pr_comment(pr, "Round done in #{outcome.duration}.")
+    github.pr_comment(pr, "Round done in #{duration.to_str(outcome.duration)}.")
   }
   on_fail proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) { github.pr_remove_label(pr, "afkd/reviewing") }
 
@@ -189,6 +190,7 @@ outcome's `#{outcome.duration}` and, once `outcome.error != nil` has narrowed it
 
 ```conf
 import "afkd"
+import "std:duration"
 import "@afkd/github"
 
 widgets :: service(github) {
@@ -197,12 +199,12 @@ widgets :: service(github) {
   token "REPLACE_ME"
 
   on_done proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {
-    github.comment(issue, "Fixed in #{outcome.duration} — run #{run.id}.")
+    github.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} — run #{run.id}.")
     github.close(issue)
   }
   on_fail proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {
     if outcome.error != nil {
-      github.comment(issue, "Gave up after #{outcome.duration}: #{outcome.error.message}")
+      github.comment(issue, "Gave up after #{duration.to_str(outcome.duration)}: #{outcome.error.message}")
     }
     github.unassign(issue)
   }

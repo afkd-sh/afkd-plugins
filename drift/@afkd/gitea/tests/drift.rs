@@ -178,6 +178,8 @@ const BUDGET: Duration = Duration::from_secs(30);
 fn service(home: &Path, base_url: &str) -> String {
     format!(
         r#"import "afkd"
+import "std:duration"
+import "std:int"
 import "@afkd/gitea"
 
 BOT :: "{ME}"
@@ -193,7 +195,7 @@ widgets :: service(gitea) {{
   on_claim proc(issue: gitea.Issue) {{ gitea.assign_me(issue) }}
   on_done proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {{
     gitea.remove_label(issue, "afkd/claimed")
-    gitea.comment(issue, "done in #{{outcome.duration}} by #{{BOT}}: #{{issue.title}}")
+    gitea.comment(issue, "done in #{{duration.to_str(outcome.duration)}} by #{{BOT}}: #{{issue.title}}")
     gitea.close(issue)
   }}
 
@@ -202,7 +204,7 @@ widgets :: service(gitea) {{
     $ i=0; until [ -f release ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done
     $ echo title #{{issue.title}} >> {FIELDS}
     $ echo url #{{issue.url}} >> {FIELDS}
-    $ echo number #{{issue.number}} >> {FIELDS}
+    $ echo number #{{int.to_str(issue.number)}} >> {FIELDS}
     for label in issue.labels {{
       $ echo label #{{label}} >> {FIELDS}
     }}
@@ -414,6 +416,7 @@ const HEAD: &str = "feature/retry-backoff";
 fn pr_service(work: &Path, base_url: &str) -> String {
     format!(
         r#"import "afkd"
+import "std:int"
 import "@afkd/gitea"
 
 reviews :: service(gitea.pr) {{
@@ -432,7 +435,7 @@ reviews :: service(gitea.pr) {{
   on_run proc(run: afkd.Run, pr: gitea.Pull_Request) {{
     $ echo title #{{pr.title}} >> {FIELDS}
     $ echo url #{{pr.url}} >> {FIELDS}
-    $ echo number #{{pr.number}} >> {FIELDS}
+    $ echo number #{{int.to_str(pr.number)}} >> {FIELDS}
     $ echo branch #{{pr.branch}} >> {FIELDS}
     $ echo file $(cat $AFKD_SCRATCH_DIR/task/pr/number) >> {FIELDS}
   }}
@@ -541,31 +544,31 @@ widgets :: service(gitea) {{
 
   on_claim proc(issue: gitea.Issue) {{
     match gitea.assign_me(issue) {{
-      .ok(_) => {{ }}
-      .err(_) => fail("assign_me")
+      Ok(_) => {{ }}
+      Err(_) => fail("assign_me")
     }}
   }}
   on_fail proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {{
     match gitea.remove_label(issue, "afkd/ready") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("remove_label afkd/ready")
+      Ok(_) => {{ }}
+      Err(_) => fail("remove_label afkd/ready")
     }}
     match gitea.unassign(issue) {{
-      .ok(_) => {{ }}
-      .err(_) => fail("unassign")
+      Ok(_) => {{ }}
+      Err(_) => fail("unassign")
     }}
     match gitea.add_label(issue, "{NEEDS_HUMAN}") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("add_label")
+      Ok(_) => {{ }}
+      Err(_) => fail("add_label")
     }}
     if outcome.error == nil {{ fail("on_fail without an error") }}
     match gitea.comment(issue, "attempts spent: #{{outcome.error.message}}") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("comment")
+      Ok(_) => {{ }}
+      Err(_) => fail("comment")
     }}
     match gitea.remove_label(issue, "afkd/claimed") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("remove_label afkd/claimed")
+      Ok(_) => {{ }}
+      Err(_) => fail("remove_label afkd/claimed")
     }}
   }}
 
@@ -853,6 +856,7 @@ fn outage_leg_a_failed_issue_still_reaches_its_on_fail_state() {
 /// argument shapes the manifest types: wide and slashed label names, and a multi-line
 /// comment.
 const BOTH_KINDS: &str = r##"import "afkd"
+import "std:duration"
 import "@afkd/gitea"
 
 BOT :: "autocoder"
@@ -872,7 +876,7 @@ issues :: service(gitea) {
   }
   on_done proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
     _ = gitea.remove_label(issue, "afkd/working ⚙")
-    _ = gitea.comment(issue, "done by #{BOT} in #{outcome.duration}:\n\n- run #{run.id}\n- 完了 ✅")
+    _ = gitea.comment(issue, "done by #{BOT} in #{duration.to_str(outcome.duration)}:\n\n- run #{run.id}\n- 完了 ✅")
     _ = gitea.close(issue)
   }
   on_fail proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
@@ -900,7 +904,7 @@ reviews :: service(gitea.pr) {
   }
   on_done proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) {
     _ = gitea.pr_remove_label(pr, "afkd/reviewing 👀")
-    _ = gitea.pr_comment(pr, "round answered by #{BOT} in #{outcome.duration}")
+    _ = gitea.pr_comment(pr, "round answered by #{BOT} in #{duration.to_str(outcome.duration)}")
   }
   on_fail proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) {
     _ = gitea.pr_unassign(pr)
