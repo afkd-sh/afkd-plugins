@@ -26,7 +26,7 @@ use crate::writes::WRITES;
 const MANIFEST: &str = include_str!("../afkd-plugin.toml");
 
 /// One table of the manifest: its header (`""` for the top level) and its keys, each
-/// with its value as written (`"intake"`, `true`, `["top", "bottom"]`).
+/// with its value as written (`"intake"`, `true`, `["Top", "Bottom"]`).
 type Table = (String, BTreeMap<String, String>);
 
 /// A table and the tables written under it: a `[[kind.slot]]` and its `[[kind.slot.param]]`s.
@@ -642,7 +642,7 @@ fn the_writes_take_an_account_and_return_what_they_write() {
     let required = |name: &str, ty: &str| param(name, ty, &[("required", "true")]);
     let named_only = |name: &str, ty: &str| param(name, ty, &[("named_only", "true")]);
     let at = |default: Option<&str>| {
-        let mut extra = vec![("named_only", "true"), ("values", "[\"top\", \"bottom\"]")];
+        let mut extra = vec![("named_only", "true"), ("values", "[\"Top\", \"Bottom\"]")];
         let default = default.map(quoted);
         if let Some(default) = &default {
             extra.push(("default", default.as_str()));
@@ -669,7 +669,7 @@ fn the_writes_take_an_account_and_return_what_they_write() {
                 required("list", "str"),
                 required("name", "str"),
                 named_only("description", "str"),
-                at(Some("bottom")),
+                at(Some("Bottom")),
                 named_only("labels", "list[str]"),
                 named_only("members", "list[str]"),
                 named_only("due", "time?"),
@@ -712,7 +712,7 @@ fn the_writes_take_an_account_and_return_what_they_write() {
                 acct.clone(),
                 checklist,
                 required("name", "str"),
-                at(Some("bottom")),
+                at(Some("Bottom")),
             ],
         ),
         (

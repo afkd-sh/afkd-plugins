@@ -373,14 +373,14 @@ fn strings(action: &str, args: &Map<String, Value>, param: &str) -> Result<Vec<S
 }
 
 /// Where `at` places a card or an item, `None` when it is left out, or the sentence refusing
-/// anything but top or bottom.
+/// anything but `Top` or `Bottom`.
 fn at(action: &str, args: &Map<String, Value>) -> Result<Option<ListPosition>, String> {
     let place = |value: &Value| match value.as_str() {
-        Some("top") => Some(ListPosition::Top),
-        Some("bottom") => Some(ListPosition::Bottom),
+        Some("Top") => Some(ListPosition::Top),
+        Some("Bottom") => Some(ListPosition::Bottom),
         _ => None,
     };
-    optional(action, args, "at", place, "top or bottom")
+    optional(action, args, "at", place, "Top or Bottom")
 }
 
 /// The `due` argument of `action`: [`Change::Keep`] when it is left out, [`Change::Clear`] for
@@ -1235,7 +1235,7 @@ mod tests {
             "create_card",
             json!({
                 "board": "https://trello.com/b/BID/afkd", "list": "Backlog", "name": "Plan",
-                "description": "## Why", "at": "top", "labels": ["bug", "ready"],
+                "description": "## Why", "at": "Top", "labels": ["bug", "ready"],
                 "members": ["me", "phil"], "due": 1_798_106_400_250u64,
             }),
         );
@@ -1290,7 +1290,7 @@ mod tests {
         );
         assert_eq!(
             edit(json!({
-                "name": "New", "description": "", "list": "Doing", "at": "bottom",
+                "name": "New", "description": "", "list": "Doing", "at": "Bottom",
                 "due": null, "due_complete": true,
             })),
             CardEdit {
@@ -1387,7 +1387,7 @@ mod tests {
             ),
             (
                 "create_check_item",
-                json!({"checklist": comment, "name": "first", "at": "top"}),
+                json!({"checklist": comment, "name": "first", "at": "Top"}),
                 WriteCall::CreateCheckItem {
                     checklist: comment_arg,
                     name: "first".into(),
@@ -1527,7 +1527,12 @@ mod tests {
             (
                 "create_card",
                 json!({"board": "B", "list": "L", "name": "N", "at": "middle"}),
-                "create_card: parameter at must be top or bottom".to_string(),
+                "create_card: parameter at must be Top or Bottom".to_string(),
+            ),
+            (
+                "create_card",
+                json!({"board": "B", "list": "L", "name": "N", "at": "top"}),
+                "create_card: parameter at must be Top or Bottom".to_string(),
             ),
             (
                 "create_card",
@@ -1580,7 +1585,7 @@ mod tests {
             (
                 "update_card",
                 json!({"card": card_json(), "at": 1}),
-                "update_card: parameter at must be top or bottom".to_string(),
+                "update_card: parameter at must be Top or Bottom".to_string(),
             ),
             (
                 "archive_card",

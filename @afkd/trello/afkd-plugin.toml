@@ -1,5 +1,5 @@
 name = "@afkd/trello"
-version = "0.19.0"
+version = "0.20.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -792,9 +792,9 @@ returns = "Card"
   name = "at"
   doc = "Whether the card lands at the top or the bottom of the list"
   type = "enum"
-  values = ["top", "bottom"]
+  values = ["Top", "Bottom"]
   named_only = true
-  default = "bottom"
+  default = "Bottom"
 
   # Names on the board.
   [[action.param]]
@@ -860,7 +860,7 @@ returns = "Card"
   name = "at"
   doc = "Whether the card lands at the top or the bottom of its list"
   type = "enum"
-  values = ["top", "bottom"]
+  values = ["Top", "Bottom"]
   named_only = true
 
   [[action.param]]
@@ -1066,9 +1066,9 @@ returns = "Check_Item"
   name = "at"
   doc = "Whether the item lands at the top or the bottom of the checklist"
   type = "enum"
-  values = ["top", "bottom"]
+  values = ["Top", "Bottom"]
   named_only = true
-  default = "bottom"
+  default = "Bottom"
 
 # With neither `name` nor `done` passed no request is sent.
 [[action]]

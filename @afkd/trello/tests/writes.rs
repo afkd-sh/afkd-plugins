@@ -180,7 +180,7 @@ fn create_card_answers_the_card_as_trello_holds_it() {
         &mut plugin,
         "create_card",
         json!({"board": format!("https://trello.com/b/{BOARD}/afkd"), "list": "Backlog",
-               "name": NAME, "description": "## 背景\n\nIt retries forever.", "at": "top",
+               "name": NAME, "description": "## 背景\n\nIt retries forever.", "at": "Top",
                "labels": ["bug", "ready"], "members": ["me", "phil"], "due": due}),
     );
     let card = handle(&reply);
@@ -235,7 +235,7 @@ fn create_card_answers_the_card_as_trello_holds_it() {
     assert!(stderr.contains("[trello] created card"), "{stderr}");
 }
 
-/// `create_card` at `.top` and at `.bottom`, and `update_card` moving a card to another list at
+/// `create_card` at `Top` and at `Bottom`, and `update_card` moving a card to another list at
 /// each — and, with no `at`, at the top — leave it where asked, read back with `trello.cards`;
 /// `at` alone places a card in the list it is in.
 #[test]
@@ -256,13 +256,13 @@ fn a_card_made_or_moved_lands_where_it_was_asked() {
         b.order(&mut plugin, "Backlog"),
         want(&["AAAA0001", "BBBB0002", &bottom])
     );
-    let top = make(&mut plugin, json!({"at": "top"}));
+    let top = make(&mut plugin, json!({"at": "Top"}));
     let top = top["id"].as_str().unwrap().to_string();
     assert_eq!(
         b.order(&mut plugin, "Backlog"),
         want(&[&top, "AAAA0001", "BBBB0002", &bottom])
     );
-    let explicit = make(&mut plugin, json!({"at": "bottom"}));
+    let explicit = make(&mut plugin, json!({"at": "Bottom"}));
     let explicit = explicit["id"].as_str().unwrap().to_string();
     assert_eq!(
         b.order(&mut plugin, "Backlog"),
@@ -288,7 +288,7 @@ fn a_card_made_or_moved_lands_where_it_was_asked() {
     update(
         &mut plugin,
         "BBBB0002",
-        json!({"list": "Doing", "at": "bottom"}),
+        json!({"list": "Doing", "at": "Bottom"}),
     );
     assert_eq!(
         b.order(&mut plugin, "Doing"),
@@ -297,14 +297,14 @@ fn a_card_made_or_moved_lands_where_it_was_asked() {
     update(
         &mut plugin,
         "AAAA0001",
-        json!({"list": "Doing", "at": "top"}),
+        json!({"list": "Doing", "at": "Top"}),
     );
     assert_eq!(
         b.order(&mut plugin, "Doing"),
         want(&["AAAA0001", "DDDD0004", "BBBB0002"])
     );
     // `at` alone places a card in its own list, and so does naming the list it is in.
-    update(&mut plugin, "CCCC0003", json!({"at": "bottom"}));
+    update(&mut plugin, "CCCC0003", json!({"at": "Bottom"}));
     assert_eq!(
         b.order(&mut plugin, "Backlog"),
         want(&[&top, &bottom, &explicit, "CCCC0003"])
@@ -312,7 +312,7 @@ fn a_card_made_or_moved_lands_where_it_was_asked() {
     update(
         &mut plugin,
         "CCCC0003",
-        json!({"list": "Backlog", "at": "top"}),
+        json!({"list": "Backlog", "at": "Top"}),
     );
     assert_eq!(
         b.order(&mut plugin, "Backlog"),
@@ -586,7 +586,7 @@ fn a_checklist_and_its_items_are_made_changed_and_deleted() {
     let reply = b.call(
         &mut plugin,
         "create_check_item",
-        json!({"checklist": arg(&checklist), "name": "zero", "at": "top"}),
+        json!({"checklist": arg(&checklist), "name": "zero", "at": "Top"}),
     );
     let zero = handle(&reply).clone();
     assert_eq!(

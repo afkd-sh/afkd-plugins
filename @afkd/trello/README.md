@@ -38,11 +38,10 @@ afkd downloads the release built for this host's platform — `x86_64-linux` or
 `aarch64-linux`, a static binary that runs on any Linux of that CPU — and places it as it
 is: the manifest, the `afkd-trello` binary, its `skills/` and the `LICENSE-MIT` and
 `LICENSE-APACHE` texts, nothing else. Nothing is compiled on your host, and no Rust
-toolchain is needed there. Installing by name needs **afkd 0.2.714 or newer**, the first
-whose unit brief is the folder `task/`, where this plugin's `task/README.md` is framed and
-its files are copied in from a `from` path;
-with it, `afkd update @afkd/trello` also moves a copy an older afkd built from source onto
-the finished release.
+toolchain is needed there. Installing it needs **afkd 0.2.755 or newer**, the first that
+holds a plugin's enum words to Ada_Case, which this manifest writes (`Top`, `Bottom`); with
+it, `afkd update @afkd/trello` also moves a copy an older afkd built from source onto the
+finished release.
 
 From a checkout of this repository, build and pack it the way the release does, then name
 the packed directory:
@@ -92,13 +91,13 @@ develop :: service(trello) {
       .ok(_) => { }
       .err(e) => fail("trello.add_member: #{e.message}")
     }
-    match trello.update_card(account, card, list="In Progress", at=.top) {
+    match trello.update_card(account, card, list="In Progress", at=Top) {
       .ok(_) => { }
       .err(e) => fail("trello.update_card: #{e.message}")
     }
   }
   on_done proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
-    match trello.update_card(account, card, list="Review", at=.top) {
+    match trello.update_card(account, card, list="Review", at=Top) {
       .ok(_) => { }
       .err(e) => fail("trello.update_card: #{e.message}")
     }
@@ -114,7 +113,7 @@ develop :: service(trello) {
     }
   }
   on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
-    match trello.update_card(account, card, list="Backlog", at=.bottom) {
+    match trello.update_card(account, card, list="Backlog", at=Bottom) {
       .ok(_) => { }
       .err(e) => fail("trello.update_card: #{e.message}")
     }
@@ -369,7 +368,7 @@ member send nothing and answer the card as it is, and `remove_label` and `remove
 against a card that never carried it do the same. A label or a member the board does not have
 is an `.err` naming the ones it has, either way: `add_label` **never creates a label**.
 `update_card` with a `list` or an `at` is positional rather than additive — it re-lists the
-card at the target's `.top` or `.bottom` — so two moves leave the card wherever the last one
+card at the target's `Top` or `Bottom` — so two moves leave the card wherever the last one
 put it.
 
 **Cadence.** The plugin checks the board for work the moment the service starts, then
@@ -420,7 +419,7 @@ implement :: service(trello) {
   min_age      10m
 
   on_claim proc(account: trello.Account, card: trello.Card) {
-    match trello.update_card(account, card, list="In Progress", at=.top) {
+    match trello.update_card(account, card, list="In Progress", at=Top) {
       .ok(_) => { }
       .err(e) => fail("trello.update_card: #{e.message}")
     }
@@ -561,7 +560,7 @@ widgets :: service(trello) {
   claim_from "To Do"
 
   on_claim proc(account: trello.Account, card: trello.Card) {
-    match trello.update_card(account, card, list="In Progress", at=.top) {
+    match trello.update_card(account, card, list="In Progress", at=Top) {
       .ok(_) => { }
       .err(e) => fail("trello.update_card: #{e.message}")
     }
@@ -602,19 +601,19 @@ widgets :: service(trello) {
   claim_from "To Do"
 
   on_claim proc(account: trello.Account, card: trello.Card) {
-    match trello.update_card(account, card, list="In Progress", at=.top) {
+    match trello.update_card(account, card, list="In Progress", at=Top) {
       .ok(_) => { }
       .err(e) => fail("trello.update_card: #{e.message}")
     }
   }
   on_done proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
-    match trello.update_card(account, card, list="Review", at=.top) {
+    match trello.update_card(account, card, list="Review", at=Top) {
       .ok(_) => { }
       .err(e) => fail("trello.update_card: #{e.message}")
     }
   }
   on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
-    match trello.update_card(account, card, list="Backlog", at=.bottom) {
+    match trello.update_card(account, card, list="Backlog", at=Bottom) {
       .ok(_) => { }
       .err(e) => fail("trello.update_card: #{e.message}")
     }
@@ -653,13 +652,13 @@ widgets :: service(trello) {
   every      2m~3m
 
   on_claim proc(account: trello.Account, card: trello.Card) {
-    match trello.update_card(account, card, list="In Progress", at=.top) {
+    match trello.update_card(account, card, list="In Progress", at=Top) {
       .ok(_) => { }
       .err(e) => fail("trello.update_card: #{e.message}")
     }
   }
   on_done proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
-    match trello.update_card(account, card, list="Done", at=.bottom, due_complete=true) {
+    match trello.update_card(account, card, list="Done", at=Bottom, due_complete=true) {
       .ok(_) => { }
       .err(e) => fail("trello.update_card: #{e.message}")
     }
@@ -891,7 +890,7 @@ develop :: service(trello) {
       }
       .err(e) => fail("trello.boards: #{e.message}")
     }
-    match trello.update_card(account, card, list="In Progress", at=.top) {
+    match trello.update_card(account, card, list="In Progress", at=Top) {
       .ok(_) => { }
       .err(e) => fail("trello.update_card: #{e.message}")
     }
@@ -973,7 +972,7 @@ the reads read it: the handle it answers is `==` to the one `trello.card`, `trel
 | `list`                   | `str`             | a list's name on the card's board (in `create_card`, on `board`) |
 | `name`                   | `str`             | the card's, the checklist's or the item's name |
 | `description`, `body`    | `str`             | markdown, at most 16 384 characters; `""` empties a description |
-| `at`                     | `.top`, `.bottom` | the place in the list or the checklist; left out, `.bottom` in `create_card` and `create_check_item`, and in `update_card` the place the card has unless it moves list, and then `.top` |
+| `at`                     | `Top`, `Bottom`   | the place in the list or the checklist; left out, `Bottom` in `create_card` and `create_check_item`, and in `update_card` the place the card has unless it moves list, and then `Top` |
 | `items`                  | `list[str]`       | the new checklist's items' names |
 | `done`                   | `bool`            | whether the item is ticked |
 | `label`                  | `str`             | the name of a label on the card's board |
@@ -1041,7 +1040,7 @@ planner :: service(interval) {
   work_dir "/srv/acme/widgets"
 
   on_run proc(run: afkd.Run) {
-    match trello.create_card(ACME, BOARD, "Backlog", "Part 1: the schema", description="Split off from the plan.", labels=[ "afkd/ready" ], members=[ "me" ], at=.top) {
+    match trello.create_card(ACME, BOARD, "Backlog", "Part 1: the schema", description="Split off from the plan.", labels=[ "afkd/ready" ], members=[ "me" ], at=Top) {
       .ok(card) => {
         match trello.create_checklist(ACME, card, "Acceptance", items=[ "migration runs", "rollback tested" ]) {
           .ok(_) => { }
@@ -1056,7 +1055,7 @@ planner :: service(interval) {
           }
           .err(e) => fail("trello.create_comment: #{e.message}")
         }
-        match trello.update_card(ACME, card, list="Doing", at=.bottom) {
+        match trello.update_card(ACME, card, list="Doing", at=Bottom) {
           .ok(_) => { }
           .err(e) => fail("trello.update_card: #{e.message}")
         }
@@ -1117,7 +1116,7 @@ develop :: service(trello) {
   claim_from "Up for Grabs"
 
   on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
-    match trello.create_card(account, "https://trello.com/b/REPLACE_ME/board", "Backlog", "Follow up: #{card.name}", description="Run #{run.id} failed after #{outcome.duration}: #{card.url}", labels=[ "Problem" ], at=.top) {
+    match trello.create_card(account, "https://trello.com/b/REPLACE_ME/board", "Backlog", "Follow up: #{card.name}", description="Run #{run.id} failed after #{outcome.duration}: #{card.url}", labels=[ "Problem" ], at=Top) {
       .ok(_) => { }
       .err(e) => fail("trello.create_card: #{e.message}")
     }
@@ -1142,7 +1141,7 @@ setting that was renamed.
 
   | Removed                                   | Use                                                              |
   |-------------------------------------------|------------------------------------------------------------------|
-  | `trello.move_to(card, "<list>", at=.top)` | `trello.update_card(account, card, list="<list>", at=.top)`      |
+  | `trello.move_to(card, "<list>", at=.top)` | `trello.update_card(account, card, list="<list>", at=Top)`       |
   | `trello.comment(card, "<text>")`          | `trello.create_comment(account, card, "<text>")`                 |
   | `trello.add_label(card, "<name>")`        | `trello.add_label(account, card, "<name>")`, which no longer creates the label |
   | `trello.remove_label(card, "<name>")`     | `trello.remove_label(account, card, "<name>")`                   |

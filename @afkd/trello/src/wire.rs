@@ -460,7 +460,7 @@ mod tests {
         let call: Request = serde_json::from_str(
             r#"{"call":"call","action":"move_to",
                 "args":{"card":{"id":"1Rkelydw","key":"c#m"},"list":"Blockerat / Väntar",
-                        "at":"bottom"},
+                        "at":"Bottom"},
                 "key":"other#claim","later":1}"#,
         )
         .unwrap();
@@ -475,7 +475,7 @@ mod tests {
         assert_eq!(action, "move_to");
         assert_eq!(args["card"]["key"], "c#m");
         assert_eq!(args["list"], "Blockerat / Väntar");
-        assert_eq!(args["at"], "bottom");
+        assert_eq!(args["at"], "Bottom");
         assert_eq!(proto, None, "a trigger child's call names no protocol");
         assert!(
             !args.contains_key("key"),
