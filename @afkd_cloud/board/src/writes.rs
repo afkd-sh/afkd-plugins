@@ -301,20 +301,20 @@ pub(crate) fn decode(
     Ok((board, call, run))
 }
 
-/// The place `args` name for `action`: `at`, `top` or `bottom`, or `after`, read by `after`
+/// The place `args` name for `action`: `at`, `Top` or `Bottom`, or `after`, read by `after`
 /// when it is given; `None` for neither, and a refusal for both.
 fn place<A>(
     action: &str,
     args: &Map<String, Value>,
     after: impl FnOnce(&Value) -> Result<Option<A>, String>,
 ) -> Result<Option<Place<A>>, String> {
-    let at = optional(action, args, "at", Value::as_str, "top or bottom")?;
+    let at = optional(action, args, "at", Value::as_str, "Top or Bottom")?;
     let named = args.get("after").filter(|after| !after.is_null());
     match (at, named) {
         (Some(_), Some(_)) => Err(format!("{action}: at and after cannot both be given")),
-        (Some("top"), None) => Ok(Some(Place::Top)),
-        (Some("bottom"), None) => Ok(Some(Place::Bottom)),
-        (Some(_), None) => Err(format!("{action}: parameter at must be top or bottom")),
+        (Some("Top"), None) => Ok(Some(Place::Top)),
+        (Some("Bottom"), None) => Ok(Some(Place::Bottom)),
+        (Some(_), None) => Err(format!("{action}: parameter at must be Top or Bottom")),
         (None, Some(named)) => Ok(after(named)?.map(Place::After)),
         (None, None) => Ok(None),
     }
@@ -595,7 +595,7 @@ mod tests {
             ("move_card", json!({"card": handle(), "list": "Todo"})),
         ] {
             let mut given = args(extra.clone());
-            given.insert("at".to_string(), json!("top"));
+            given.insert("at".to_string(), json!("Top"));
             given.insert("after".to_string(), handle());
             assert_eq!(
                 decode(action, &given).unwrap_err(),
@@ -609,18 +609,21 @@ mod tests {
             ("update_list", json!({"list": "Todo"})),
         ] {
             let mut given = args(extra);
-            given.insert("at".to_string(), json!("bottom"));
+            given.insert("at".to_string(), json!("Bottom"));
             given.insert("after".to_string(), json!("Done"));
             assert_eq!(
                 decode(action, &given).unwrap_err(),
                 format!("{action}: at and after cannot both be given")
             );
         }
-        let wrong = args(json!({"name": "Review", "at": "middle"}));
-        assert_eq!(
-            decode("create_list", &wrong).unwrap_err(),
-            "create_list: parameter at must be top or bottom"
-        );
+        for word in ["middle", "top"] {
+            let wrong = args(json!({"name": "Review", "at": word}));
+            assert_eq!(
+                decode("create_list", &wrong).unwrap_err(),
+                "create_list: parameter at must be Top or Bottom",
+                "{word}"
+            );
+        }
     }
 
     /// A card's title and list are required, and a card made with everything decodes whole.

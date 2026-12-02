@@ -1,5 +1,5 @@
 name = "@afkd_cloud/board"
-version = "0.5.0"
+version = "0.6.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -523,7 +523,7 @@ returns = "Card"
   name = "at"
   doc = "The place in the list, top or bottom, not with after"
   type = "enum"
-  values = ["top", "bottom"]
+  values = ["Top", "Bottom"]
   named_only = true
 
   # Right after this card, which is in the list. Not with `at`.
@@ -607,7 +607,7 @@ returns = "Card"
   name = "at"
   doc = "The place in the list, top or bottom, not with after"
   type = "enum"
-  values = ["top", "bottom"]
+  values = ["Top", "Bottom"]
   named_only = true
 
   # Right after this card, which is in the list. Not with `at`.
@@ -1004,7 +1004,7 @@ returns = "List"
   name = "at"
   doc = "The place on the board, top or bottom, not with after"
   type = "enum"
-  values = ["top", "bottom"]
+  values = ["Top", "Bottom"]
   named_only = true
 
   # Right after this list, by name. Not with `at`.
@@ -1044,7 +1044,7 @@ returns = "List"
   name = "at"
   doc = "The place on the board, top or bottom, not with after"
   type = "enum"
-  values = ["top", "bottom"]
+  values = ["Top", "Bottom"]
   named_only = true
 
   # Right after this list, by name. Not with `at`.

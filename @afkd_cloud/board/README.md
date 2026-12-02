@@ -31,10 +31,11 @@ afkd downloads the release built for this host's platform — `x86_64-linux` or
 `aarch64-linux`, a static binary that runs on any Linux of that CPU — and places it as it
 is: the manifest, the `afkd-afkd_board` binary, its `skills/` and the `LICENSE-MIT` and
 `LICENSE-APACHE` texts, nothing else. Nothing is compiled on your host, and no Rust toolchain is needed
-there. Installing it needs **afkd 0.2.714 or newer**, the first whose manifests take an
-`afkd.Run?` on an action's parameter, as every write's `run` is; every older floor (a handle's
-field typed as a `time`, a parameter typed as optional) comes with it. `afkd update
-@afkd_cloud/board` moves an installed copy onto the next release.
+there. Installing it needs **afkd 0.2.755 or newer**, the first that holds a plugin's enum
+words to Ada_Case, which this manifest writes (`Top`, `Bottom`); every older floor (an
+`afkd.Run?` on an action's parameter, as every write's `run` is, a handle's field typed as a
+`time`, a parameter typed as optional) comes with it. `afkd update @afkd_cloud/board` moves an
+installed copy onto the next release.
 
 From a checkout of this repository, build and pack it the way the release does, then name
 the packed directory:
@@ -83,7 +84,7 @@ develop :: service(afkd_board) {
 
   work_dir "/srv/acme/widgets"
   on_run proc(run: afkd.Run, b: afkd_board.Board, card: afkd_board.Card) {
-    match afkd_board.move_card(b, card, "In progress", at=.top, run=run) {
+    match afkd_board.move_card(b, card, "In progress", at=Top, run=run) {
       .ok(_) => { }
       .err(e) => fail("afkd_board.move_card: #{e.message}")
     }
@@ -399,7 +400,7 @@ triage :: service(interval) {
       description="Seen on the nightly run.",
       labels=[ "bug" ],
       checklist=[ afkd_board.Item{ text: "Reproduce it", done: false } ],
-      at=.top,
+      at=Top,
       run=run,
     ) {
       .ok(card) => card
@@ -427,7 +428,7 @@ triage :: service(interval) {
 |------|-------|
 | `afkd_board.create_card(b, list, title, ~description, ~labels, ~checklist, ~at, ~after, ~run)` | `Card` with the next number, in `list` at `at` or after `after`, at the bottom with neither; a label the board lacks is made in the next free colour, and each item of `checklist`, an [`afkd_board.Item`](#the-values), starts not done whatever its `done` says |
 | `afkd_board.update_card(b, card, ~title, ~description, ~run)` | `Card` |
-| `afkd_board.move_card(b, card, list, ~at, ~after, ~run)` | `Card`, in `list` at `at` (`.top`, `.bottom`) or right after `after`, a `Card`; with neither it goes at the bottom |
+| `afkd_board.move_card(b, card, list, ~at, ~after, ~run)` | `Card`, in `list` at `at` (`Top`, `Bottom`) or right after `after`, a `Card`; with neither it goes at the bottom |
 | `afkd_board.add_label(b, card, label, ~run)`, `afkd_board.remove_label(b, card, label, ~run)` | `Card`; a label the board lacks is made with the next free colour; removing one the card lacks, or the board does, is `.ok` |
 | `afkd_board.add_item(b, card, text, ~run)`, `afkd_board.check_item(b, card, index, done = true, ~run)`, `afkd_board.remove_item(b, card, index, ~run)` | `Card`; `index` counts from 0 |
 | `afkd_board.mark_done(b, card, done = true, ~run)` | `Card`; marking a blocked card done is an `.err` naming the cards that are not done |
@@ -441,7 +442,7 @@ a handle like a read's, so the same card written and read is `==` itself.
 
 - **The board's API takes no run to delete a card** (`DELETE /api/board/cards/<number>` takes no
   body), so a `run` given to `delete_card` does not reach the API.
-- **`at` and `after`.** `at` is `.top` or `.bottom`; `after` is a `Card` of the list it goes in, or,
+- **`at` and `after`.** `at` is `Top` or `Bottom`; `after` is a `Card` of the list it goes in, or,
   for a list, the name of the list it goes after. Both together is an `.err` before any request:
   ``create_card: at and after cannot both be given``.
 - **List names are matched exactly**, so `todo` is not `Todo`. A list the board lacks is an

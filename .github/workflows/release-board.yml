@@ -117,8 +117,8 @@ jobs:
           path: ${{ env.ASSET }}
           if-no-files-found: error
 
-  # A write passes the run it is made in as an `afkd.Run?` on an action's parameter, which an
-  # afkd reads from AFKD_FLOOR on, the README's floor. A plugin published before a stable afkd
+  # The manifest writes its enum words in Ada_Case (`Top`, `Bottom`), which an afkd holds a
+  # plugin to from AFKD_FLOOR on, the README's floor. A plugin published before a stable afkd
   # release carries that would be refused by every stable afkd, so the release below waits until
   # a stable `vX.Y.Z` release of afkd, no prerelease and no draft, is at or past the floor. A
   # search that finds no stable release is `ready=false`, a notice and no release; a `gh` that
@@ -127,7 +127,7 @@ jobs:
   afkd_floor:
     runs-on: ubuntu-latest
     env:
-      AFKD_FLOOR: 0.2.714
+      AFKD_FLOOR: 0.2.755
       GH_TOKEN: ${{ github.token }}
     outputs:
       ready: ${{ steps.floor.outputs.ready }}
@@ -172,11 +172,13 @@ jobs:
           ls -l $assets
           # An operator's `afkd update` lands the new manifest on whatever afkd they run, so
           # the notes name the afkd it needs, the floor the README's "Install it" states:
-          # 0.2.714 is the first whose manifests take an `afkd.Run?` on an action's parameter,
-          # as every write's `run` does. Every older floor (a handle's field typed as a `time`,
-          # a parameter typed as optional, the platform archive, no build step, lists of structs
-          # and of handles an action returns) comes with it.
+          # 0.2.755 is the first that holds a plugin's enum words to Ada_Case: this manifest
+          # writes `Top` and `Bottom`, and an older afkd sends and reads the lower-case words.
+          # Every older floor (an `afkd.Run?` on an action's parameter, as every write's `run`
+          # does, a handle's field typed as a `time`, a parameter typed as optional, the platform
+          # archive, no build step, lists of structs and of handles an action returns) comes
+          # with it.
           # `@afkd_cloud/board/tests/release_notes.rs` fails when the notes and the README differ.
-          printf '`afkd install @afkd_cloud/board`, or `afkd update @afkd_cloud/board` if you already have it. The configs import it as `import "@afkd_cloud/board" as afkd_board`.\n\nA finished static binary for x86_64 and aarch64 Linux: nothing is built on your host.\n\nNew: `service(afkd_board)` claims the cards of a board one per run, with the `afkd/claimed` label and a race-safe claim, and the `afkd_board` skill works the card a run was started for.\n\nNeeds afkd 0.2.714 or newer, the first whose manifests take an `afkd.Run?` on a parameter of an action; an older afkd refuses this manifest.\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
+          printf '`afkd install @afkd_cloud/board`, or `afkd update @afkd_cloud/board` if you already have it. The configs import it as `import "@afkd_cloud/board" as afkd_board`.\n\nA finished static binary for x86_64 and aarch64 Linux: nothing is built on your host.\n\nNew: `service(afkd_board)` claims the cards of a board one per run, with the `afkd/claimed` label and a race-safe claim, and the `afkd_board` skill works the card a run was started for.\n\nNeeds afkd 0.2.755 or newer, the first that holds a plugin'\''s enum words to Ada_Case, which this manifest writes; an older afkd sends and reads the lower-case words.\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
           gh release delete board --yes --cleanup-tag || true
           gh release create board --target "$GITHUB_SHA" --title "@afkd_cloud/board $version" --notes-file notes.md $assets

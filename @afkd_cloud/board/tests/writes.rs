@@ -134,7 +134,7 @@ fn create_card_makes_the_next_card_with_everything_it_is_given() {
         json!({"list": "Todo", "title": "New 🚨", "description": "Why",
                "labels": ["bug", "fresh"],
                "checklist": [{"text": "one", "done": false}, {"text": "two", "done": true}],
-               "at": "top", "run": newer_run()}),
+               "at": "Top", "run": newer_run()}),
     );
     let made = handle(&reply);
     assert_eq!(made["id"], "6");
@@ -256,7 +256,7 @@ fn move_card_goes_to_a_list_at_the_top_after_a_card_or_at_the_bottom() {
     let (reply, _) = call(
         &fake,
         "move_card",
-        json!({"card": card(&fake, 5), "list": "Doing", "at": "top", "run": run()}),
+        json!({"card": card(&fake, 5), "list": "Doing", "at": "Top", "run": run()}),
     );
     assert_eq!(handle(&reply)["fields"]["list"], "Doing");
     assert_eq!(order(&fake, "Doing"), [5, 3]);
@@ -758,7 +758,7 @@ fn lists_are_made_renamed_moved_and_deleted() {
         "a list is made with no run"
     );
 
-    call(&fake, "create_list", json!({"name": "Icebox", "at": "top"}));
+    call(&fake, "create_list", json!({"name": "Icebox", "at": "Top"}));
     call(
         &fake,
         "create_list",
@@ -800,7 +800,7 @@ fn lists_are_made_renamed_moved_and_deleted() {
         Some(json!({"name": "Active", "after": fake.list_state("Done").expect("a list").id}))
     );
 
-    let (reply, _) = call(&fake, "update_list", json!({"list": "Review", "at": "top"}));
+    let (reply, _) = call(&fake, "update_list", json!({"list": "Review", "at": "Top"}));
     assert_eq!(reply["value"]["name"], "Review");
     assert_eq!(fake.list_names()[0], "Review");
 
@@ -857,19 +857,19 @@ fn at_with_after_is_refused_before_anything_is_sent() {
     for (action, args) in [
         (
             "create_card",
-            json!({"list": "Todo", "title": "T", "at": "top", "after": lead}),
+            json!({"list": "Todo", "title": "T", "at": "Top", "after": lead}),
         ),
         (
             "move_card",
-            json!({"card": lead, "list": "Done", "at": "bottom", "after": card(&fake, 4)}),
+            json!({"card": lead, "list": "Done", "at": "Bottom", "after": card(&fake, 4)}),
         ),
         (
             "create_list",
-            json!({"name": "Review", "at": "top", "after": "Todo"}),
+            json!({"name": "Review", "at": "Top", "after": "Todo"}),
         ),
         (
             "update_list",
-            json!({"list": "Todo", "at": "top", "after": "Done"}),
+            json!({"list": "Todo", "at": "Top", "after": "Done"}),
         ),
     ] {
         let (reply, _) = call(&fake, action, args);

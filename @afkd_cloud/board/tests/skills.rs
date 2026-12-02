@@ -413,7 +413,7 @@ fn the_card_writes_print_what_the_call_gives() {
             json!({"b": board(f), "list": "Todo", "title": "New 🚨 \"card\"",
                    "description": "Why\n\n```\nx\n```", "labels": ["bug", "fresh"],
                    "checklist": [{"text": "Reproduce it", "done": false},
-                                 {"text": "复现", "done": false}], "at": "top"})
+                                 {"text": "复现", "done": false}], "at": "Top"})
         },
     );
     same_as_the_call(
@@ -450,7 +450,7 @@ fn the_card_writes_print_what_the_call_gives() {
         "move_card",
         &["2", "Doing", "--at", "top"],
         "move_card",
-        |f| json!({"b": board(f), "card": card(f, 2), "list": "Doing", "at": "top"}),
+        |f| json!({"b": board(f), "card": card(f, 2), "list": "Doing", "at": "Top"}),
     );
     same_as_the_call(
         "move_card",
@@ -601,7 +601,7 @@ fn the_list_writes_print_what_the_call_gives() {
         "create_list",
         &["Icebox 🧊", "--at", "top"],
         "create_list",
-        |f| json!({"b": board(f), "name": "Icebox 🧊", "at": "top"}),
+        |f| json!({"b": board(f), "name": "Icebox 🧊", "at": "Top"}),
     );
     same_as_the_call(
         "update_list",
@@ -613,7 +613,7 @@ fn the_list_writes_print_what_the_call_gives() {
         "update_list",
         &["Doing", "--at", "bottom"],
         "update_list",
-        |f| json!({"b": board(f), "list": "Doing", "at": "bottom"}),
+        |f| json!({"b": board(f), "list": "Doing", "at": "Bottom"}),
     );
     same_as_the_call(
         "delete_list",
