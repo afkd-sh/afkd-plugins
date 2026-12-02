@@ -135,7 +135,7 @@ impl BotApi for TelegramClient {
         let (content_type, body) = form(
             &fields,
             &FilePart {
-                field: kind.word(),
+                field: kind.part(),
                 name: &upload.name,
                 bytes: &upload.bytes,
             },

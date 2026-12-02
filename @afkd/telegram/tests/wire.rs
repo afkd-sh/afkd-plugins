@@ -747,16 +747,16 @@ fn send_file_sends_every_kind_with_its_exact_bytes() {
     let path = dir.path().join("dashboard — 監視.png");
     std::fs::write(&path, &bytes).unwrap();
     let mut plugin = Plugin::armed(settings(&fake));
-    for (kind, method) in [
-        ("document", "sendDocument"),
-        ("photo", "sendPhoto"),
-        ("video", "sendVideo"),
-        ("audio", "sendAudio"),
-        ("voice", "sendVoice"),
+    for (member, kind, method) in [
+        ("Document", "document", "sendDocument"),
+        ("Photo", "photo", "sendPhoto"),
+        ("Video", "video", "sendVideo"),
+        ("Audio", "audio", "sendAudio"),
+        ("Voice", "voice", "sendVoice"),
     ] {
         let reply = plugin.act(
             "send_file",
-            json!({"chat": GROUP.to_string(), "path": path.to_str().unwrap(), "kind": kind,
+            json!({"chat": GROUP.to_string(), "path": path.to_str().unwrap(), "kind": member,
                    "caption": format!("the {kind} — ビルド")}),
         );
         assert_eq!(reply["ok"], true, "{kind}: {reply}");
@@ -824,7 +824,7 @@ fn send_file_refuses_before_uploading() {
             "send_file: the caption is 1025 UTF-16 units, over the 1024 Telegram takes",
         ),
         (
-            json!({"chat": chat, "path": big.to_str().unwrap(), "kind": "photo"}),
+            json!({"chat": chat, "path": big.to_str().unwrap(), "kind": "Photo"}),
             "bytes, over the 10485760 bytes Telegram takes in a photo",
         ),
     ] {

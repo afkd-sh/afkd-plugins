@@ -128,8 +128,24 @@ impl FileKind {
         FileKind::Voice,
     ];
 
-    /// The word a config writes, `.photo`, and the part the bytes go in.
-    pub(crate) fn word(self) -> &'static str {
+    /// The member a config writes and afkd sends, `Photo`.
+    pub(crate) fn member(self) -> &'static str {
+        match self {
+            FileKind::Document => "Document",
+            FileKind::Photo => "Photo",
+            FileKind::Video => "Video",
+            FileKind::Audio => "Audio",
+            FileKind::Voice => "Voice",
+        }
+    }
+
+    /// The kind a config's member names.
+    pub(crate) fn from_member(member: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.member() == member)
+    }
+
+    /// The part of the Bot API's form the bytes go in, `photo`.
+    pub(crate) fn part(self) -> &'static str {
         match self {
             FileKind::Document => "document",
             FileKind::Photo => "photo",
@@ -137,11 +153,6 @@ impl FileKind {
             FileKind::Audio => "audio",
             FileKind::Voice => "voice",
         }
-    }
-
-    /// The kind a config's word names.
-    pub(crate) fn from_word(word: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.word() == word)
     }
 
     /// The Bot API method that sends it.

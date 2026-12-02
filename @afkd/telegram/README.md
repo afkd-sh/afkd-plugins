@@ -24,9 +24,9 @@ afkd downloads the release built for this host's platform — `x86_64-linux` or
 `aarch64-linux`, a static binary that runs on any Linux of that CPU — and places it as it
 is: the manifest, the `afkd-telegram` binary, its `skills/` and the `LICENSE-MIT` and
 `LICENSE-APACHE` texts, nothing else. Nothing is compiled on your host, and no Rust
-toolchain is needed there. It needs **afkd 0.2.714 or newer**, the first whose unit brief
-is the folder `task/`, where this plugin's `task/README.md` is framed; `afkd update
-@afkd/telegram` moves an installed copy onto the next release.
+toolchain is needed there. It needs **afkd 0.2.755 or newer**, the first that holds a
+plugin's enum words to Ada_Case, which this manifest writes (`Document`, `Photo`); `afkd
+update @afkd/telegram` moves an installed copy onto the next release.
 
 From a checkout of this repository, build and pack it the way the release does, then name
 the packed directory:
@@ -222,22 +222,22 @@ Every action is one call any service makes from any slot. A chat is its id as a 
 a message is a `telegram.Message`, one a `service(telegram)` was passed or one an action gave
 back.
 
-| Action                                                      | Gives back               |
-|-------------------------------------------------------------|--------------------------|
-| `send(chat, text)`                                          | `result[Message, Error]` |
-| `send_file(chat, path, ~kind := .document, ~caption := "")` | `result[Message, Error]` |
-| `reply(message, text)`                                      | `result[Message, Error]` |
-| `react(message, emoji)`                                     | `result[nil, Error]`     |
-| `edit(message, text)`                                       | `result[nil, Error]`     |
-| `delete(message)`                                           | `result[nil, Error]`     |
-| `fetch_file(file, to)`                                      | `result[nil, Error]`     |
+| Action                                                     | Gives back               |
+|------------------------------------------------------------|--------------------------|
+| `send(chat, text)`                                         | `result[Message, Error]` |
+| `send_file(chat, path, ~kind := Document, ~caption := "")` | `result[Message, Error]` |
+| `reply(message, text)`                                     | `result[Message, Error]` |
+| `react(message, emoji)`                                    | `result[nil, Error]`     |
+| `edit(message, text)`                                      | `result[nil, Error]`     |
+| `delete(message)`                                          | `result[nil, Error]`     |
+| `fetch_file(file, to)`                                     | `result[nil, Error]`     |
 
 - **`send`** sends a text to a chat. A text over Telegram's 4096 is sent as several
   messages, each cut after its last newline inside the cap, or at the cap when it has none,
   and the **last** one is the message given back, so an `edit` of it edits only that part.
   Telegram counts its caps in UTF-16 units, so an emoji counts two.
 - **`send_file`** sends the file at the absolute `path`, its bytes as they are under its own
-  name, as `~kind`: `.document` (any file), `.photo`, `.video`, `.audio` or `.voice`. A
+  name, as `~kind`: `Document` (any file), `Photo`, `Video`, `Audio` or `Voice`. A
   `~caption` over 1024 is refused, not cut, and so is a file over 50 MB, or a photo over
   10 MB, before anything is sent. The message given back lists the file's new file id in
   `files`.

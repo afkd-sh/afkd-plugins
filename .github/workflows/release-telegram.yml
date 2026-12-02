@@ -140,12 +140,14 @@ jobs:
           assets="assets/afkd-telegram-x86_64-linux.tar.gz assets/afkd-telegram-aarch64-linux.tar.gz"
           ls -l $assets
           # An operator's `afkd update` lands the new manifest on whatever afkd they run, so
-          # the notes name the afkd it needs: 0.2.714 is the first whose unit brief is the
-          # folder `task/`, where this plugin's brief, `task/README.md`, is framed (0.2.575 was
-          # the first whose plugin action gives back the handle it made, as `send`,
+          # the notes name the afkd it needs: 0.2.755 is the first that holds a plugin's enum
+          # words to Ada_Case: this manifest writes `Document`, `Photo` and the other kinds,
+          # and an older afkd sends and reads the lower-case words (0.2.714 made the unit
+          # brief the folder `task/`, where this plugin's brief, `task/README.md`, is framed,
+          # 0.2.644 was the first that reads its settings from `plugins/@afkd/telegram.afk`,
+          # 0.2.575 the first whose plugin action gives back the handle it made, as `send`,
           # `send_file` and `reply` do, 0.2.414 filled in `{platform}`, and 0.2.241 brought the
-          # handle fields a claim carries); 0.2.644 is the first that reads its settings from
-          # `plugins/@afkd/telegram.afk`.
-          printf '`afkd install @afkd/telegram`, or `afkd update @afkd/telegram` if you already have it.\n\nA finished static binary for x86_64 and aarch64 Linux: nothing is built on your host.\n\nNeeds afkd 0.2.714 or newer (the unit brief as the folder task/, with its task/README.md; an action that returns a handle; the platform archive, no build step; the handle fields a claim carries, handle types and slot signatures, plugin protocol 2). afkd 0.2.644 and newer read its settings from plugins/@afkd/telegram.afk.\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
+          # handle fields a claim carries).
+          printf '`afkd install @afkd/telegram`, or `afkd update @afkd/telegram` if you already have it.\n\nA finished static binary for x86_64 and aarch64 Linux: nothing is built on your host.\n\nNeeds afkd 0.2.755 or newer (a plugin'\''s enum words in Ada_Case, which this manifest writes; the unit brief as the folder task/, with its task/README.md; its settings read from plugins/@afkd/telegram.afk; an action that returns a handle; the platform archive, no build step; the handle fields a claim carries, handle types and slot signatures, plugin protocol 2).\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
           gh release delete telegram --yes --cleanup-tag || true
           gh release create telegram --target "$GITHUB_SHA" --title "@afkd/telegram $version" --notes-file notes.md $assets

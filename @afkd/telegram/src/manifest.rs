@@ -282,7 +282,7 @@ fn the_actions_are_the_ones_the_code_answers() {
         ])
     };
     let message = required(ACTION_HANDLE, MESSAGE);
-    let words = FileKind::ALL.map(|k| quoted(k.word())).join(", ");
+    let words = FileKind::ALL.map(|k| quoted(k.member())).join(", ");
     let want = BTreeMap::from([
         (
             "send",
@@ -298,7 +298,7 @@ fn the_actions_are_the_ones_the_code_answers() {
                     ("type", "\"enum\""),
                     ("values", &format!("[{words}]")),
                     ("named_only", "true"),
-                    ("default", "\"document\""),
+                    ("default", "\"Document\""),
                 ]),
                 table(&[
                     ("name", "\"caption\""),
