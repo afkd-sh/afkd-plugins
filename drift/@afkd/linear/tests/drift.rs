@@ -325,7 +325,7 @@ widgets :: {head} {{
   base_url   "{base_url}"
   team       "{TEAM}"
   claim_from "Todo"
-  keep_runs  always
+  keep_runs  Always
 
   on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {{
     $ echo claimed #{{issue.state}} >> {CLAIMED}

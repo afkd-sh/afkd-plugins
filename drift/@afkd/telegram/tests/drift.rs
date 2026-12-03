@@ -216,7 +216,7 @@ ops :: service(telegram) {{
   token     "{TOKEN}"
   chats     "{GROUP}", "{PRIVATE}"
   base_url  "{base_url}"
-  keep_runs always
+  keep_runs Always
   work_dir  "{home}"
 
   on_claim proc(message: telegram.Message) {{
