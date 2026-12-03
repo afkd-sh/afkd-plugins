@@ -912,10 +912,68 @@ fn an_oversized_brief_is_cut_to_fit_one_line() {
         &brief[..80]
     );
     assert!(
-        brief.ends_with("read the whole issue with the gitea skill]"),
+        brief.ends_with("to fit afkd's 64 KiB plugin line; the rest is not in the task folder]"),
         "{}",
         &brief[brief.len() - 200..]
     );
+    plugin.finish();
+}
+
+/// With a directory to keep it in, a 100 KiB body and a newest comment after it are handed
+/// over whole: the line fits, `task/README.md` is a `from` file, and that file holds the
+/// title and body first and the comment, under "New comments", last. Gitea's brief carries
+/// comments on a `discuss_with` claim.
+#[test]
+fn an_oversized_brief_is_handed_over_whole_as_a_file() {
+    let fake = FakeGitea::start(ME);
+    fake.define_label(REPO, "afkd/working", false);
+    let body = "看起来不对 🚨 — the retry path.\n".repeat(2_600);
+    assert!(body.len() > 100 * 1024);
+    fake.issue(REPO, 7, TITLE, &body, &["afkd/ready"], &[]);
+    let answer = "Use the key in `.env` — 「bokningar-s3」 🔑";
+    fake.comment(REPO, 7, "álvaro", answer, 30);
+    let state = TempDir::new("whole-brief");
+    let mut settings = settings(&fake);
+    settings["discuss_with"] = json!(["anyone"]);
+    let mut plugin = Plugin::armed_in(settings, state.path());
+    let line = plugin.call_raw(json!({"call": "poll"}));
+    assert!(line.len() <= MAX_LINE, "{}", line.len());
+    let reply: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(reply["fire"], true, "{}", plugin.stderr());
+    let unit = reply["unit"].clone();
+    assert_eq!(unit["files"][0]["path"], "task/README.md");
+    assert_eq!(
+        unit["files"][0].as_object().unwrap().len(),
+        2,
+        "path and from"
+    );
+    let from = std::path::Path::new(unit["files"][0]["from"].as_str().unwrap());
+    assert!(
+        from.is_absolute() && from.starts_with(state.path()),
+        "{from:?}"
+    );
+    let whole = std::fs::read_to_string(from).unwrap();
+    assert!(
+        whole.starts_with(&format!("{TITLE}\n\n{body}")),
+        "{}",
+        &whole[..80]
+    );
+    assert!(
+        whole.ends_with(&format!("## New comments\n\n**álvaro:** {answer}\n")),
+        "{}",
+        &whole[whole.len() - 120..]
+    );
+    assert!(!whole.contains("[afkd-gitea:"), "nothing is cut");
+    let stderr = plugin.stderr_soon("handed over whole");
+    assert!(
+        stderr.contains(
+            "the brief for acme/widgets#7 is over afkd's 64 KiB plugin line and is handed over \
+             whole as task/README.md"
+        ),
+        "{stderr}"
+    );
+    finish(&mut plugin, &unit, "clean", facts("proceed", None));
+    assert!(!from.exists(), "finish deletes the file");
     plugin.finish();
 }
 

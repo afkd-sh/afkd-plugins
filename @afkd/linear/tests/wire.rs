@@ -1926,7 +1926,7 @@ fn an_oversized_brief_is_cut_to_fit_one_line() {
     let reply: Value = serde_json::from_str(&line).unwrap();
     assert_eq!(reply["unit"]["thread"], big);
     let brief = reply["unit"]["files"][0]["text"].as_str().unwrap();
-    assert!(brief.ends_with("read the whole issue in Linear]"));
+    assert!(brief.ends_with("; the rest is not in the task folder]"));
     let stderr = plugin.stderr_soon("the brief for");
     assert!(stderr.contains(
         "afkd-linear: the description field of ENG-102 was cut to fit afkd's 64 KiB plugin \
@@ -1934,6 +1934,72 @@ fn an_oversized_brief_is_cut_to_fit_one_line() {
     ));
     assert!(stderr
         .contains("afkd-linear: the brief for ENG-102 was cut to fit afkd's 64 KiB plugin line\n"));
+    end(plugin, &t.fake);
+}
+
+/// With a directory to keep it in, a 100 KiB description and a newest comment after it are
+/// handed over whole: the line fits, `task/README.md` is a `from` file, and that file holds
+/// the title and description first and the comment last.
+#[test]
+fn an_oversized_brief_is_handed_over_whole_as_a_file() {
+    let t = team();
+    let description = "看起来不对 🚨 — the retry path.\n".repeat(2_600);
+    assert!(description.len() > 100 * 1024);
+    let big = t.fake.issue("Backlog", TITLE, &description);
+    let answer = "Use the key in `.env` — 「bokningar-s3」 🔑";
+    t.fake
+        .comment(&big, Author::User(t.phil.clone()), answer, 30);
+    let state = TempDir::new("wire-whole-brief");
+    let mut plugin = Plugin::armed_in(
+        with(settings(&t.fake), json!({"claim_from": ["Backlog"]})),
+        state.path(),
+    );
+    let line = plugin.call_raw(json!({"call": "poll"}));
+    assert!(line.len() <= MAX_LINE, "{}", line.len());
+    let reply: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(reply["fire"], true, "{}", plugin.stderr());
+    assert_eq!(reply["unit"]["thread"], big);
+    let files = reply["unit"]["files"].as_array().unwrap();
+    assert_eq!(files.len(), 1, "{files:?}");
+    assert_eq!(files[0]["path"], "task/README.md");
+    assert_eq!(files[0].as_object().unwrap().len(), 2, "path and from");
+    let from = std::path::Path::new(files[0]["from"].as_str().unwrap());
+    assert!(
+        from.is_absolute() && from.starts_with(state.path()),
+        "{from:?}"
+    );
+    let whole = std::fs::read_to_string(from).unwrap();
+    assert!(
+        whole.starts_with(&format!("{TITLE}\n\n{description}")),
+        "{}",
+        &whole[..80]
+    );
+    assert!(
+        whole.trim_end().ends_with(answer),
+        "{}",
+        &whole[whole.len() - 120..]
+    );
+    assert!(!whole.contains("[afkd-linear:"), "nothing is cut");
+    let field = reply["unit"]["fields"]["description"].as_str().unwrap();
+    assert!(
+        field.ends_with("; task/README.md holds it whole]"),
+        "{}",
+        &field[field.len() - 120..]
+    );
+    let stderr = plugin.stderr_soon("handed over whole");
+    assert!(
+        stderr.contains(
+            "afkd-linear: the brief for ENG-102 is over afkd's 64 KiB plugin line and is handed \
+             over whole as task/README.md\n"
+        ),
+        "{stderr}"
+    );
+    let unit = reply["unit"].clone();
+    assert_eq!(
+        finish(&mut plugin, &unit, "clean", facts("proceed", None))["ok"],
+        true
+    );
+    assert!(!from.exists(), "finish deletes the file");
     end(plugin, &t.fake);
 }
 
@@ -1958,7 +2024,7 @@ fn an_oversized_description_is_cut_in_the_handle_before_the_brief() {
     let field = reply["unit"]["fields"]["description"].as_str().unwrap();
     assert!(
         field.ends_with(&format!(
-            "of {} bytes to fit afkd's 64 KiB plugin line — read the whole issue in Linear]",
+            "of {} bytes to fit afkd's 64 KiB plugin line; task/README.md holds it whole]",
             description.len()
         )),
         "{}",

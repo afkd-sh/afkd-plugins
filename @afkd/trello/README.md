@@ -1206,10 +1206,13 @@ few things. Each is deliberate, and none changes what a config means.
 - **No stop mid-claim.** The built-in abandons a claim a shutdown lands in the middle of;
   the plugin cannot see afkd stop, so it finishes the claim, and afkd hands the unit
   straight back with a release. The card ends where the built-in leaves it.
-- **One reply is at most 64 KiB.** A brief longer than that is cut to fit, with a note at
-  the end telling the agent to read the whole card through the skill. A thread with more
-  new comments than fit in one reply delivers the newest, and names the ones left out in the
-  service log.
+- **One reply is at most 64 KiB.** A brief longer than that is handed over whole as
+  `task/README.md`, from a file the plugin writes into its own task-files folder, so the
+  agent gets the description and the newest comments however long they are. It is cut only
+  when afkd sends no `state_dir` or the file cannot be written, and then with a note at the
+  end that says what was cut and that the rest is not in the task folder; the note names no
+  skill. A thread with more new comments than fit in one reply delivers the newest, and
+  names the ones left out in the service log.
 - **One poll scans for at most 20 seconds.** afkd gives a plugin 60 seconds to answer a
   poll, and each claim attempt waits three seconds for a rival's marker to show, so a scan
   that keeps losing races stops after seven and leaves the rest of the list for the next
