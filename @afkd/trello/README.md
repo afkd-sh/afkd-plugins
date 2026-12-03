@@ -66,6 +66,7 @@ A config file uses the plugin by importing it, and then names it by its leaf, `t
 
 ```conf
 import "afkd"
+import "std:duration"
 import "std:env"
 import "@afkd/trello"
 
@@ -101,13 +102,13 @@ develop :: service(trello) {
       Ok(_) => { }
       Err(e) => fail("trello.update_card: #{e.message}")
     }
-    match trello.create_comment(account, card, "afkd landed this card in #{outcome.duration}.") {
+    match trello.create_comment(account, card, "afkd landed this card in #{duration.to_str(outcome.duration)}.") {
       Ok(_) => { }
       Err(e) => fail("trello.create_comment: #{e.message}")
     }
   }
   on_park proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
-    match trello.create_comment(account, card, "parked after #{outcome.duration}: waiting for a reply.") {
+    match trello.create_comment(account, card, "parked after #{duration.to_str(outcome.duration)}: waiting for a reply.") {
       Ok(_) => { }
       Err(e) => fail("trello.create_comment: #{e.message}")
     }
@@ -323,7 +324,7 @@ develop :: service(trello) {
         for att in held {
           if att.name == "plan.md" {
             match trello.download_attachment(account, att, "/srv/acme/widgets/earlier-plan.md") {
-              Ok(_) => { }
+              Ok() => { }
               Err(e) => fail("trello.download_attachment: #{e.message}")
             }
           }
@@ -567,9 +568,10 @@ widgets :: service(trello) {
     }
   }
 
+  jail     unconfined
   work_dir "/srv/acme/widgets"
   on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {
-    match builder("build the card; ask through the trello skill if unclear") {
+    match ask builder("build the card; ask through the trello skill if unclear") {
       Ok(_) => { }
       Err(e) => fail(e.message)
     }
@@ -594,6 +596,7 @@ service's own `claim_from` changes nothing: it is still left alone until it is a
 
 ```conf
 import "afkd"
+import "std:duration"
 import "@afkd/trello"
 
 widgets :: service(trello) {
@@ -621,7 +624,7 @@ widgets :: service(trello) {
     }
   }
   on_park proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
-    match trello.create_comment(account, card, "parked after #{outcome.duration} — waiting on you") {
+    match trello.create_comment(account, card, "parked after #{duration.to_str(outcome.duration)} — waiting on you") {
       Ok(_) => { }
       Err(e) => fail("trello.create_comment: #{e.message}")
     }
@@ -876,7 +879,7 @@ develop :: service(trello) {
         for file in files {
           if file.is_upload {
             match trello.download_attachment(ACME, file, "/srv/acme/widgets/#{file.name}") {
-              Ok(_) => { }
+              Ok() => { }
               Err(e) => fail("trello.download_attachment: #{e.message}")
             }
           }
@@ -1109,6 +1112,7 @@ failed card's board, naming it and the run:
 
 ```conf
 import "afkd"
+import "std:duration"
 import "@afkd/trello"
 
 develop :: service(trello) {
@@ -1118,7 +1122,7 @@ develop :: service(trello) {
   claim_from "Up for Grabs"
 
   on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
-    match trello.create_card(account, "https://trello.com/b/REPLACE_ME/board", "Backlog", "Follow up: #{card.name}", description="Run #{run.id} failed after #{outcome.duration}: #{card.url}", labels=[ "Problem" ], at=Top) {
+    match trello.create_card(account, "https://trello.com/b/REPLACE_ME/board", "Backlog", "Follow up: #{card.name}", description="Run #{run.id} failed after #{duration.to_str(outcome.duration)}: #{card.url}", labels=[ "Problem" ], at=Top) {
       Ok(_) => { }
       Err(e) => fail("trello.create_card: #{e.message}")
     }

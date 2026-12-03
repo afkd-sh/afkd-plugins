@@ -230,7 +230,7 @@ fn claim_check() -> String {
         r#"    match trello.cards(account, "https://trello.com/b/{BOARD}/afkd-drift", list=[ "Up for Grabs" ]) {{
       Ok(cards) => {{
         if len(cards) != 1 {{
-          fail("trello.cards read #{{len(cards)}} cards of Up for Grabs, not the one claimed")
+          fail("trello.cards read #{{int.to_str(len(cards))}} cards of Up for Grabs, not the one claimed")
         }}
         for found in cards {{
           if found != card {{
@@ -255,6 +255,8 @@ fn service_drawing(home: &Path, base_url: &str, intake: &str) -> String {
 fn service_with(home: &Path, base_url: &str, intake: &str, check: &str) -> String {
     format!(
         r#"import "afkd"
+import "std:int"
+import "std:time"
 import "@afkd/trello"
 
 widgets :: service(trello) {{
@@ -288,7 +290,7 @@ widgets :: service(trello) {{
     $ i=0; until [ -f release ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done
     match trello.comments(account, card) {{
       Ok(thread) => {{
-        match trello.create_comment(account, card, "saw #{{len(thread)}} comments on #{{card.name}}") {{
+        match trello.create_comment(account, card, "saw #{{int.to_str(len(thread))}} comments on #{{card.name}}") {{
           Ok(_) => {{ }}
           Err(e) => fail("trello.create_comment: #{{e.message}}")
         }}
@@ -316,8 +318,8 @@ widgets :: service(trello) {{
     if card.archived {{
       $ echo archived yes >> {FIELDS}
     }}
-    $ echo created_at #{{card.created_at}} >> {FIELDS}
-    $ echo last_activity_at #{{card.last_activity_at}} >> {FIELDS}
+    $ echo created_at #{{time.to_str(card.created_at)}} >> {FIELDS}
+    $ echo last_activity_at #{{time.to_str(card.last_activity_at)}} >> {FIELDS}
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }}
 }}
@@ -867,13 +869,13 @@ widgets :: service(trello) {{
         for att in held {{
           if att.name == "plan.md" {{
             match trello.download_attachment(account, att, "{home}/earlier-plan.md") {{
-              Ok(_) => {{ }}
+              Ok() => {{ }}
               Err(e) => fail("trello.download_attachment: #{{e.message}}")
             }}
           }}
           if att.name == "work.patch" {{
             match trello.download_attachment(account, att, "{home}/earlier.patch") {{
-              Ok(_) => {{ }}
+              Ok() => {{ }}
               Err(e) => fail("trello.download_attachment: #{{e.message}}")
             }}
           }}

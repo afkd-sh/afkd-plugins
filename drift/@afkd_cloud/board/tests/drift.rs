@@ -356,6 +356,8 @@ fn every_read_validates() {
     write_config(
         home.path(),
         r###"import "afkd"
+import "std:int"
+import "std:time"
 import "svc:interval"
 import "@afkd_cloud/board" as afkd_board
 
@@ -401,15 +403,15 @@ nightly :: service(interval) {
       Ok(cards) => {
         for card in cards {
           $ echo #{card.id} #{int.to_str(card.number)} #{card.title} #{card.list} #{card.url}
-          $ echo #{card.description} #{card.created_at} #{card.updated_at}
+          $ echo #{card.description} #{time.to_str(card.created_at)} #{time.to_str(card.updated_at)}
           for label in card.labels {
             $ echo #{label}
           }
           for blocker in card.blocked_by {
-            $ echo blocked by #{blocker}
+            $ echo blocked by #{int.to_str(blocker)}
           }
           for blocked in card.blocking {
-            $ echo blocks #{blocked}
+            $ echo blocks #{int.to_str(blocked)}
           }
           if card.archived {
             $ echo archived
@@ -427,7 +429,7 @@ nightly :: service(interval) {
             Ok(comments) => {
               for comment in comments {
                 $ echo #{comment.id} #{int.to_str(comment.card)} #{comment.author ?? "key"} #{comment.run ?? "-"}
-                $ echo #{comment.body} #{comment.created_at} #{comment.url}
+                $ echo #{comment.body} #{time.to_str(comment.created_at)} #{comment.url}
               }
             }
             Err(e) => fail("afkd_board.comments: #{e.message}")
@@ -464,15 +466,21 @@ nightly :: service(interval) {
 }
 
 /// A match on the call `call`, of an action that gives nothing a config reads, which fails the run
-/// with the call's name on an `.err`.
+/// with the call's name on an `Err`. `delete_list` gives nothing at all, so its arm is `Ok()`;
+/// every other call gives a value the arm ignores.
 fn checked(call: &str) -> String {
     let name = call
         .trim_start_matches("afkd_board.")
         .split('(')
         .next()
         .unwrap_or(call);
+    let pattern = if name == "delete_list" {
+        "Ok()"
+    } else {
+        "Ok(_)"
+    };
     format!(
-        "    match {call} {{\n      Ok(_) => {{ }}\n      Err(e) => fail(\"afkd_board.{name}: \
+        "    match {call} {{\n      {pattern} => {{ }}\n      Err(e) => fail(\"afkd_board.{name}: \
          #{{e.message}}\")\n    }}\n"
     )
 }
@@ -516,6 +524,7 @@ fn every_write_validates() {
     ];
     let checked: String = calls.iter().map(|call| checked(call)).collect();
     let config = r###"import "afkd"
+import "std:int"
 import "svc:interval"
 import "@afkd_cloud/board" as afkd_board
 
@@ -661,7 +670,10 @@ nightly :: service(interval) {{
     }}
     match afkd_board.checklist(TRAIN, lead) {{
       Ok(items) => {{
-        $ echo first #{{items[0].text}} >> {READS}
+        f := items[0]
+        if f != nil {{
+          $ echo first #{{f.text}} >> {READS}
+        }}
         for item in items {{
           $ echo item #{{item.text}} >> {READS}
           if item.done {{
@@ -672,7 +684,7 @@ nightly :: service(interval) {{
       Err(e) => fail("afkd_board.checklist: #{{e.message}}")
     }}
     match afkd_board.comments(OPS, lead) {{
-      Ok(comments) => fail("afkd_board.comments read a card of TRAIN through OPS")
+      Ok(_) => fail("afkd_board.comments read a card of TRAIN through OPS")
       Err(e) => {{
         $ echo refused #{{e.message}} >> {READS}
       }}
@@ -880,6 +892,7 @@ const WRITTEN: &str = "writes.txt";
 /// under `home`, and `end` last. The board is the one at `train`.
 fn writes_service(home: &Path, train: &str) -> String {
     r###"import "afkd"
+import "std:int"
 import "svc:interval"
 import "@afkd_cloud/board" as afkd_board
 
@@ -1174,6 +1187,7 @@ const CLAIM_BUDGET: Duration = Duration::from_secs(60);
 /// again, notes its labels and faults unless `afkd/claimed` is still on it, since the label comes
 /// off only once the slot has run, and notes it ran.
 const CLAIMING_SERVICE: &str = r###"import "afkd"
+import "std:int"
 import "@afkd_cloud/board" as afkd_board
 
 develop :: service(afkd_board) {

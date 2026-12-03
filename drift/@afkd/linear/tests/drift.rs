@@ -316,6 +316,8 @@ const HEAD_LONG: &str = "service(linear.issue)";
 fn service(head: &str, home: &Path, base_url: &str, keys: &str, claim: &str) -> String {
     format!(
         r#"import "afkd"
+import "std:int"
+import "std:str"
 import "@afkd/linear"
 
 widgets :: {head} {{
@@ -323,7 +325,7 @@ widgets :: {head} {{
   base_url   "{base_url}"
   team       "{TEAM}"
   claim_from "Todo"
-  keep_runs  always
+  keep_runs  Always
 
   on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {{
     $ echo claimed #{{issue.state}} >> {CLAIMED}
@@ -349,8 +351,8 @@ widgets :: {head} {{
     $ echo workspace #{{issue.workspace}} team #{{issue.team}} >> {FIELDS}
     $ echo title #{{issue.title}} >> {FIELDS}
     $ echo url #{{issue.url}} >> {FIELDS}
-    $ echo state #{{issue.state}} #{{issue.state_type}} >> {FIELDS}
-    $ echo priority #{{issue.priority}} >> {FIELDS}
+    $ echo state #{{issue.state}} #{{str.from_enum(issue.state_type)}} >> {FIELDS}
+    $ echo priority #{{str.from_enum(issue.priority)}} >> {FIELDS}
     $ echo parent #{{issue.parent ?? ""}} >> {FIELDS}
     for label in issue.labels {{
       $ echo label #{{label}} >> {FIELDS}
@@ -363,7 +365,7 @@ widgets :: {head} {{
     }}
     match linear.comments(workspace, issue) {{
       Ok(comments) => {{
-        $ echo comments #{{len(comments)}} >> {FIELDS}
+        $ echo comments #{{int.to_str(len(comments))}} >> {FIELDS}
       }}
       Err(e) => fail("linear.comments: #{{e.message}}")
     }}
@@ -618,7 +620,7 @@ fn drive_one_issue(head: &str, home: &Path, keys: &str, claim: &str) -> Seeded {
         read(&home.join(FIELDS)),
         format!(
             "uuid {issue}\nworkspace acme team ENG\ntitle {TITLE}\nurl {}\n\
-             state Todo unstarted\npriority none\nparent {}\nlabel afkd/ready\n\
+             state Todo Unstarted\npriority None\nparent {}\nlabel afkd/ready\n\
              label Väntar på svar\nsub {}\nblocked_by {}\ncomments 3\n",
             fake.url(issue),
             fake.identifier(&seeded.epic),
@@ -935,6 +937,8 @@ fn every_slot_reads_and_writes_through_its_workspace() {
         home.path(),
         &format!(
             r###"import "afkd"
+import "std:duration"
+import "std:int"
 import "@afkd/linear"
 
 widgets :: service(linear) {{
@@ -965,8 +969,8 @@ widgets :: service(linear) {{
     match linear.files(workspace, issue) {{
       Ok(urls) => {{
         for i, url in urls {{
-          match linear.download_file(workspace, url, "/srv/acme/widgets/files 計画/#{{i + 1}}") {{
-            Ok(_) => {{ }}
+          match linear.download_file(workspace, url, "/srv/acme/widgets/files 計画/#{{int.to_str(i + 1)}}") {{
+            Ok() => {{ }}
             Err(e) => fail("linear.download_file: #{{e.message}}")
           }}
         }}
@@ -976,7 +980,7 @@ widgets :: service(linear) {{
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }}
   on_done proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {{
-    match linear.create_comment(workspace, issue, "## 完了 ✅\n\nlanded #{{issue.title}} in #{{outcome.duration}}.") {{
+    match linear.create_comment(workspace, issue, "## 完了 ✅\n\nlanded #{{issue.title}} in #{{duration.to_str(outcome.duration)}}.") {{
       Ok(_) => {{ }}
       Err(e) => fail("linear.create_comment: #{{e.message}}")
     }}
@@ -1010,7 +1014,7 @@ widgets :: service(linear) {{
       Ok(_) => {{ }}
       Err(e) => fail("linear.update_issue: #{{e.message}}")
     }}
-    match linear.create_comment(workspace, issue, "It failed:\n\n#{{outcome.duration}}") {{
+    match linear.create_comment(workspace, issue, "It failed:\n\n#{{duration.to_str(outcome.duration)}}") {{
       Ok(_) => {{ }}
       Err(e) => fail("linear.create_comment: #{{e.message}}")
     }}
@@ -1050,6 +1054,8 @@ fn every_read_validates() {
         home.path(),
         &format!(
             r###"import "afkd"
+import "std:bool"
+import "std:int"
 import "std:time"
 import "svc:interval"
 import "@afkd/linear"
@@ -1100,15 +1106,15 @@ nightly :: service(interval) {{
       Ok(issues) => {{
         for issue in issues {{
           if issue.priority == Urgent && issue.state_type != Canceled && !issue.archived {{
-            $ echo #{{issue.id}} #{{issue.title}} #{{issue.due ?? "-"}} #{{issue.estimate ?? 0}}
+            $ echo #{{issue.id}} #{{issue.title}} #{{issue.due ?? "-"}} #{{int.to_str(issue.estimate ?? 0)}}
           }}
-          $ echo #{{issue.created_at}} #{{issue.completed_at ?? issue.updated_at}}
-          $ echo #{{issue.cycle ?? 0}}
+          $ echo #{{time.to_str(issue.created_at)}} #{{time.to_str(issue.completed_at ?? issue.updated_at)}}
+          $ echo #{{int.to_str(issue.cycle ?? 0)}}
           match linear.comments(WS, issue) {{
             Ok(comments) => {{
               for comment in comments {{
                 $ echo #{{comment.author ?? "integration"}} #{{comment.body}}
-                $ echo #{{comment.created_at}}
+                $ echo #{{time.to_str(comment.created_at)}}
                 if comment.reply_to != nil {{
                   $ echo reply #{{comment.issue}} #{{comment.url}}
                 }}
@@ -1120,7 +1126,7 @@ nightly :: service(interval) {{
             Ok(urls) => {{
               for url in urls {{
                 match linear.download_file(WS, url, "/srv/acme/widgets/files/#{{issue.id}}.bin") {{
-                  Ok(_) => {{ }}
+                  Ok() => {{ }}
                   Err(e) => fail("linear.download_file: #{{e.message}}")
                 }}
               }}
@@ -1151,7 +1157,7 @@ nightly :: service(interval) {{
     }}
     match linear.me(APP) {{
       Ok(me) => {{
-        $ echo #{{me.name}} #{{me.full_name}} #{{me.email}} #{{me.app}}
+        $ echo #{{me.name}} #{{me.full_name}} #{{me.email}} #{{bool.to_str(me.app)}}
       }}
       Err(e) => fail("linear.me: #{{e.message}}")
     }}
@@ -1181,7 +1187,7 @@ nightly :: service(interval) {{
               for cycle in cycles {{
                 if cycle.active {{
                   $ echo #{{int.to_str(cycle.number)}} #{{cycle.name ?? "-"}}
-                  $ echo #{{cycle.starts_at}} #{{cycle.ends_at}}
+                  $ echo #{{time.to_str(cycle.starts_at)}} #{{time.to_str(cycle.ends_at)}}
                 }}
               }}
             }}
@@ -1230,13 +1236,13 @@ widgets :: service(linear) {{
   on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {{
     match linear.comments(workspace, issue) {{
       Ok(comments) => {{
-        $ echo #{{len(comments)}}
+        $ echo #{{int.to_str(len(comments))}}
       }}
       Err(e) => fail("linear.comments: #{{e.message}}")
     }}
     match linear.files(workspace, issue) {{
       Ok(urls) => {{
-        $ echo #{{len(urls)}}
+        $ echo #{{int.to_str(len(urls))}}
       }}
       Err(e) => fail("linear.files: #{{e.message}}")
     }}
@@ -1286,6 +1292,8 @@ fn every_write_validates() {
         home.path(),
         &format!(
             r###"import "afkd"
+import "std:bool"
+import "std:int"
 import "svc:interval"
 import "@afkd/linear"
 
@@ -1319,7 +1327,7 @@ nightly :: service(interval) {{
             parent=issue,
           ) {{
             Ok(updated) => {{
-              $ echo #{{updated.id}} #{{updated.team}} #{{updated.state}} #{{updated.estimate ?? 0}}
+              $ echo #{{updated.id}} #{{updated.team}} #{{updated.state}} #{{int.to_str(updated.estimate ?? 0)}}
             }}
             Err(e) => fail("linear.update_issue: #{{e.message}}")
           }}
@@ -1508,7 +1516,7 @@ nightly :: service(interval) {{
           }}
           match linear.unarchive_issue(WS, issue) {{
             Ok(back) => {{
-              $ echo #{{back.id}} #{{back.archived}} #{{back.trashed}}
+              $ echo #{{back.id}} #{{bool.to_str(back.archived)}} #{{bool.to_str(back.trashed)}}
             }}
             Err(e) => fail("linear.unarchive_issue: #{{e.message}}")
           }}
@@ -1538,7 +1546,7 @@ nightly :: service(interval) {{
                     Err(e) => fail("linear.unresolve_comment: #{{e.message}}")
                   }}
                   match linear.delete_comment(WS, reply) {{
-                    Ok(_) => {{ }}
+                    Ok() => {{ }}
                     Err(e) => fail("linear.delete_comment: #{{e.message}}")
                   }}
                 }}
@@ -1619,6 +1627,8 @@ widgets :: service(linear) {{
 fn reads_service(home: &Path, base_url: &str) -> String {
     format!(
         r###"import "afkd"
+import "std:bool"
+import "std:str"
 import "svc:interval"
 import "@afkd/linear"
 
@@ -1631,7 +1641,7 @@ nightly :: service(interval) {{
   on_run proc(run: afkd.Run) {{
     match linear.me(WS) {{
       Ok(me) => {{
-        $ echo me #{{me.name}} #{{me.app}} >> {READS}
+        $ echo me #{{me.name}} #{{bool.to_str(me.app)}} >> {READS}
       }}
       Err(e) => fail("linear.me: #{{e.message}}")
     }}
@@ -1646,7 +1656,7 @@ nightly :: service(interval) {{
     match linear.issues(WS, team=[ "{TEAM}" ], order=[ Created ]) {{
       Ok(issues) => {{
         for issue in issues {{
-          $ echo issue #{{issue.id}} #{{issue.title}} #{{issue.state_type}} >> {READS}
+          $ echo issue #{{issue.id}} #{{issue.title}} #{{str.from_enum(issue.state_type)}} >> {READS}
           match linear.comments(WS, issue) {{
             Ok(comments) => {{
               for comment in comments {{
@@ -1660,7 +1670,7 @@ nightly :: service(interval) {{
               for url in urls {{
                 $ echo file #{{url}} >> {READS}
                 match linear.download_file(WS, url, "{home}/downloaded.png") {{
-                  Ok(_) => {{ }}
+                  Ok() => {{ }}
                   Err(e) => fail("linear.download_file: #{{e.message}}")
                 }}
               }}
@@ -1750,7 +1760,7 @@ fn reads_leg_an_interval_service_reads_through_a_child_per_call() {
         read(&home.join(READS)),
         format!(
             "me afkd false\nteam ENG Engineering\nteam OPS Operations — 運用\n\
-             issue {before} {TITLE} unstarted\ncomment chen 看起来不对 🚨 — it resets\n\
+             issue {before} {TITLE} Unstarted\ncomment chen 看起来不对 🚨 — it resets\n\
              file {shot}\nagain {after} OPS\nsame\n"
         )
     );
@@ -1855,7 +1865,7 @@ sweep :: proc(issue: linear.Issue, blocker: linear.Issue) {{
       match linear.create_comment(WS, issue, "Resolved by the nightly sweep.", reply_to=comment) {{
         Ok(reply) => {{
           match linear.delete_comment(WS, reply) {{
-            Ok(_) => {{
+            Ok() => {{
               $ echo deleted >> "{home}/{WRITES}"
             }}
             Err(e) => fail("linear.delete_comment: #{{e.message}}")
@@ -2007,6 +2017,7 @@ const DAILY: &str = "daily.txt";
 fn daily_service(home: &Path, acme: &str, globex: &str) -> String {
     format!(
         r###"import "afkd"
+import "std:str"
 import "svc:daily"
 import "@afkd/linear"
 
@@ -2043,10 +2054,10 @@ file_and_work :: proc(blocker: linear.Issue) {{
     Ok(made) => made
     Err(e) => fail("linear.create_issue: #{{e.message}}")
   }}
-  $ echo created #{{made.id}} #{{made.state}} #{{made.priority}} >> {DAILY}
+  $ echo created #{{made.id}} #{{made.state}} #{{str.from_enum(made.priority)}} >> {DAILY}
   match linear.update_issue(ACME, made, title="Cap the backoff at 30s 🚦", priority=Urgent) {{
     Ok(updated) => {{
-      $ echo updated #{{updated.title}} #{{updated.priority}} >> {DAILY}
+      $ echo updated #{{updated.title}} #{{str.from_enum(updated.priority)}} >> {DAILY}
     }}
     Err(e) => fail("linear.update_issue: #{{e.message}}")
   }}
@@ -2151,7 +2162,7 @@ fn two_workspaces_leg_a_daily_service_works_each_and_keeps_them_apart() {
         read(&home.join(DAILY)),
         format!(
             "globex {theirs_id} globex\nacme {blocker_id} acme\n\
-             created {made_id} Todo high\nupdated Cap the backoff at 30s 🚦 urgent\n\
+             created {made_id} Todo High\nupdated Cap the backoff at 30s 🚦 Urgent\n\
              moved In Progress\nlabel Bug 🐛\nlabel Needs Info\nblocked_by {blocker_id}\n\
              commented {made_id}\n\
              refused update_issue: issue is {made_id} of workspace acme, and the \
@@ -2246,6 +2257,7 @@ const FETCHED: &str = "fetched.txt";
 fn files_service(home: &Path, base_url: &str) -> String {
     format!(
         r###"import "afkd"
+import "std:int"
 import "@afkd/linear"
 
 widgets :: service(linear) {{
@@ -2268,8 +2280,8 @@ widgets :: service(linear) {{
     match linear.files(workspace, issue) {{
       Ok(urls) => {{
         for i, url in urls {{
-          match linear.download_file(workspace, url, "{home}/fetched/#{{i + 1}}-{SHOT}") {{
-            Ok(_) => {{ }}
+          match linear.download_file(workspace, url, "{home}/fetched/#{{int.to_str(i + 1)}}-{SHOT}") {{
+            Ok() => {{ }}
             Err(e) => fail("linear.download_file: #{{e.message}}")
           }}
         }}

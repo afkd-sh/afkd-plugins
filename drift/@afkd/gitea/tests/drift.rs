@@ -178,6 +178,8 @@ const BUDGET: Duration = Duration::from_secs(30);
 fn service(home: &Path, base_url: &str) -> String {
     format!(
         r#"import "afkd"
+import "std:duration"
+import "std:int"
 import "@afkd/gitea"
 
 BOT :: "{ME}"
@@ -190,11 +192,11 @@ widgets :: service(gitea) {{
   every        1s
   max_attempts 1
 
-  on_claim proc(issue: gitea.Issue) {{ gitea.assign_me(issue) }}
+  on_claim proc(issue: gitea.Issue) {{ _ = gitea.assign_me(issue) }}
   on_done proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {{
-    gitea.remove_label(issue, "afkd/claimed")
-    gitea.comment(issue, "done in #{{outcome.duration}} by #{{BOT}}: #{{issue.title}}")
-    gitea.close(issue)
+    _ = gitea.remove_label(issue, "afkd/claimed")
+    _ = gitea.comment(issue, "done in #{{duration.to_str(outcome.duration)}} by #{{BOT}}: #{{issue.title}}")
+    _ = gitea.close(issue)
   }}
 
   work_dir "{home}"
@@ -414,6 +416,7 @@ const HEAD: &str = "feature/retry-backoff";
 fn pr_service(work: &Path, base_url: &str) -> String {
     format!(
         r#"import "afkd"
+import "std:int"
 import "@afkd/gitea"
 
 reviews :: service(gitea.pr) {{
@@ -425,7 +428,7 @@ reviews :: service(gitea.pr) {{
   max_attempts 1
 
   on_done proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) {{
-    gitea.pr_comment(pr, "round answered: #{{pr.title}}")
+    _ = gitea.pr_comment(pr, "round answered: #{{pr.title}}")
   }}
 
   work_dir "{work}"
@@ -541,30 +544,30 @@ widgets :: service(gitea) {{
 
   on_claim proc(issue: gitea.Issue) {{
     match gitea.assign_me(issue) {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("assign_me")
     }}
   }}
   on_fail proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {{
     match gitea.remove_label(issue, "afkd/ready") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("remove_label afkd/ready")
     }}
     match gitea.unassign(issue) {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("unassign")
     }}
     match gitea.add_label(issue, "{NEEDS_HUMAN}") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("add_label")
     }}
     if outcome.error == nil {{ fail("on_fail without an error") }}
     match gitea.comment(issue, "attempts spent: #{{outcome.error.message}}") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("comment")
     }}
     match gitea.remove_label(issue, "afkd/claimed") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(_) => fail("remove_label afkd/claimed")
     }}
   }}
@@ -703,10 +706,10 @@ widgets :: service(gitea) {{
   every        1s
   max_attempts 1
 
-  on_claim proc(issue: gitea.Issue) {{ gitea.assign_me(issue) }}
+  on_claim proc(issue: gitea.Issue) {{ _ = gitea.assign_me(issue) }}
   on_done proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {{
-    gitea.remove_label(issue, "afkd/claimed")
-    gitea.close(issue)
+    _ = gitea.remove_label(issue, "afkd/claimed")
+    _ = gitea.close(issue)
   }}
 
   work_dir "{home}"
@@ -853,6 +856,7 @@ fn outage_leg_a_failed_issue_still_reaches_its_on_fail_state() {
 /// argument shapes the manifest types: wide and slashed label names, and a multi-line
 /// comment.
 const BOTH_KINDS: &str = r##"import "afkd"
+import "std:duration"
 import "@afkd/gitea"
 
 BOT :: "autocoder"
@@ -872,7 +876,7 @@ issues :: service(gitea) {
   }
   on_done proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
     _ = gitea.remove_label(issue, "afkd/working ⚙")
-    _ = gitea.comment(issue, "done by #{BOT} in #{outcome.duration}:\n\n- run #{run.id}\n- 完了 ✅")
+    _ = gitea.comment(issue, "done by #{BOT} in #{duration.to_str(outcome.duration)}:\n\n- run #{run.id}\n- 完了 ✅")
     _ = gitea.close(issue)
   }
   on_fail proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
@@ -900,7 +904,7 @@ reviews :: service(gitea.pr) {
   }
   on_done proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) {
     _ = gitea.pr_remove_label(pr, "afkd/reviewing 👀")
-    _ = gitea.pr_comment(pr, "round answered by #{BOT} in #{outcome.duration}")
+    _ = gitea.pr_comment(pr, "round answered by #{BOT} in #{duration.to_str(outcome.duration)}")
   }
   on_fail proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) {
     _ = gitea.pr_unassign(pr)
@@ -996,7 +1000,7 @@ reviews :: service(gitea.pr) {{
     };
     write_config(
         home.path(),
-        &config(r#"gitea.comment(pr, "round answered — 完了 ✅")"#),
+        &config(r#"_ = gitea.comment(pr, "round answered — 完了 ✅")"#),
     );
     let (code, report) = validate(home.path());
     assert_eq!(
@@ -1012,7 +1016,7 @@ reviews :: service(gitea.pr) {{
     // wrong.
     write_config(
         home.path(),
-        &config(r#"gitea.pr_comment(pr, "round answered — 完了 ✅")"#),
+        &config(r#"_ = gitea.pr_comment(pr, "round answered — 完了 ✅")"#),
     );
     let (code, report) = validate(home.path());
     assert_eq!(code, Some(0), "the pr action validates:\n{report}");

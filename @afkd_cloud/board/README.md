@@ -228,6 +228,7 @@ service's settings, so it reads the same from any service's run.
 ```conf
 import "afkd"
 import "std:env"
+import "std:int"
 import "svc:interval"
 import "@afkd_cloud/board" as afkd_board
 
@@ -247,7 +248,7 @@ standup :: service(interval) {
       Ok(cards) => {
         for card in cards {
           for blocker in card.blocked_by {
-            $ echo "#{card.id} #{card.title} is blocked by #{blocker}"
+            $ echo "#{card.id} #{card.title} is blocked by #{int.to_str(blocker)}"
           }
         }
       }
@@ -383,6 +384,7 @@ change under the key's name. A write of a list takes no run.
 ```conf
 import "afkd"
 import "std:env"
+import "std:int"
 import "svc:interval"
 import "@afkd_cloud/board" as afkd_board
 
@@ -487,7 +489,7 @@ tidy :: service(interval) {
       Err(e) => fail("afkd_board.update_list: #{e.message}")
     }
     match afkd_board.delete_list(TRAIN, "Reviewed") {
-      Ok(_) => { }
+      Ok() => { }
       Err(e) => fail("afkd_board.delete_list: #{e.message}")
     }
   }

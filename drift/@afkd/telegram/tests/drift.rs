@@ -216,12 +216,12 @@ ops :: service(telegram) {{
   token     "{TOKEN}"
   chats     "{GROUP}", "{PRIVATE}"
   base_url  "{base_url}"
-  keep_runs always
+  keep_runs Always
   work_dir  "{home}"
 
   on_claim proc(message: telegram.Message) {{
     match telegram.react(message, "👀") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(e) => fail("telegram.react: #{{e.message}}")
     }}
     $ echo claimed #{{message.id}} >> {CLAIMED}
@@ -243,7 +243,7 @@ ops :: service(telegram) {{
       Ok(sent) => {{
         $ echo sent #{{sent.id}} #{{sent.reply_to}} #{{sent.text}} >> {FIELDS}
         match telegram.edit(sent, "{EDITED}") {{
-          Ok(_) => {{ }}
+          Ok() => {{ }}
           Err(e) => fail("telegram.edit: #{{e.message}}")
         }}
         match telegram.send_file(message.chat, "{home}/{SHOT}", kind=Photo, caption="監視 ✓") {{
@@ -254,12 +254,17 @@ ops :: service(telegram) {{
           }}
           Err(e) => fail("telegram.send_file: #{{e.message}}")
         }}
-        match telegram.fetch_file(message.files[0], "{home}/{FETCHED}") {{
-          Ok(_) => {{ }}
-          Err(e) => fail("telegram.fetch_file: #{{e.message}}")
+        f := message.files[0]
+        if f != nil {{
+          match telegram.fetch_file(f, "{home}/{FETCHED}") {{
+            Ok() => {{ }}
+            Err(e) => fail("telegram.fetch_file: #{{e.message}}")
+          }}
+        }} else {{
+          fail("telegram.fetch_file: the message carries no file")
         }}
         match telegram.delete(sent) {{
-          Ok(_) => {{ }}
+          Ok() => {{ }}
           Err(e) => fail("telegram.delete: #{{e.message}}")
         }}
       }}
@@ -269,7 +274,7 @@ ops :: service(telegram) {{
 
   on_done proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {{
     match telegram.react(message, "👍") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(e) => fail("telegram.react: #{{e.message}}")
     }}
     $ echo done #{{message.id}} >> {DONE}
@@ -715,7 +720,7 @@ nightly :: service(interval) {{
     match telegram.send("{GROUP}", "nightly build — ビルド started") {{
       Ok(sent) => {{
         match telegram.edit(sent, "nightly build — ビルド done ✓") {{
-          Ok(_) => {{ }}
+          Ok() => {{ }}
           Err(e) => fail("telegram.edit: #{{e.message}}")
         }}
         $ echo #{{sent.id}} #{{sent.key}} > sent.txt
@@ -794,6 +799,7 @@ fn every_setting_and_action_validates() {
         home.path(),
         &format!(
             r##"import "afkd"
+import "std:duration"
 import "@afkd/telegram"
 
 ops :: service(telegram) {{
@@ -806,7 +812,7 @@ ops :: service(telegram) {{
 
   on_claim proc(message: telegram.Message) {{
     match telegram.react(message, "👀") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(e) => fail("telegram.react: #{{e.message}}")
     }}
   }}
@@ -815,14 +821,14 @@ ops :: service(telegram) {{
     $ echo #{{message.chat}} #{{message.sender}} #{{message.sender_name}} #{{message.text}}
     for file in message.files {{
       match telegram.fetch_file(file, "/srv/acme/widgets/#{{file}} 監視.bin") {{
-        Ok(_) => {{ }}
+        Ok() => {{ }}
         Err(e) => fail("telegram.fetch_file: #{{e.message}}")
       }}
     }}
     match telegram.send_file("@ops_channel", "/srv/acme/widgets/report — 報告.pdf") {{
       Ok(doc) => {{
         match telegram.delete(doc) {{
-          Ok(_) => {{ }}
+          Ok() => {{ }}
           Err(e) => fail("telegram.delete: #{{e.message}}")
         }}
       }}
@@ -876,17 +882,17 @@ ops :: service(telegram) {{
   }}
 
   on_done proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {{
-    match telegram.reply(message, "done in #{{outcome.duration}} ✓\n\n完了") {{
+    match telegram.reply(message, "done in #{{duration.to_str(outcome.duration)}} ✓\n\n完了") {{
       Ok(sent) => {{
         match telegram.edit(sent, "#{{sent.text}} — edited") {{
-          Ok(_) => {{ }}
+          Ok() => {{ }}
           Err(e) => fail("telegram.edit: #{{e.message}}")
         }}
       }}
       Err(e) => fail("telegram.reply: #{{e.message}}")
     }}
     match telegram.react(message, "") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(e) => fail("telegram.react: #{{e.message}}")
     }}
   }}
@@ -894,7 +900,7 @@ ops :: service(telegram) {{
   on_fail proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {{
     match telegram.send(
       message.chat,
-      "#{{message.sender_name}}: that failed after #{{outcome.duration}}",
+      "#{{message.sender_name}}: that failed after #{{duration.to_str(outcome.duration)}}",
     ) {{
       Ok(sent) => {{
         $ echo #{{sent.id}} #{{sent.key}} #{{sent.reply_to}}

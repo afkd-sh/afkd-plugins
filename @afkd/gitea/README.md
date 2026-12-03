@@ -60,6 +60,7 @@ A config file uses the plugin by importing it, and then names it by its leaf, `g
 
 ```conf
 import "afkd"
+import "std:duration"
 import "std:env"
 import "@afkd/gitea"
 
@@ -77,20 +78,20 @@ develop :: service(gitea) {
   every    1m~3m
 
   on_claim proc(issue: gitea.Issue) {
-    gitea.assign_me(issue)
-    gitea.add_label(issue, "afkd/working")
+    _ = gitea.assign_me(issue)
+    _ = gitea.add_label(issue, "afkd/working")
   }
   on_done proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
-    gitea.remove_label(issue, "afkd/working")
-    gitea.comment(issue, "Fixed in #{outcome.duration} by #{BOT}.")
-    gitea.close(issue)
+    _ = gitea.remove_label(issue, "afkd/working")
+    _ = gitea.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} by #{BOT}.")
+    _ = gitea.close(issue)
   }
   on_park proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
-    gitea.comment(issue, "parked after #{outcome.duration}: waiting for a reply.")
+    _ = gitea.comment(issue, "parked after #{duration.to_str(outcome.duration)}: waiting for a reply.")
   }
   on_fail proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
-    gitea.remove_label(issue, "afkd/working")
-    gitea.unassign(issue)
+    _ = gitea.remove_label(issue, "afkd/working")
+    _ = gitea.unassign(issue)
   }
 
   work_dir "/srv/acme/widgets"
@@ -104,12 +105,12 @@ reviews :: service(gitea.pr) {
   author_me true
   every     2m~4m
 
-  on_claim proc(pr: gitea.Pull_Request) { gitea.pr_add_label(pr, "afkd/working") }
+  on_claim proc(pr: gitea.Pull_Request) { _ = gitea.pr_add_label(pr, "afkd/working") }
   on_done proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) {
-    gitea.pr_remove_label(pr, "afkd/working")
-    gitea.pr_comment(pr, "Round done in #{outcome.duration}.")
+    _ = gitea.pr_remove_label(pr, "afkd/working")
+    _ = gitea.pr_comment(pr, "Round done in #{duration.to_str(outcome.duration)}.")
   }
-  on_fail proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) { gitea.pr_remove_label(pr, "afkd/working") }
+  on_fail proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) { _ = gitea.pr_remove_label(pr, "afkd/working") }
 
   work_dir "/srv/acme/widgets"
   on_run proc(run: afkd.Run, pr: gitea.Pull_Request) { task() }
@@ -199,9 +200,9 @@ widgets :: service(gitea) {
   org      "acme"
   token    "REPLACE_ME"
 
-  on_claim proc(issue: gitea.Issue) { gitea.assign_me(issue) }
-  on_done proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) { gitea.close(issue) }
-  on_fail proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) { gitea.unassign(issue) }
+  on_claim proc(issue: gitea.Issue) { _ = gitea.assign_me(issue) }
+  on_done proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) { _ = gitea.close(issue) }
+  on_fail proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) { _ = gitea.unassign(issue) }
 
   work_dir "/srv/acme/widgets"
   on_run proc(run: afkd.Run, issue: gitea.Issue) {
@@ -234,6 +235,7 @@ requirement remains:
   ```conf
   import "afkd"
   import "ai:claude"
+  import "std:duration"
   import "std:fs"
   import "@afkd/gitea"
 
@@ -249,12 +251,13 @@ requirement remains:
     token    "REPLACE_ME"
 
     on_park proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
-      gitea.comment(issue, "parked after #{outcome.duration} — waiting on you")
+      _ = gitea.comment(issue, "parked after #{duration.to_str(outcome.duration)} — waiting on you")
     }
 
+    jail     unconfined
     work_dir "/srv/acme/widgets"
     on_run proc(run: afkd.Run, issue: gitea.Issue) {
-      match fixer("fix the issue; run the gitea skill's ask action if unclear") {
+      match ask fixer("fix the issue; run the gitea skill's ask action if unclear") {
         Ok(_) => { }
         Err(e) => fail(e.message)
       }
@@ -426,8 +429,8 @@ reviews :: service(gitea.pr) {
   token     "REPLACE_ME"
   author_me true
 
-  on_claim proc(pr: gitea.Pull_Request) { gitea.pr_assign_me(pr) }
-  on_done proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) { gitea.pr_unassign(pr) }
+  on_claim proc(pr: gitea.Pull_Request) { _ = gitea.pr_assign_me(pr) }
+  on_done proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) { _ = gitea.pr_unassign(pr) }
 
   work_dir "/srv/acme/widgets"
   on_run proc(run: afkd.Run, pr: gitea.Pull_Request) {

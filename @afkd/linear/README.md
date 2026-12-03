@@ -56,6 +56,7 @@ A config file uses the plugin by importing it, and then names it by its leaf, `l
 
 ```conf
 import "afkd"
+import "std:duration"
 import "std:env"
 import "@afkd/linear"
 
@@ -81,13 +82,13 @@ develop :: service(linear) {
       Ok(_) => { }
       Err(e) => fail("linear.update_issue: #{e.message}")
     }
-    match linear.create_comment(workspace, issue, "afkd landed this issue in #{outcome.duration}.") {
+    match linear.create_comment(workspace, issue, "afkd landed this issue in #{duration.to_str(outcome.duration)}.") {
       Ok(_) => { }
       Err(e) => fail("linear.create_comment: #{e.message}")
     }
   }
   on_park proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {
-    match linear.create_comment(workspace, issue, "parked after #{outcome.duration}: waiting for a reply.") {
+    match linear.create_comment(workspace, issue, "parked after #{duration.to_str(outcome.duration)}: waiting for a reply.") {
       Ok(_) => { }
       Err(e) => fail("linear.create_comment: #{e.message}")
     }
@@ -363,6 +364,7 @@ read them back; see [the writes](#the-writes) and [the reads](#the-reads).
 ```conf
 import "afkd"
 import "std:env"
+import "std:int"
 import "@afkd/linear"
 
 develop :: service(linear) {
@@ -374,8 +376,8 @@ develop :: service(linear) {
     match linear.files(workspace, issue) {
       Ok(urls) => {
         for i, url in urls {
-          match linear.download_file(workspace, url, "/srv/acme/widgets/files/#{i + 1}") {
-            Ok(_) => { }
+          match linear.download_file(workspace, url, "/srv/acme/widgets/files/#{int.to_str(i + 1)}") {
+            Ok() => { }
             Err(e) => fail("linear.download_file: #{e.message}")
           }
         }
@@ -458,6 +460,7 @@ A **multi-step** run must stop at the ask itself, so nothing runs past the quest
 ```conf
 import "afkd"
 import "ai:claude"
+import "std:duration"
 import "std:env"
 import "std:fs"
 import "@afkd/linear"
@@ -480,15 +483,16 @@ widgets :: service(linear) {
     }
   }
   on_park proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {
-    match linear.create_comment(workspace, issue, "parked after #{outcome.duration} — waiting on you") {
+    match linear.create_comment(workspace, issue, "parked after #{duration.to_str(outcome.duration)} — waiting on you") {
       Ok(_) => { }
       Err(e) => fail("linear.create_comment: #{e.message}")
     }
   }
 
+  jail     unconfined
   work_dir "/srv/acme/widgets"
   on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {
-    _ = builder("build the issue; ask through the linear skill if unclear")
+    _ = ask builder("build the issue; ask through the linear skill if unclear")
     if fs.is_file("#{run.scratch_dir}/park") { fail("parked: awaiting a human reply") }
     // reviewer and commit steps below never run when the agent asked
   }

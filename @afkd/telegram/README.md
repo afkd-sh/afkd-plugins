@@ -47,6 +47,7 @@ This service hands every message in two chats to an agent, which answers through
 ```conf
 import "afkd"
 import "ai:claude"
+import "std:duration"
 import "std:env"
 import "@afkd/telegram"
 
@@ -60,17 +61,18 @@ helper :: agent(claude) {
 ops :: service(telegram) {
   token    BOT_TOKEN
   chats    "-1001234567890", "111111111"
+  jail     unconfined
   work_dir "/srv/acme/widgets"
 
   on_claim proc(message: telegram.Message) {
     match telegram.react(message, "👀") {
-      Ok(_) => { }
+      Ok() => { }
       Err(e) => fail("telegram.react: #{e.message}")
     }
   }
 
   on_run proc(run: afkd.Run, message: telegram.Message) {
-    match helper(
+    match ask helper(
       "Do what #{message.sender_name} asks in #{run.scratch_dir}/task/README.md, and answer them with the telegram skill's reply.py.",
     ) {
       Ok(_) => { }
@@ -80,13 +82,13 @@ ops :: service(telegram) {
 
   on_done proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {
     match telegram.react(message, "👍") {
-      Ok(_) => { }
+      Ok() => { }
       Err(e) => fail("telegram.react: #{e.message}")
     }
   }
 
   on_fail proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {
-    match telegram.reply(message, "That failed after #{outcome.duration}; the run log says why.") {
+    match telegram.reply(message, "That failed after #{duration.to_str(outcome.duration)}; the run log says why.") {
       Ok(_) => { }
       Err(e) => fail("telegram.reply: #{e.message}")
     }
@@ -115,7 +117,7 @@ nightly :: service(interval) {
       Ok(sent) => {
         $ make nightly
         match telegram.edit(sent, "nightly build — ビルド done ✓") {
-          Ok(_) => { }
+          Ok() => { }
           Err(e) => fail("telegram.edit: #{e.message}")
         }
         match telegram.send_file(
