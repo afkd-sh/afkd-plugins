@@ -121,7 +121,7 @@ never :: service(manual) {
 
 kanshi :: service(manual) {
   description "ウェブ — the wide one"
-  keep_runs   always
+  keep_runs   Always
 
   on_run proc(run: afkd.Run) {
     $ touch fired.txt

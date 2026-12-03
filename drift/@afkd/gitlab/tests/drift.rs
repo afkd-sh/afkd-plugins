@@ -178,6 +178,8 @@ const BUDGET: Duration = Duration::from_secs(30);
 fn service(home: &Path, base_url: &str) -> String {
     format!(
         r#"import "afkd"
+import "std:duration"
+import "std:int"
 import "@afkd/gitlab"
 
 BOT :: "{ME}"
@@ -190,11 +192,11 @@ widgets :: service(gitlab) {{
   every        1s
   max_attempts 1
 
-  on_claim proc(issue: gitlab.Issue) {{ gitlab.assign_me(issue) }}
+  on_claim proc(issue: gitlab.Issue) {{ _ = gitlab.assign_me(issue) }}
   on_done proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {{
-    gitlab.remove_label(issue, "afkd::claimed")
-    gitlab.comment(issue, "done in #{{outcome.duration}} by #{{BOT}}: #{{issue.title}}")
-    gitlab.close(issue)
+    _ = gitlab.remove_label(issue, "afkd::claimed")
+    _ = gitlab.comment(issue, "done in #{{duration.to_str(outcome.duration)}} by #{{BOT}}: #{{issue.title}}")
+    _ = gitlab.close(issue)
   }}
 
   work_dir "{home}"
@@ -202,7 +204,7 @@ widgets :: service(gitlab) {{
     $ i=0; until [ -f release ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done
     $ echo title #{{issue.title}} >> {FIELDS}
     $ echo url #{{issue.url}} >> {FIELDS}
-    $ echo number #{{issue.number}} >> {FIELDS}
+    $ echo number #{{int.to_str(issue.number)}} >> {FIELDS}
     for label in issue.labels {{
       $ echo label #{{label}} >> {FIELDS}
     }}
@@ -419,6 +421,7 @@ const REVIEW: &str = "看起来不对 🚨 — the cap never applies:\n\n    max
 fn mr_service(work: &Path, base_url: &str) -> String {
     format!(
         r#"import "afkd"
+import "std:int"
 import "@afkd/gitlab"
 
 reviews :: service(gitlab.mr) {{
@@ -430,14 +433,14 @@ reviews :: service(gitlab.mr) {{
   max_attempts 1
 
   on_done proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) {{
-    gitlab.mr_comment(mr, "round answered: #{{mr.title}}")
+    _ = gitlab.mr_comment(mr, "round answered: #{{mr.title}}")
   }}
 
   work_dir "{work}"
   on_run proc(run: afkd.Run, mr: gitlab.Merge_Request) {{
     $ echo title #{{mr.title}} >> {FIELDS}
     $ echo url #{{mr.url}} >> {FIELDS}
-    $ echo number #{{mr.number}} >> {FIELDS}
+    $ echo number #{{int.to_str(mr.number)}} >> {FIELDS}
     $ echo branch #{{mr.branch}} >> {FIELDS}
     $ echo file $(cat $AFKD_SCRATCH_DIR/task/mr/number) >> {FIELDS}
   }}
@@ -546,31 +549,31 @@ widgets :: service(gitlab) {{
 
   on_claim proc(issue: gitlab.Issue) {{
     match gitlab.assign_me(issue) {{
-      .ok(_) => {{ }}
-      .err(_) => fail("assign_me")
+      Ok() => {{ }}
+      Err(_) => fail("assign_me")
     }}
   }}
   on_fail proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {{
     match gitlab.remove_label(issue, "afkd::ready") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("remove_label afkd::ready")
+      Ok() => {{ }}
+      Err(_) => fail("remove_label afkd::ready")
     }}
     match gitlab.unassign(issue) {{
-      .ok(_) => {{ }}
-      .err(_) => fail("unassign")
+      Ok() => {{ }}
+      Err(_) => fail("unassign")
     }}
     match gitlab.add_label(issue, "{NEEDS_HUMAN}") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("add_label")
+      Ok() => {{ }}
+      Err(_) => fail("add_label")
     }}
     if outcome.error == nil {{ fail("on_fail without an error") }}
     match gitlab.comment(issue, "attempts spent: #{{outcome.error.message}}") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("comment")
+      Ok() => {{ }}
+      Err(_) => fail("comment")
     }}
     match gitlab.remove_label(issue, "afkd::claimed") {{
-      .ok(_) => {{ }}
-      .err(_) => fail("remove_label afkd::claimed")
+      Ok() => {{ }}
+      Err(_) => fail("remove_label afkd::claimed")
     }}
   }}
 
@@ -712,6 +715,7 @@ fn outage_leg_a_failed_issue_still_reaches_its_on_fail_state() {
 /// `BOT`, read the run and the outcome, in the argument shapes the manifest types: wide and
 /// scoped label names, and a multi-line comment.
 const BOTH_KINDS: &str = r##"import "afkd"
+import "std:duration"
 import "@afkd/gitlab"
 
 BOT :: "autocoder"
@@ -730,7 +734,7 @@ issues :: service(gitlab) {
   }
   on_done proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {
     _ = gitlab.remove_label(issue, "afkd::working ⚙")
-    _ = gitlab.comment(issue, "done by #{BOT} in #{outcome.duration}:\n\n- run #{run.id}\n- 完了 ✅")
+    _ = gitlab.comment(issue, "done by #{BOT} in #{duration.to_str(outcome.duration)}:\n\n- run #{run.id}\n- 完了 ✅")
     _ = gitlab.close(issue)
   }
   on_fail proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {
@@ -756,7 +760,7 @@ reviews :: service(gitlab.mr) {
   }
   on_done proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) {
     _ = gitlab.mr_remove_label(mr, "afkd::reviewing 👀")
-    _ = gitlab.mr_comment(mr, "round answered by #{BOT} in #{outcome.duration}")
+    _ = gitlab.mr_comment(mr, "round answered by #{BOT} in #{duration.to_str(outcome.duration)}")
   }
   on_fail proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) {
     _ = gitlab.mr_unassign(mr)
@@ -855,7 +859,7 @@ reviews :: service(gitlab.mr) {{
     };
     write_config(
         home.path(),
-        &config(r#"gitlab.comment(mr, "round answered — 完了 ✅")"#),
+        &config(r#"_ = gitlab.comment(mr, "round answered — 完了 ✅")"#),
     );
     let (code, report) = validate(home.path());
     assert_eq!(
@@ -871,7 +875,7 @@ reviews :: service(gitlab.mr) {{
     // wrong.
     write_config(
         home.path(),
-        &config(r#"gitlab.mr_comment(mr, "round answered — 完了 ✅")"#),
+        &config(r#"_ = gitlab.mr_comment(mr, "round answered — 完了 ✅")"#),
     );
     let (code, report) = validate(home.path());
     assert_eq!(code, Some(0), "the mr action validates:\n{report}");

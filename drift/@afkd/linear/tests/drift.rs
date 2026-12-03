@@ -316,6 +316,8 @@ const HEAD_LONG: &str = "service(linear.issue)";
 fn service(head: &str, home: &Path, base_url: &str, keys: &str, claim: &str) -> String {
     format!(
         r#"import "afkd"
+import "std:int"
+import "std:str"
 import "@afkd/linear"
 
 widgets :: {head} {{
@@ -323,22 +325,22 @@ widgets :: {head} {{
   base_url   "{base_url}"
   team       "{TEAM}"
   claim_from "Todo"
-  keep_runs  always
+  keep_runs  Always
 
   on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {{
     $ echo claimed #{{issue.state}} >> {CLAIMED}
     match linear.update_issue(workspace, issue, state="In Progress") {{
-      .ok(started) => {{
+      Ok(started) => {{
         $ echo started #{{started.state}} >> {CLAIMED}
       }}
-      .err(e) => fail("linear.update_issue: #{{e.message}}")
+      Err(e) => fail("linear.update_issue: #{{e.message}}")
     }}
 {claim}  }}
   on_done proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {{
     $ echo done #{{issue.title}} >> {DONE}
     match linear.create_comment(workspace, issue, "landed #{{issue.title}} ✅") {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.create_comment: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.create_comment: #{{e.message}}")
     }}
   }}
 
@@ -349,8 +351,8 @@ widgets :: {head} {{
     $ echo workspace #{{issue.workspace}} team #{{issue.team}} >> {FIELDS}
     $ echo title #{{issue.title}} >> {FIELDS}
     $ echo url #{{issue.url}} >> {FIELDS}
-    $ echo state #{{issue.state}} #{{issue.state_type}} >> {FIELDS}
-    $ echo priority #{{issue.priority}} >> {FIELDS}
+    $ echo state #{{issue.state}} #{{str.from_enum(issue.state_type)}} >> {FIELDS}
+    $ echo priority #{{str.from_enum(issue.priority)}} >> {FIELDS}
     $ echo parent #{{issue.parent ?? ""}} >> {FIELDS}
     for label in issue.labels {{
       $ echo label #{{label}} >> {FIELDS}
@@ -362,25 +364,25 @@ widgets :: {head} {{
       $ echo blocked_by #{{blocker}} >> {FIELDS}
     }}
     match linear.comments(workspace, issue) {{
-      .ok(comments) => {{
-        $ echo comments #{{len(comments)}} >> {FIELDS}
+      Ok(comments) => {{
+        $ echo comments #{{int.to_str(len(comments))}} >> {FIELDS}
       }}
-      .err(e) => fail("linear.comments: #{{e.message}}")
+      Err(e) => fail("linear.comments: #{{e.message}}")
     }}
     $ printenv LINEAR_AUTHORIZATION > {AUTH}
     $ printenv LINEAR_API_URL > {API_URL}
     $ cat $AFKD_SCRATCH_DIR/task/README.md
     match linear.issues(workspace, id=[ issue.uuid ]) {{
-      .ok(found) => {{
+      Ok(found) => {{
         for fresh in found {{
           $ printf %s #{{fresh.description}} > {DESCRIPTION}
         }}
       }}
-      .err(e) => fail("linear.issues: #{{e.message}}")
+      Err(e) => fail("linear.issues: #{{e.message}}")
     }}
     match linear.update_issue(workspace, issue, state="Done") {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.update_issue: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.update_issue: #{{e.message}}")
     }}
   }}
 }}
@@ -618,7 +620,7 @@ fn drive_one_issue(head: &str, home: &Path, keys: &str, claim: &str) -> Seeded {
         read(&home.join(FIELDS)),
         format!(
             "uuid {issue}\nworkspace acme team ENG\ntitle {TITLE}\nurl {}\n\
-             state Todo unstarted\npriority none\nparent {}\nlabel afkd/ready\n\
+             state Todo Unstarted\npriority None\nparent {}\nlabel afkd/ready\n\
              label Väntar på svar\nsub {}\nblocked_by {}\ncomments 3\n",
             fake.url(issue),
             fake.identifier(&seeded.epic),
@@ -719,8 +721,8 @@ fn app_auth_leg_runs_one_issue_with_a_fetched_token() {
              only_delegate \"me\", \"none\""
         ),
         "    match linear.update_issue(workspace, issue, delegate=\"me\") {\n      \
-         .ok(_) => { }\n      \
-         .err(e) => fail(\"linear.update_issue: #{e.message}\")\n    \
+         Ok(_) => { }\n      \
+         Err(e) => fail(\"linear.update_issue: #{e.message}\")\n    \
          }\n",
     );
     let fake = &seeded.fake;
@@ -865,8 +867,8 @@ develop :: service(linear) {{
   base_url        "https://api.linear.app"
   team            "{TEAM}", "OPS"
   claim_from      "Todo", "Backlog 📥"
-  only_state_type .unstarted, .backlog
-  only_priority   .urgent, .high, .none
+  only_state_type Unstarted, Backlog
+  only_priority   Urgent, High, None
   only_labels     "afkd/ready", "Väntar på svar"
   only_assignee   "me", "none"
   only_delegate   "me", "none"
@@ -935,6 +937,8 @@ fn every_slot_reads_and_writes_through_its_workspace() {
         home.path(),
         &format!(
             r###"import "afkd"
+import "std:duration"
+import "std:int"
 import "@afkd/linear"
 
 widgets :: service(linear) {{
@@ -944,41 +948,41 @@ widgets :: service(linear) {{
   work_dir   "/srv/acme/widgets"
 
   on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {{
-    match linear.update_issue(workspace, issue, state="In Progress 🚧", at=.top, delegate="me") {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.update_issue: #{{e.message}}")
+    match linear.update_issue(workspace, issue, state="In Progress 🚧", at=Top, delegate="me") {{
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.update_issue: #{{e.message}}")
     }}
     match linear.add_subscriber(workspace, issue) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.add_subscriber: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.add_subscriber: #{{e.message}}")
     }}
   }}
   on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {{
     match linear.comments(workspace, issue) {{
-      .ok(comments) => {{
+      Ok(comments) => {{
         for comment in comments {{
           $ echo #{{comment.author ?? "-"}} #{{comment.body}}
         }}
       }}
-      .err(e) => fail("linear.comments: #{{e.message}}")
+      Err(e) => fail("linear.comments: #{{e.message}}")
     }}
     match linear.files(workspace, issue) {{
-      .ok(urls) => {{
+      Ok(urls) => {{
         for i, url in urls {{
-          match linear.download_file(workspace, url, "/srv/acme/widgets/files 計画/#{{i + 1}}") {{
-            .ok(_) => {{ }}
-            .err(e) => fail("linear.download_file: #{{e.message}}")
+          match linear.download_file(workspace, url, "/srv/acme/widgets/files 計画/#{{int.to_str(i + 1)}}") {{
+            Ok() => {{ }}
+            Err(e) => fail("linear.download_file: #{{e.message}}")
           }}
         }}
       }}
-      .err(e) => fail("linear.files: #{{e.message}}")
+      Err(e) => fail("linear.files: #{{e.message}}")
     }}
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }}
   on_done proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {{
-    match linear.create_comment(workspace, issue, "## 完了 ✅\n\nlanded #{{issue.title}} in #{{outcome.duration}}.") {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.create_comment: #{{e.message}}")
+    match linear.create_comment(workspace, issue, "## 完了 ✅\n\nlanded #{{issue.title}} in #{{duration.to_str(outcome.duration)}}.") {{
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.create_comment: #{{e.message}}")
     }}
     match linear.create_comment(
       workspace,
@@ -986,8 +990,8 @@ widgets :: service(linear) {{
       "After the fix:",
       files=[ "/srv/acme/widgets/screen shot — 修复.png", "/srv/acme/widgets/run.log" ],
     ) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.create_comment: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.create_comment: #{{e.message}}")
     }}
     match linear.update_issue(
       workspace,
@@ -997,35 +1001,35 @@ widgets :: service(linear) {{
       files=[ "/srv/acme/widgets/before.png" ],
       state="Done",
     ) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.update_issue: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.update_issue: #{{e.message}}")
     }}
     match linear.archive_issue(workspace, issue) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.archive_issue: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.archive_issue: #{{e.message}}")
     }}
   }}
   on_fail proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {{
-    match linear.update_issue(workspace, issue, delegate=nil, priority=.urgent) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.update_issue: #{{e.message}}")
+    match linear.update_issue(workspace, issue, delegate=nil, priority=Urgent) {{
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.update_issue: #{{e.message}}")
     }}
-    match linear.create_comment(workspace, issue, "It failed:\n\n#{{outcome.duration}}") {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.create_comment: #{{e.message}}")
+    match linear.create_comment(workspace, issue, "It failed:\n\n#{{duration.to_str(outcome.duration)}}") {{
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.create_comment: #{{e.message}}")
     }}
   }}
   on_park proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {{
     match linear.issues(workspace, parent=[ issue.id ]) {{
-      .ok(subs) => {{
+      Ok(subs) => {{
         for sub in subs {{
-          match linear.add_relation(workspace, issue, .blocked_by, sub) {{
-            .ok(_) => {{ }}
-            .err(e) => fail("linear.add_relation: #{{e.message}}")
+          match linear.add_relation(workspace, issue, Blocked_By, sub) {{
+            Ok(_) => {{ }}
+            Err(e) => fail("linear.add_relation: #{{e.message}}")
           }}
         }}
       }}
-      .err(e) => fail("linear.issues: #{{e.message}}")
+      Err(e) => fail("linear.issues: #{{e.message}}")
     }}
   }}
 }}
@@ -1050,6 +1054,8 @@ fn every_read_validates() {
         home.path(),
         &format!(
             r###"import "afkd"
+import "std:bool"
+import "std:int"
 import "std:time"
 import "svc:interval"
 import "@afkd/linear"
@@ -1071,8 +1077,8 @@ nightly :: service(interval) {{
       id=[ "ENG-1", "0f6c1d2e-3b4a-4c5d-8e9f-a0b1c2d3e4f5" ],
       team=[ "ENG", "OPS" ],
       state=[ "Todo", "In Progress 🚧" ],
-      state_type=[ .unstarted, .started ],
-      priority=[ .urgent, .high, .none ],
+      state_type=[ Unstarted, Started ],
+      priority=[ Urgent, High, None ],
       labels=[ "afkd/ready" ],
       without_labels=[ "Hold", "Blockerat / Väntar" ],
       assignee=[ "me", "none", "chen@acme.example" ],
@@ -1094,117 +1100,117 @@ nightly :: service(interval) {{
       due_after="2026-01-01",
       due_before="2026-12-31",
       include_archived=true,
-      order=[ .priority, .created, .manual ],
+      order=[ Priority, Created, Manual ],
       limit=250,
     ) {{
-      .ok(issues) => {{
+      Ok(issues) => {{
         for issue in issues {{
-          if issue.priority == .urgent && issue.state_type != .canceled && !issue.archived {{
-            $ echo #{{issue.id}} #{{issue.title}} #{{issue.due ?? "-"}} #{{issue.estimate ?? 0}}
+          if issue.priority == Urgent && issue.state_type != Canceled && !issue.archived {{
+            $ echo #{{issue.id}} #{{issue.title}} #{{issue.due ?? "-"}} #{{int.to_str(issue.estimate ?? 0)}}
           }}
-          $ echo #{{issue.created_at}} #{{issue.completed_at ?? issue.updated_at}}
-          $ echo #{{issue.cycle ?? 0}}
+          $ echo #{{time.to_str(issue.created_at)}} #{{time.to_str(issue.completed_at ?? issue.updated_at)}}
+          $ echo #{{int.to_str(issue.cycle ?? 0)}}
           match linear.comments(WS, issue) {{
-            .ok(comments) => {{
+            Ok(comments) => {{
               for comment in comments {{
                 $ echo #{{comment.author ?? "integration"}} #{{comment.body}}
-                $ echo #{{comment.created_at}}
+                $ echo #{{time.to_str(comment.created_at)}}
                 if comment.reply_to != nil {{
                   $ echo reply #{{comment.issue}} #{{comment.url}}
                 }}
               }}
             }}
-            .err(e) => fail("linear.comments: #{{e.message}}")
+            Err(e) => fail("linear.comments: #{{e.message}}")
           }}
           match linear.files(WS, issue) {{
-            .ok(urls) => {{
+            Ok(urls) => {{
               for url in urls {{
                 match linear.download_file(WS, url, "/srv/acme/widgets/files/#{{issue.id}}.bin") {{
-                  .ok(_) => {{ }}
-                  .err(e) => fail("linear.download_file: #{{e.message}}")
+                  Ok() => {{ }}
+                  Err(e) => fail("linear.download_file: #{{e.message}}")
                 }}
               }}
             }}
-            .err(e) => fail("linear.files: #{{e.message}}")
+            Err(e) => fail("linear.files: #{{e.message}}")
           }}
         }}
       }}
-      .err(e) => fail("linear.issues: #{{e.message}}")
+      Err(e) => fail("linear.issues: #{{e.message}}")
     }}
     match linear.issues(WS) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.issues: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.issues: #{{e.message}}")
     }}
     match linear.fetch_issue(WS, "ENG-1") {{
-      .ok(one) => {{
+      Ok(one) => {{
         $ echo #{{one.id}} #{{one.uuid}} #{{one.workspace}} #{{one.parent ?? "-"}}
         match linear.fetch_issue(APP, one.uuid) {{
-          .ok(again) => {{
+          Ok(again) => {{
             if again != one {{
               $ echo #{{again.id}} is #{{one.id}} of another workspace
             }}
           }}
-          .err(e) => fail("linear.fetch_issue: #{{e.message}}")
+          Err(e) => fail("linear.fetch_issue: #{{e.message}}")
         }}
       }}
-      .err(e) => fail("linear.fetch_issue: #{{e.message}}")
+      Err(e) => fail("linear.fetch_issue: #{{e.message}}")
     }}
     match linear.me(APP) {{
-      .ok(me) => {{
-        $ echo #{{me.name}} #{{me.full_name}} #{{me.email}} #{{me.app}}
+      Ok(me) => {{
+        $ echo #{{me.name}} #{{me.full_name}} #{{me.email}} #{{bool.to_str(me.app)}}
       }}
-      .err(e) => fail("linear.me: #{{e.message}}")
+      Err(e) => fail("linear.me: #{{e.message}}")
     }}
     match linear.users(WS) {{
-      .ok(users) => {{
+      Ok(users) => {{
         for user in users {{
           $ echo #{{user.id}} #{{user.name}}
         }}
       }}
-      .err(e) => fail("linear.users: #{{e.message}}")
+      Err(e) => fail("linear.users: #{{e.message}}")
     }}
     match linear.teams(WS) {{
-      .ok(teams) => {{
+      Ok(teams) => {{
         for team in teams {{
           match linear.states(WS, team.id) {{
-            .ok(states) => {{
+            Ok(states) => {{
               for state in states {{
-                if state.type == .completed {{
+                if state.type == Completed {{
                   $ echo #{{state.team}} #{{state.name}}
                 }}
               }}
             }}
-            .err(e) => fail("linear.states: #{{e.message}}")
+            Err(e) => fail("linear.states: #{{e.message}}")
           }}
           match linear.cycles(WS, team.id) {{
-            .ok(cycles) => {{
+            Ok(cycles) => {{
               for cycle in cycles {{
                 if cycle.active {{
-                  $ echo #{{cycle.number}} #{{cycle.name ?? "-"}}
-                  $ echo #{{cycle.starts_at}} #{{cycle.ends_at}}
+                  $ echo #{{int.to_str(cycle.number)}} #{{cycle.name ?? "-"}}
+                  $ echo #{{time.to_str(cycle.starts_at)}} #{{time.to_str(cycle.ends_at)}}
                 }}
               }}
             }}
-            .err(e) => fail("linear.cycles: #{{e.message}}")
+            Err(e) => fail("linear.cycles: #{{e.message}}")
           }}
         }}
       }}
-      .err(e) => fail("linear.teams: #{{e.message}}")
+      Err(e) => fail("linear.teams: #{{e.message}}")
     }}
     match linear.labels(WS) {{
-      .ok(labels) => {{
+      Ok(labels) => {{
         for label in labels {{
           $ echo #{{label.name}} #{{label.group ?? "-"}} #{{label.team ?? "workspace"}}
         }}
       }}
-      .err(e) => fail("linear.labels: #{{e.message}}")
+      Err(e) => fail("linear.labels: #{{e.message}}")
     }}
     match linear.labels(WS, team="ENG") {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.labels: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.labels: #{{e.message}}")
     }}
     match linear.projects(WS) {{
-      .ok(projects) => {{
+      Ok(projects) => {{
         for project in projects {{
           $ echo #{{project.name}} #{{project.url}}
           for milestone in project.milestones {{
@@ -1212,11 +1218,11 @@ nightly :: service(interval) {{
           }}
         }}
       }}
-      .err(e) => fail("linear.projects: #{{e.message}}")
+      Err(e) => fail("linear.projects: #{{e.message}}")
     }}
     match linear.projects(WS, team="OPS") {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.projects: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.projects: #{{e.message}}")
     }}
   }}
 }}
@@ -1229,32 +1235,32 @@ widgets :: service(linear) {{
 
   on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {{
     match linear.comments(workspace, issue) {{
-      .ok(comments) => {{
-        $ echo #{{len(comments)}}
+      Ok(comments) => {{
+        $ echo #{{int.to_str(len(comments))}}
       }}
-      .err(e) => fail("linear.comments: #{{e.message}}")
+      Err(e) => fail("linear.comments: #{{e.message}}")
     }}
     match linear.files(workspace, issue) {{
-      .ok(urls) => {{
-        $ echo #{{len(urls)}}
+      Ok(urls) => {{
+        $ echo #{{int.to_str(len(urls))}}
       }}
-      .err(e) => fail("linear.files: #{{e.message}}")
+      Err(e) => fail("linear.files: #{{e.message}}")
     }}
     match linear.issues(workspace, parent=[ issue.id ]) {{
-      .ok(subs) => {{
+      Ok(subs) => {{
         for sub in subs {{
           if sub == issue {{
             fail("an issue is its own sub-issue")
           }}
         }}
       }}
-      .err(e) => fail("linear.issues: #{{e.message}}")
+      Err(e) => fail("linear.issues: #{{e.message}}")
     }}
     match linear.fetch_issue(workspace, issue.uuid) {{
-      .ok(anew) => {{
+      Ok(anew) => {{
         $ echo #{{anew.id}} #{{anew.state}}
       }}
-      .err(e) => fail("linear.fetch_issue: #{{e.message}}")
+      Err(e) => fail("linear.fetch_issue: #{{e.message}}")
     }}
   }}
 }}
@@ -1267,9 +1273,9 @@ widgets :: service(linear) {{
 
 /// Services calling every write the plugin declares with every parameter it takes, each
 /// checked for its error, validate: an interval service updating the issues it read with every
-/// field set — a team and a state, `at=.top`, files beside a description, a user by email and
+/// field set — a team and a state, `at=Top`, files beside a description, a user by email and
 /// as `"me"`, a parent — then every field that can hold nothing cleared with `nil`, and
-/// placing one issue `after` another or `at=.bottom`; filing an issue under each with every
+/// placing one issue `after` another or `at=Bottom`; filing an issue under each with every
 /// parameter, the fields it read passed straight in, then one bare and one placed `after` it,
 /// and putting a label on it and taking one off; relating each to every other it read by
 /// every member of `relation` and taking it off again, linking a url with a title and without and
@@ -1286,6 +1292,8 @@ fn every_write_validates() {
         home.path(),
         &format!(
             r###"import "afkd"
+import "std:bool"
+import "std:int"
 import "svc:interval"
 import "@afkd/linear"
 
@@ -1297,7 +1305,7 @@ nightly :: service(interval) {{
 
   on_run proc(run: afkd.Run) {{
     match linear.issues(WS, team=[ "ENG" ], state=[ "Triage" ], limit=2) {{
-      .ok(issues) => {{
+      Ok(issues) => {{
         for issue in issues {{
           match linear.update_issue(
             WS,
@@ -1307,8 +1315,8 @@ nightly :: service(interval) {{
             files=[ "/srv/acme/widgets/screen shot — 修复.png", "/srv/acme/widgets/run.log" ],
             state="Todo",
             team="OPS",
-            at=.top,
-            priority=.high,
+            at=Top,
+            priority=High,
             estimate=0,
             due="2026-12-24",
             assignee="chen@acme.example",
@@ -1318,10 +1326,10 @@ nightly :: service(interval) {{
             cycle=13,
             parent=issue,
           ) {{
-            .ok(updated) => {{
-              $ echo #{{updated.id}} #{{updated.team}} #{{updated.state}} #{{updated.estimate ?? 0}}
+            Ok(updated) => {{
+              $ echo #{{updated.id}} #{{updated.team}} #{{updated.state}} #{{int.to_str(updated.estimate ?? 0)}}
             }}
-            .err(e) => fail("linear.update_issue: #{{e.message}}")
+            Err(e) => fail("linear.update_issue: #{{e.message}}")
           }}
           match linear.update_issue(
             WS,
@@ -1334,18 +1342,18 @@ nightly :: service(interval) {{
             milestone=nil,
             cycle=nil,
             parent=nil,
-            at=.bottom,
+            at=Bottom,
           ) {{
-            .ok(cleared) => {{
+            Ok(cleared) => {{
               if cleared.assignee != nil || cleared.parent != nil {{
                 fail("nil cleared nothing")
               }}
             }}
-            .err(e) => fail("linear.update_issue: #{{e.message}}")
+            Err(e) => fail("linear.update_issue: #{{e.message}}")
           }}
-          match linear.update_issue(WS, issue, after=issue, priority=.none) {{
-            .ok(_) => {{ }}
-            .err(e) => fail("linear.update_issue: #{{e.message}}")
+          match linear.update_issue(WS, issue, after=issue, priority=None) {{
+            Ok(_) => {{ }}
+            Err(e) => fail("linear.update_issue: #{{e.message}}")
           }}
           match linear.create_issue(
             WS,
@@ -1354,7 +1362,7 @@ nightly :: service(interval) {{
             description="Linear's header is in seconds.\n\n- [ ] honour it",
             files=[ "/srv/acme/widgets/run.log" ],
             state="Todo",
-            at=.top,
+            at=Top,
             priority=issue.priority,
             estimate=issue.estimate,
             due=issue.due,
@@ -1366,190 +1374,190 @@ nightly :: service(interval) {{
             cycle=issue.cycle,
             parent=issue,
           ) {{
-            .ok(made) => {{
+            Ok(made) => {{
               $ echo #{{made.id}} #{{made.state}} #{{made.parent ?? "-"}}
               match linear.create_issue(WS, made.team, "子任务: read it", parent=nil, assignee=nil) {{
-                .ok(bare) => {{
+                Ok(bare) => {{
                   $ echo #{{bare.id}} #{{bare.state}}
                 }}
-                .err(e) => fail("linear.create_issue: #{{e.message}}")
+                Err(e) => fail("linear.create_issue: #{{e.message}}")
               }}
               match linear.create_issue(WS, "OPS", "Below it", after=made, due=nil) {{
-                .ok(_) => {{ }}
-                .err(e) => fail("linear.create_issue: #{{e.message}}")
+                Ok(_) => {{ }}
+                Err(e) => fail("linear.create_issue: #{{e.message}}")
               }}
               match linear.add_label(WS, made, "afkd/ready") {{
-                .ok(labelled) => {{
+                Ok(labelled) => {{
                   for name in labelled.labels {{
                     $ echo #{{name}}
                   }}
                 }}
-                .err(e) => fail("linear.add_label: #{{e.message}}")
+                Err(e) => fail("linear.add_label: #{{e.message}}")
               }}
               match linear.remove_label(WS, made, "Needs Info") {{
-                .ok(_) => {{ }}
-                .err(e) => fail("linear.remove_label: #{{e.message}}")
+                Ok(_) => {{ }}
+                Err(e) => fail("linear.remove_label: #{{e.message}}")
               }}
             }}
-            .err(e) => fail("linear.create_issue: #{{e.message}}")
+            Err(e) => fail("linear.create_issue: #{{e.message}}")
           }}
           for other in issues {{
             if other.id == issue.id {{
               continue
             }}
-            match linear.add_relation(WS, issue, .blocks, other) {{
-              .ok(related) => {{
+            match linear.add_relation(WS, issue, Blocks, other) {{
+              Ok(related) => {{
                 $ echo #{{related.id}} #{{related.duplicate_of ?? "none"}}
               }}
-              .err(e) => fail("linear.add_relation: #{{e.message}}")
+              Err(e) => fail("linear.add_relation: #{{e.message}}")
             }}
-            match linear.remove_relation(WS, issue, .blocks, other) {{
-              .ok(_) => {{ }}
-              .err(e) => fail("linear.remove_relation: #{{e.message}}")
+            match linear.remove_relation(WS, issue, Blocks, other) {{
+              Ok(_) => {{ }}
+              Err(e) => fail("linear.remove_relation: #{{e.message}}")
             }}
-            match linear.add_relation(WS, issue, .blocked_by, other) {{
-              .ok(related) => {{
+            match linear.add_relation(WS, issue, Blocked_By, other) {{
+              Ok(related) => {{
                 $ echo #{{related.id}} #{{related.duplicate_of ?? "none"}}
               }}
-              .err(e) => fail("linear.add_relation: #{{e.message}}")
+              Err(e) => fail("linear.add_relation: #{{e.message}}")
             }}
-            match linear.remove_relation(WS, issue, .blocked_by, other) {{
-              .ok(_) => {{ }}
-              .err(e) => fail("linear.remove_relation: #{{e.message}}")
+            match linear.remove_relation(WS, issue, Blocked_By, other) {{
+              Ok(_) => {{ }}
+              Err(e) => fail("linear.remove_relation: #{{e.message}}")
             }}
-            match linear.add_relation(WS, issue, .related, other) {{
-              .ok(related) => {{
+            match linear.add_relation(WS, issue, Related, other) {{
+              Ok(related) => {{
                 $ echo #{{related.id}} #{{related.duplicate_of ?? "none"}}
               }}
-              .err(e) => fail("linear.add_relation: #{{e.message}}")
+              Err(e) => fail("linear.add_relation: #{{e.message}}")
             }}
-            match linear.remove_relation(WS, issue, .related, other) {{
-              .ok(_) => {{ }}
-              .err(e) => fail("linear.remove_relation: #{{e.message}}")
+            match linear.remove_relation(WS, issue, Related, other) {{
+              Ok(_) => {{ }}
+              Err(e) => fail("linear.remove_relation: #{{e.message}}")
             }}
-            match linear.add_relation(WS, issue, .similar, other) {{
-              .ok(related) => {{
+            match linear.add_relation(WS, issue, Similar, other) {{
+              Ok(related) => {{
                 $ echo #{{related.id}} #{{related.duplicate_of ?? "none"}}
               }}
-              .err(e) => fail("linear.add_relation: #{{e.message}}")
+              Err(e) => fail("linear.add_relation: #{{e.message}}")
             }}
-            match linear.remove_relation(WS, issue, .similar, other) {{
-              .ok(_) => {{ }}
-              .err(e) => fail("linear.remove_relation: #{{e.message}}")
+            match linear.remove_relation(WS, issue, Similar, other) {{
+              Ok(_) => {{ }}
+              Err(e) => fail("linear.remove_relation: #{{e.message}}")
             }}
-            match linear.add_relation(WS, issue, .duplicate_of, other) {{
-              .ok(related) => {{
+            match linear.add_relation(WS, issue, Duplicate_Of, other) {{
+              Ok(related) => {{
                 $ echo #{{related.id}} #{{related.duplicate_of ?? "none"}}
               }}
-              .err(e) => fail("linear.add_relation: #{{e.message}}")
+              Err(e) => fail("linear.add_relation: #{{e.message}}")
             }}
-            match linear.remove_relation(WS, issue, .duplicate_of, other) {{
-              .ok(_) => {{ }}
-              .err(e) => fail("linear.remove_relation: #{{e.message}}")
+            match linear.remove_relation(WS, issue, Duplicate_Of, other) {{
+              Ok(_) => {{ }}
+              Err(e) => fail("linear.remove_relation: #{{e.message}}")
             }}
-            match linear.add_relation(WS, issue, .duplicates, other) {{
-              .ok(related) => {{
+            match linear.add_relation(WS, issue, Duplicates, other) {{
+              Ok(related) => {{
                 $ echo #{{related.id}} #{{related.duplicate_of ?? "none"}}
               }}
-              .err(e) => fail("linear.add_relation: #{{e.message}}")
+              Err(e) => fail("linear.add_relation: #{{e.message}}")
             }}
-            match linear.remove_relation(WS, issue, .duplicates, other) {{
-              .ok(_) => {{ }}
-              .err(e) => fail("linear.remove_relation: #{{e.message}}")
+            match linear.remove_relation(WS, issue, Duplicates, other) {{
+              Ok(_) => {{ }}
+              Err(e) => fail("linear.remove_relation: #{{e.message}}")
             }}
           }}
           match linear.add_link(WS, issue, "https://github.com/acme/widgets/pull/42?tab=files#修复", title="PR #42 — \"backoff\" 🚦") {{
-            .ok(linked) => {{
+            Ok(linked) => {{
               for url in linked.links {{
                 $ echo #{{url}}
               }}
             }}
-            .err(e) => fail("linear.add_link: #{{e.message}}")
+            Err(e) => fail("linear.add_link: #{{e.message}}")
           }}
           match linear.add_link(WS, issue, "https://ci.acme.example/runs/9001/log.txt") {{
-            .ok(_) => {{ }}
-            .err(e) => fail("linear.add_link: #{{e.message}}")
+            Ok(_) => {{ }}
+            Err(e) => fail("linear.add_link: #{{e.message}}")
           }}
           match linear.remove_link(WS, issue, "https://ci.acme.example/runs/9001/log.txt") {{
-            .ok(_) => {{ }}
-            .err(e) => fail("linear.remove_link: #{{e.message}}")
+            Ok(_) => {{ }}
+            Err(e) => fail("linear.remove_link: #{{e.message}}")
           }}
           match linear.add_subscriber(WS, issue, "chen@acme.example") {{
-            .ok(subscribed) => {{
+            Ok(subscribed) => {{
               for name in subscribed.subscribers {{
                 $ echo #{{name}}
               }}
             }}
-            .err(e) => fail("linear.add_subscriber: #{{e.message}}")
+            Err(e) => fail("linear.add_subscriber: #{{e.message}}")
           }}
           match linear.remove_subscriber(WS, issue, "陳大文") {{
-            .ok(_) => {{ }}
-            .err(e) => fail("linear.remove_subscriber: #{{e.message}}")
+            Ok(_) => {{ }}
+            Err(e) => fail("linear.remove_subscriber: #{{e.message}}")
           }}
           match linear.remove_subscriber(WS, issue) {{
-            .ok(_) => {{ }}
-            .err(e) => fail("linear.remove_subscriber: #{{e.message}}")
+            Ok(_) => {{ }}
+            Err(e) => fail("linear.remove_subscriber: #{{e.message}}")
           }}
           match linear.archive_issue(WS, issue) {{
-            .ok(archived) => {{
+            Ok(archived) => {{
               if !archived.archived {{
                 fail("archive_issue archived nothing")
               }}
             }}
-            .err(e) => fail("linear.archive_issue: #{{e.message}}")
+            Err(e) => fail("linear.archive_issue: #{{e.message}}")
           }}
           match linear.delete_issue(WS, issue) {{
-            .ok(trashed) => {{
+            Ok(trashed) => {{
               if !trashed.trashed {{
                 fail("delete_issue trashed nothing")
               }}
             }}
-            .err(e) => fail("linear.delete_issue: #{{e.message}}")
+            Err(e) => fail("linear.delete_issue: #{{e.message}}")
           }}
           match linear.unarchive_issue(WS, issue) {{
-            .ok(back) => {{
-              $ echo #{{back.id}} #{{back.archived}} #{{back.trashed}}
+            Ok(back) => {{
+              $ echo #{{back.id}} #{{bool.to_str(back.archived)}} #{{bool.to_str(back.trashed)}}
             }}
-            .err(e) => fail("linear.unarchive_issue: #{{e.message}}")
+            Err(e) => fail("linear.unarchive_issue: #{{e.message}}")
           }}
           match linear.create_comment(WS, issue, "看起来不对 🚨 — it resets on every 401:\n\n```\nPOST /graphql 401\n```", files=[ "/srv/acme/widgets/run.log" ]) {{
-            .ok(comment) => {{
+            Ok(comment) => {{
               $ echo #{{comment.issue}} #{{comment.author ?? "-"}} #{{comment.reply_to ?? "none"}}
               match linear.create_comment(WS, issue, "Which header?", reply_to=comment) {{
-                .ok(reply) => {{
+                Ok(reply) => {{
                   match linear.update_comment(WS, reply, "Which header — \"Retry-After\"?", files=[ "/srv/acme/widgets/screen shot — 修复.png" ]) {{
-                    .ok(edited) => {{
+                    Ok(edited) => {{
                       if edited.edited_at == nil {{
                         fail("update_comment edited nothing")
                       }}
                     }}
-                    .err(e) => fail("linear.update_comment: #{{e.message}}")
+                    Err(e) => fail("linear.update_comment: #{{e.message}}")
                   }}
                   match linear.resolve_comment(WS, reply) {{
-                    .ok(first) => {{
+                    Ok(first) => {{
                       if first.resolved_at == nil {{
                         fail("resolve_comment resolved nothing")
                       }}
                     }}
-                    .err(e) => fail("linear.resolve_comment: #{{e.message}}")
+                    Err(e) => fail("linear.resolve_comment: #{{e.message}}")
                   }}
                   match linear.unresolve_comment(WS, comment) {{
-                    .ok(_) => {{ }}
-                    .err(e) => fail("linear.unresolve_comment: #{{e.message}}")
+                    Ok(_) => {{ }}
+                    Err(e) => fail("linear.unresolve_comment: #{{e.message}}")
                   }}
                   match linear.delete_comment(WS, reply) {{
-                    .ok(_) => {{ }}
-                    .err(e) => fail("linear.delete_comment: #{{e.message}}")
+                    Ok() => {{ }}
+                    Err(e) => fail("linear.delete_comment: #{{e.message}}")
                   }}
                 }}
-                .err(e) => fail("linear.create_comment: #{{e.message}}")
+                Err(e) => fail("linear.create_comment: #{{e.message}}")
               }}
             }}
-            .err(e) => fail("linear.create_comment: #{{e.message}}")
+            Err(e) => fail("linear.create_comment: #{{e.message}}")
           }}
         }}
       }}
-      .err(e) => fail("linear.issues: #{{e.message}}")
+      Err(e) => fail("linear.issues: #{{e.message}}")
     }}
   }}
 }}
@@ -1561,46 +1569,46 @@ widgets :: service(linear) {{
   work_dir   "/srv/acme/widgets"
 
   on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {{
-    match linear.update_issue(workspace, issue, state="In Progress", at=.top, assignee="me") {{
-      .ok(started) => {{
+    match linear.update_issue(workspace, issue, state="In Progress", at=Top, assignee="me") {{
+      Ok(started) => {{
         $ echo #{{started.id}} #{{started.state}}
       }}
-      .err(e) => fail("linear.update_issue: #{{e.message}}")
+      Err(e) => fail("linear.update_issue: #{{e.message}}")
     }}
     match linear.add_subscriber(workspace, issue) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.add_subscriber: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.add_subscriber: #{{e.message}}")
     }}
     match linear.add_label(workspace, issue, "In flight 🚧") {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.add_label: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.add_label: #{{e.message}}")
     }}
     match linear.remove_label(workspace, issue, "afkd/ready") {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.remove_label: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.remove_label: #{{e.message}}")
     }}
     match linear.create_issue(workspace, issue.team, "Follow up on #{{issue.id}}", parent=issue, priority=issue.priority, labels=[ "Problem" ]) {{
-      .ok(follow_up) => {{
+      Ok(follow_up) => {{
         $ echo #{{follow_up.id}}
       }}
-      .err(e) => fail("linear.create_issue: #{{e.message}}")
+      Err(e) => fail("linear.create_issue: #{{e.message}}")
     }}
     match linear.issues(workspace, id=[ "ENG-1" ]) {{
-      .ok(found) => {{
+      Ok(found) => {{
         for blocker in found {{
-          match linear.add_relation(workspace, issue, .blocked_by, blocker) {{
-            .ok(_) => {{ }}
-            .err(e) => fail("linear.add_relation: #{{e.message}}")
+          match linear.add_relation(workspace, issue, Blocked_By, blocker) {{
+            Ok(_) => {{ }}
+            Err(e) => fail("linear.add_relation: #{{e.message}}")
           }}
         }}
       }}
-      .err(e) => fail("linear.issues: #{{e.message}}")
+      Err(e) => fail("linear.issues: #{{e.message}}")
     }}
     match linear.create_comment(workspace, issue, "Started on #{{issue.id}} 🚦") {{
-      .ok(posted) => {{
+      Ok(posted) => {{
         $ echo #{{posted.url}}
       }}
-      .err(e) => fail("linear.create_comment: #{{e.message}}")
+      Err(e) => fail("linear.create_comment: #{{e.message}}")
     }}
   }}
 }}
@@ -1619,6 +1627,8 @@ widgets :: service(linear) {{
 fn reads_service(home: &Path, base_url: &str) -> String {
     format!(
         r###"import "afkd"
+import "std:bool"
+import "std:str"
 import "svc:interval"
 import "@afkd/linear"
 
@@ -1630,47 +1640,47 @@ nightly :: service(interval) {{
 
   on_run proc(run: afkd.Run) {{
     match linear.me(WS) {{
-      .ok(me) => {{
-        $ echo me #{{me.name}} #{{me.app}} >> {READS}
+      Ok(me) => {{
+        $ echo me #{{me.name}} #{{bool.to_str(me.app)}} >> {READS}
       }}
-      .err(e) => fail("linear.me: #{{e.message}}")
+      Err(e) => fail("linear.me: #{{e.message}}")
     }}
     match linear.teams(WS) {{
-      .ok(teams) => {{
+      Ok(teams) => {{
         for team in teams {{
           $ echo team #{{team.id}} #{{team.name}} >> {READS}
         }}
       }}
-      .err(e) => fail("linear.teams: #{{e.message}}")
+      Err(e) => fail("linear.teams: #{{e.message}}")
     }}
-    match linear.issues(WS, team=[ "{TEAM}" ], order=[ .created ]) {{
-      .ok(issues) => {{
+    match linear.issues(WS, team=[ "{TEAM}" ], order=[ Created ]) {{
+      Ok(issues) => {{
         for issue in issues {{
-          $ echo issue #{{issue.id}} #{{issue.title}} #{{issue.state_type}} >> {READS}
+          $ echo issue #{{issue.id}} #{{issue.title}} #{{str.from_enum(issue.state_type)}} >> {READS}
           match linear.comments(WS, issue) {{
-            .ok(comments) => {{
+            Ok(comments) => {{
               for comment in comments {{
                 $ echo comment #{{comment.author ?? "-"}} #{{comment.body}} >> {READS}
               }}
             }}
-            .err(e) => fail("linear.comments: #{{e.message}}")
+            Err(e) => fail("linear.comments: #{{e.message}}")
           }}
           match linear.files(WS, issue) {{
-            .ok(urls) => {{
+            Ok(urls) => {{
               for url in urls {{
                 $ echo file #{{url}} >> {READS}
                 match linear.download_file(WS, url, "{home}/downloaded.png") {{
-                  .ok(_) => {{ }}
-                  .err(e) => fail("linear.download_file: #{{e.message}}")
+                  Ok() => {{ }}
+                  Err(e) => fail("linear.download_file: #{{e.message}}")
                 }}
               }}
             }}
-            .err(e) => fail("linear.files: #{{e.message}}")
+            Err(e) => fail("linear.files: #{{e.message}}")
           }}
           $ echo read > first.txt
           $ i=0; until [ -f moved ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done
           match linear.issues(WS, id=[ issue.uuid ]) {{
-            .ok(again) => {{
+            Ok(again) => {{
               for moved in again {{
                 $ echo again #{{moved.id}} #{{moved.team}} >> {READS}
                 if moved == issue {{
@@ -1678,11 +1688,11 @@ nightly :: service(interval) {{
                 }}
               }}
             }}
-            .err(e) => fail("linear.issues: #{{e.message}}")
+            Err(e) => fail("linear.issues: #{{e.message}}")
           }}
         }}
       }}
-      .err(e) => fail("linear.issues: #{{e.message}}")
+      Err(e) => fail("linear.issues: #{{e.message}}")
     }}
   }}
 }}
@@ -1750,7 +1760,7 @@ fn reads_leg_an_interval_service_reads_through_a_child_per_call() {
         read(&home.join(READS)),
         format!(
             "me afkd false\nteam ENG Engineering\nteam OPS Operations — 運用\n\
-             issue {before} {TITLE} unstarted\ncomment chen 看起来不对 🚨 — it resets\n\
+             issue {before} {TITLE} Unstarted\ncomment chen 看起来不对 🚨 — it resets\n\
              file {shot}\nagain {after} OPS\nsame\n"
         )
     );
@@ -1809,62 +1819,62 @@ nightly :: service(interval) {{
 
   on_run proc(run: afkd.Run) {{
     match linear.issues(WS, id=[ "{blocker}" ]) {{
-      .ok(blockers) => {{
+      Ok(blockers) => {{
         for blocker in blockers {{
           match linear.issues(WS, id=[ "{issue}" ]) {{
-            .ok(issues) => {{
+            Ok(issues) => {{
               for issue in issues {{
                 sweep(issue, blocker)
               }}
             }}
-            .err(e) => fail("linear.issues: #{{e.message}}")
+            Err(e) => fail("linear.issues: #{{e.message}}")
           }}
         }}
       }}
-      .err(e) => fail("linear.issues: #{{e.message}}")
+      Err(e) => fail("linear.issues: #{{e.message}}")
     }}
   }}
 }}
 
 sweep :: proc(issue: linear.Issue, blocker: linear.Issue) {{
-  match linear.update_issue(WS, issue, state="Todo", at=.top) {{
-    .ok(moved) => {{
+  match linear.update_issue(WS, issue, state="Todo", at=Top) {{
+    Ok(moved) => {{
       $ echo moved #{{moved.id}} #{{moved.state}} >> "{home}/{WRITES}"
     }}
-    .err(e) => fail("linear.update_issue: #{{e.message}}")
+    Err(e) => fail("linear.update_issue: #{{e.message}}")
   }}
-  match linear.add_relation(WS, issue, .blocked_by, blocker) {{
-    .ok(related) => {{
+  match linear.add_relation(WS, issue, Blocked_By, blocker) {{
+    Ok(related) => {{
       for id in related.blocked_by {{
         $ echo blocked_by #{{id}} >> "{home}/{WRITES}"
       }}
     }}
-    .err(e) => fail("linear.add_relation: #{{e.message}}")
+    Err(e) => fail("linear.add_relation: #{{e.message}}")
   }}
   match linear.create_comment(WS, issue, "{note}", files=[ "{home}/{SHOT}" ]) {{
-    .ok(comment) => {{
+    Ok(comment) => {{
       $ echo commented #{{comment.issue}} >> "{home}/{WRITES}"
       match linear.resolve_comment(WS, comment) {{
-        .ok(resolved) => {{
+        Ok(resolved) => {{
           if resolved.resolved_at != nil {{
             $ echo resolved >> "{home}/{WRITES}"
           }}
         }}
-        .err(e) => fail("linear.resolve_comment: #{{e.message}}")
+        Err(e) => fail("linear.resolve_comment: #{{e.message}}")
       }}
       match linear.create_comment(WS, issue, "Resolved by the nightly sweep.", reply_to=comment) {{
-        .ok(reply) => {{
+        Ok(reply) => {{
           match linear.delete_comment(WS, reply) {{
-            .ok(_) => {{
+            Ok() => {{
               $ echo deleted >> "{home}/{WRITES}"
             }}
-            .err(e) => fail("linear.delete_comment: #{{e.message}}")
+            Err(e) => fail("linear.delete_comment: #{{e.message}}")
           }}
         }}
-        .err(e) => fail("linear.create_comment: #{{e.message}}")
+        Err(e) => fail("linear.create_comment: #{{e.message}}")
       }}
     }}
-    .err(e) => fail("linear.create_comment: #{{e.message}}")
+    Err(e) => fail("linear.create_comment: #{{e.message}}")
   }}
 }}
 "###,
@@ -2007,6 +2017,7 @@ const DAILY: &str = "daily.txt";
 fn daily_service(home: &Path, acme: &str, globex: &str) -> String {
     format!(
         r###"import "afkd"
+import "std:str"
 import "svc:daily"
 import "@afkd/linear"
 
@@ -2019,68 +2030,68 @@ sweep :: service(daily) {{
 
   on_run proc(run: afkd.Run) {{
     match linear.issues(GLOBEX) {{
-      .ok(theirs) => {{
+      Ok(theirs) => {{
         for issue in theirs {{
           $ echo globex #{{issue.id}} #{{issue.workspace}} >> {DAILY}
         }}
       }}
-      .err(e) => fail("linear.issues: #{{e.message}}")
+      Err(e) => fail("linear.issues: #{{e.message}}")
     }}
     match linear.issues(ACME, team=[ "{TEAM}" ], state=[ "Todo" ]) {{
-      .ok(ours) => {{
+      Ok(ours) => {{
         for blocker in ours {{
           $ echo acme #{{blocker.id}} #{{blocker.workspace}} >> {DAILY}
           file_and_work(blocker)
         }}
       }}
-      .err(e) => fail("linear.issues: #{{e.message}}")
+      Err(e) => fail("linear.issues: #{{e.message}}")
     }}
   }}
 }}
 
 file_and_work :: proc(blocker: linear.Issue) {{
-  made := match linear.create_issue(ACME, blocker.team, "{title}", description="{body}", priority=.high, labels=[ "Bug 🐛" ]) {{
-    .ok(made) => made
-    .err(e) => fail("linear.create_issue: #{{e.message}}")
+  made := match linear.create_issue(ACME, blocker.team, "{title}", description="{body}", priority=High, labels=[ "Bug 🐛" ]) {{
+    Ok(made) => made
+    Err(e) => fail("linear.create_issue: #{{e.message}}")
   }}
-  $ echo created #{{made.id}} #{{made.state}} #{{made.priority}} >> {DAILY}
-  match linear.update_issue(ACME, made, title="Cap the backoff at 30s 🚦", priority=.urgent) {{
-    .ok(updated) => {{
-      $ echo updated #{{updated.title}} #{{updated.priority}} >> {DAILY}
+  $ echo created #{{made.id}} #{{made.state}} #{{str.from_enum(made.priority)}} >> {DAILY}
+  match linear.update_issue(ACME, made, title="Cap the backoff at 30s 🚦", priority=Urgent) {{
+    Ok(updated) => {{
+      $ echo updated #{{updated.title}} #{{str.from_enum(updated.priority)}} >> {DAILY}
     }}
-    .err(e) => fail("linear.update_issue: #{{e.message}}")
+    Err(e) => fail("linear.update_issue: #{{e.message}}")
   }}
-  match linear.update_issue(ACME, made, state="In Progress", at=.top) {{
-    .ok(moved) => {{
+  match linear.update_issue(ACME, made, state="In Progress", at=Top) {{
+    Ok(moved) => {{
       $ echo moved #{{moved.state}} >> {DAILY}
     }}
-    .err(e) => fail("linear.update_issue: #{{e.message}}")
+    Err(e) => fail("linear.update_issue: #{{e.message}}")
   }}
   match linear.add_label(ACME, made, "Needs Info") {{
-    .ok(labelled) => {{
+    Ok(labelled) => {{
       for name in labelled.labels {{
         $ echo label #{{name}} >> {DAILY}
       }}
     }}
-    .err(e) => fail("linear.add_label: #{{e.message}}")
+    Err(e) => fail("linear.add_label: #{{e.message}}")
   }}
-  match linear.add_relation(ACME, made, .blocked_by, blocker) {{
-    .ok(related) => {{
+  match linear.add_relation(ACME, made, Blocked_By, blocker) {{
+    Ok(related) => {{
       for id in related.blocked_by {{
         $ echo blocked_by #{{id}} >> {DAILY}
       }}
     }}
-    .err(e) => fail("linear.add_relation: #{{e.message}}")
+    Err(e) => fail("linear.add_relation: #{{e.message}}")
   }}
   match linear.create_comment(ACME, made, "{note}") {{
-    .ok(comment) => {{
+    Ok(comment) => {{
       $ echo commented #{{comment.issue}} >> {DAILY}
     }}
-    .err(e) => fail("linear.create_comment: #{{e.message}}")
+    Err(e) => fail("linear.create_comment: #{{e.message}}")
   }}
   match linear.update_issue(GLOBEX, made, title="Never written") {{
-    .ok(_) => fail("globex took an issue of acme")
-    .err(e) => {{
+    Ok(_) => fail("globex took an issue of acme")
+    Err(e) => {{
       $ echo refused #{{e.message}} >> {DAILY}
     }}
   }}
@@ -2151,7 +2162,7 @@ fn two_workspaces_leg_a_daily_service_works_each_and_keeps_them_apart() {
         read(&home.join(DAILY)),
         format!(
             "globex {theirs_id} globex\nacme {blocker_id} acme\n\
-             created {made_id} Todo high\nupdated Cap the backoff at 30s 🚦 urgent\n\
+             created {made_id} Todo High\nupdated Cap the backoff at 30s 🚦 Urgent\n\
              moved In Progress\nlabel Bug 🐛\nlabel Needs Info\nblocked_by {blocker_id}\n\
              commented {made_id}\n\
              refused update_issue: issue is {made_id} of workspace acme, and the \
@@ -2246,6 +2257,7 @@ const FETCHED: &str = "fetched.txt";
 fn files_service(home: &Path, base_url: &str) -> String {
     format!(
         r###"import "afkd"
+import "std:int"
 import "@afkd/linear"
 
 widgets :: service(linear) {{
@@ -2257,28 +2269,28 @@ widgets :: service(linear) {{
   work_dir "{home}"
   on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {{
     match linear.update_issue(workspace, issue, description="## 背景\n\nBefore:", files=[ "{home}/{SHOT}" ]) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.update_issue: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.update_issue: #{{e.message}}")
     }}
     match linear.create_comment(workspace, issue, "After the fix ✅", files=[ "{home}/{SHOT}" ]) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.create_comment: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.create_comment: #{{e.message}}")
     }}
     $ mkdir -p fetched
     match linear.files(workspace, issue) {{
-      .ok(urls) => {{
+      Ok(urls) => {{
         for i, url in urls {{
-          match linear.download_file(workspace, url, "{home}/fetched/#{{i + 1}}-{SHOT}") {{
-            .ok(_) => {{ }}
-            .err(e) => fail("linear.download_file: #{{e.message}}")
+          match linear.download_file(workspace, url, "{home}/fetched/#{{int.to_str(i + 1)}}-{SHOT}") {{
+            Ok() => {{ }}
+            Err(e) => fail("linear.download_file: #{{e.message}}")
           }}
         }}
       }}
-      .err(e) => fail("linear.files: #{{e.message}}")
+      Err(e) => fail("linear.files: #{{e.message}}")
     }}
     match linear.update_issue(workspace, issue, state="Done") {{
-      .ok(_) => {{ }}
-      .err(e) => fail("linear.update_issue: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("linear.update_issue: #{{e.message}}")
     }}
     $ echo fetched > {FETCHED}
   }}

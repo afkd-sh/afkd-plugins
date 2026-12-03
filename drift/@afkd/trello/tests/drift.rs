@@ -228,9 +228,9 @@ fn service(home: &Path, base_url: &str) -> String {
 fn claim_check() -> String {
     format!(
         r#"    match trello.cards(account, "https://trello.com/b/{BOARD}/afkd-drift", list=[ "Up for Grabs" ]) {{
-      .ok(cards) => {{
+      Ok(cards) => {{
         if len(cards) != 1 {{
-          fail("trello.cards read #{{len(cards)}} cards of Up for Grabs, not the one claimed")
+          fail("trello.cards read #{{int.to_str(len(cards))}} cards of Up for Grabs, not the one claimed")
         }}
         for found in cards {{
           if found != card {{
@@ -238,7 +238,7 @@ fn claim_check() -> String {
           }}
         }}
       }}
-      .err(e) => fail("trello.cards: #{{e.message}}")
+      Err(e) => fail("trello.cards: #{{e.message}}")
     }}
 "#
     )
@@ -255,6 +255,8 @@ fn service_drawing(home: &Path, base_url: &str, intake: &str) -> String {
 fn service_with(home: &Path, base_url: &str, intake: &str, check: &str) -> String {
     format!(
         r#"import "afkd"
+import "std:int"
+import "std:time"
 import "@afkd/trello"
 
 widgets :: service(trello) {{
@@ -268,18 +270,18 @@ widgets :: service(trello) {{
 
   on_claim proc(account: trello.Account, card: trello.Card) {{
 {check}    match trello.add_member(account, card) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("trello.add_member: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("trello.add_member: #{{e.message}}")
     }}
-    match trello.update_card(account, card, list="In Progress", at=.top) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("trello.update_card: #{{e.message}}")
+    match trello.update_card(account, card, list="In Progress", at=Top) {{
+      Ok(_) => {{ }}
+      Err(e) => fail("trello.update_card: #{{e.message}}")
     }}
   }}
   on_done proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {{
-    match trello.update_card(account, card, list="Review", at=.top) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("trello.update_card: #{{e.message}}")
+    match trello.update_card(account, card, list="Review", at=Top) {{
+      Ok(_) => {{ }}
+      Err(e) => fail("trello.update_card: #{{e.message}}")
     }}
   }}
 
@@ -287,15 +289,15 @@ widgets :: service(trello) {{
   on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {{
     $ i=0; until [ -f release ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done
     match trello.comments(account, card) {{
-      .ok(thread) => {{
-        match trello.create_comment(account, card, "saw #{{len(thread)}} comments on #{{card.name}}") {{
-          .ok(_) => {{ }}
-          .err(e) => fail("trello.create_comment: #{{e.message}}")
+      Ok(thread) => {{
+        match trello.create_comment(account, card, "saw #{{int.to_str(len(thread))}} comments on #{{card.name}}") {{
+          Ok(_) => {{ }}
+          Err(e) => fail("trello.create_comment: #{{e.message}}")
         }}
       }}
-      .err(e) => fail("trello.comments: #{{e.message}}")
+      Err(e) => fail("trello.comments: #{{e.message}}")
     }}
-    $ echo number #{{card.number}} >> {FIELDS}
+    $ echo number #{{int.to_str(card.number)}} >> {FIELDS}
     $ echo name #{{card.name}} >> {FIELDS}
     $ echo url #{{card.url}} >> {FIELDS}
     $ echo board #{{card.board}} >> {FIELDS}
@@ -316,8 +318,8 @@ widgets :: service(trello) {{
     if card.archived {{
       $ echo archived yes >> {FIELDS}
     }}
-    $ echo created_at #{{card.created_at}} >> {FIELDS}
-    $ echo last_activity_at #{{card.last_activity_at}} >> {FIELDS}
+    $ echo created_at #{{time.to_str(card.created_at)}} >> {FIELDS}
+    $ echo last_activity_at #{{time.to_str(card.last_activity_at)}} >> {FIELDS}
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }}
 }}
@@ -664,21 +666,21 @@ widgets :: service(trello) {{
   max_attempts 2
 
   on_claim proc(account: trello.Account, card: trello.Card) {{
-    match trello.update_card(account, card, list="In Progress", at=.top) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("trello.update_card: #{{e.message}}")
+    match trello.update_card(account, card, list="In Progress", at=Top) {{
+      Ok(_) => {{ }}
+      Err(e) => fail("trello.update_card: #{{e.message}}")
     }}
   }}
   on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {{
-    match trello.update_card(account, card, list="Backlog", at=.bottom) {{
-      .ok(_) => fail("{LANDED_IN_OUTAGE}")
-      .err(_) => {{
+    match trello.update_card(account, card, list="Backlog", at=Bottom) {{
+      Ok(_) => fail("{LANDED_IN_OUTAGE}")
+      Err(_) => {{
         $ echo update_card >> {home}/{REFUSED}
       }}
     }}
     match trello.add_label(account, card, "Problem") {{
-      .ok(_) => fail("{LANDED_IN_OUTAGE}")
-      .err(_) => {{
+      Ok(_) => fail("{LANDED_IN_OUTAGE}")
+      Err(_) => {{
         $ echo add_label >> {home}/{REFUSED}
       }}
     }}
@@ -863,33 +865,33 @@ widgets :: service(trello) {{
 
   on_claim proc(account: trello.Account, card: trello.Card) {{
     match trello.attachments(account, card) {{
-      .ok(held) => {{
+      Ok(held) => {{
         for att in held {{
           if att.name == "plan.md" {{
             match trello.download_attachment(account, att, "{home}/earlier-plan.md") {{
-              .ok(_) => {{ }}
-              .err(e) => fail("trello.download_attachment: #{{e.message}}")
+              Ok() => {{ }}
+              Err(e) => fail("trello.download_attachment: #{{e.message}}")
             }}
           }}
           if att.name == "work.patch" {{
             match trello.download_attachment(account, att, "{home}/earlier.patch") {{
-              .ok(_) => {{ }}
-              .err(e) => fail("trello.download_attachment: #{{e.message}}")
+              Ok() => {{ }}
+              Err(e) => fail("trello.download_attachment: #{{e.message}}")
             }}
           }}
         }}
       }}
-      .err(e) => fail("trello.attachments: #{{e.message}}")
+      Err(e) => fail("trello.attachments: #{{e.message}}")
     }}
-    match trello.update_card(account, card, list="In Progress", at=.top) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("trello.update_card: #{{e.message}}")
+    match trello.update_card(account, card, list="In Progress", at=Top) {{
+      Ok(_) => {{ }}
+      Err(e) => fail("trello.update_card: #{{e.message}}")
     }}
   }}
   on_done proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {{
-    match trello.update_card(account, card, list="Review", at=.top) {{
-      .ok(_) => {{ }}
-      .err(e) => fail("trello.update_card: #{{e.message}}")
+    match trello.update_card(account, card, list="Review", at=Top) {{
+      Ok(_) => {{ }}
+      Err(e) => fail("trello.update_card: #{{e.message}}")
     }}
   }}
 
@@ -897,8 +899,8 @@ widgets :: service(trello) {{
   on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {{
     $ i=0; until [ -f release ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done
     match trello.create_attachment(account, card, "{home}/work.patch", name="work.patch") {{
-      .ok(_) => {{ }}
-      .err(e) => fail("trello.create_attachment: #{{e.message}}")
+      Ok(_) => {{ }}
+      Err(e) => fail("trello.create_attachment: #{{e.message}}")
     }}
   }}
 }}
@@ -1022,7 +1024,7 @@ widgets :: service(trello) {{
     };
     write_config(
         home.path(),
-        &config(r#"match trello.add_label(account, "Problem") { .ok(_) => { }; .err(_) => { } }"#),
+        &config(r#"match trello.add_label(account, "Problem") { Ok(_) => { }; Err(_) => { } }"#),
     );
     let (code, report) = validate(home.path());
     assert_eq!(
@@ -1038,7 +1040,7 @@ widgets :: service(trello) {{
     write_config(
         home.path(),
         &config(
-            r#"match trello.add_label(account, card, "Problem") { .ok(_) => { }; .err(_) => { } }"#,
+            r#"match trello.add_label(account, card, "Problem") { Ok(_) => { }; Err(_) => { } }"#,
         ),
     );
     let (code, report) = validate(home.path());
