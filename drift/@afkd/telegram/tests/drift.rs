@@ -254,9 +254,14 @@ ops :: service(telegram) {{
           }}
           Err(e) => fail("telegram.send_file: #{{e.message}}")
         }}
-        match telegram.fetch_file(message.files[0], "{home}/{FETCHED}") {{
-          Ok() => {{ }}
-          Err(e) => fail("telegram.fetch_file: #{{e.message}}")
+        f := message.files[0]
+        if f != nil {{
+          match telegram.fetch_file(f, "{home}/{FETCHED}") {{
+            Ok() => {{ }}
+            Err(e) => fail("telegram.fetch_file: #{{e.message}}")
+          }}
+        }} else {{
+          fail("telegram.fetch_file: the message carries no file")
         }}
         match telegram.delete(sent) {{
           Ok() => {{ }}
