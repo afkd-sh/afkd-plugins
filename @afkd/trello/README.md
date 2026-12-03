@@ -525,9 +525,10 @@ badged card whose thread has gained a comment afkd did not write, newer than afk
 word, is claimed again right there — wherever it sits on the board, ahead of anything queued
 — the badge comes off, and the reply arrives under **New comments** in the fresh brief. Put
 back, it returns to that list when `claim_from` names it, and to the first list otherwise. A
-badged card nobody has answered is left alone. Badge it with a `skip_labels` name to veto
-it; archive it and it stops being scanned at all. An idle beat costs exactly one extra board
-request.
+badged card nobody has answered is left alone **in any list, `claim_from` included** — the
+list scan steps over it, whichever service parked it — so it waits for an answer, or for
+the badge to be taken off by hand. Badge it with a `skip_labels` name to veto it; archive it
+and it stops being scanned at all. An idle beat costs exactly one extra board request.
 
 A parked card goes back to the **service that parked it** — any instance of it, so a pool
 copy resumes what its base asked, and no other service's sweep takes it. A card parked by a
@@ -585,12 +586,13 @@ is **outside** any `with git.worktree(…)` copy, so the marker survives the cop
 down and agent, gate, and plugin all name the same file.
 
 **The badge is a lock**, held by the service that parked the card — it is the findability
-too, but only its holder takes it off. A service whose `on_claim` does not move the card out
-of `claim_from` will re-claim **its own** parked card on the next beat, exactly as an
-`on_done`-less config re-fires — drag it elsewhere, or give the service an `on_claim` that
-calls `trello.update_card(account, card, list=…)`, as the example below does. A human who
-drags a badged card back into the parking service's own `claim_from` gets it claimed and
-unbadged there, answered or not.
+too, but only its holder takes it off. A parked card that stays in `claim_from` is not
+claimed again until a human answers it: the sweep takes it back once there is a reply, and
+until then neither the sweep nor the list scan touches it. A service whose `on_claim` moves
+the card out of `claim_from`, as the example below does with
+`trello.update_card(account, card, list=…)`, gets the same result and keeps parked cards
+gathered in one place. A human who drags an unanswered badged card back into the parking
+service's own `claim_from` changes nothing: it is still left alone until it is answered.
 
 ```conf
 import "afkd"
