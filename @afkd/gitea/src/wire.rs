@@ -228,13 +228,26 @@ pub(crate) fn comments_line(comments: &[WireComment]) -> String {
     serde_json::json!({ "comments": comments }).to_string()
 }
 
+/// `unit` with its `task/README.md` entry a file afkd copies from the absolute path `path`,
+/// in place of the text it carried.
+pub(crate) fn with_brief_from(unit: &WireUnit, path: &str) -> WireUnit {
+    let mut unit = unit.clone();
+    for file in &mut unit.files {
+        if file.path == crate::TASK_FILE {
+            *file = WireFile::from_path(crate::TASK_FILE, path);
+        }
+    }
+    unit
+}
+
 /// Fit a `poll` reply under [`MAX_REPLY`] by cutting the unit's `task/README.md` text, if it has
 /// to be cut at all, and return the line. A file afkd copies in (`from`) is a path and is
 /// never cut.
 ///
 /// The cut keeps the longest prefix — at a char boundary — that still fits beside a
-/// trailer saying the brief was cut and where the whole issue is. `None` when not even
-/// the trailer alone fits, which only a unit whose *other* fields overflow can reach.
+/// trailer saying the brief was cut and that the rest is not in the task folder. `None`
+/// when not even the trailer alone fits, which only a unit whose *other* fields overflow
+/// can reach.
 pub(crate) fn fit_poll(unit: &WireUnit) -> Option<String> {
     let line = fire_line(unit);
     if line.len() <= MAX_REPLY {
@@ -248,7 +261,7 @@ pub(crate) fn fit_poll(unit: &WireUnit) -> Option<String> {
         let mut cut = unit.clone();
         cut.files[brief].source = FileSource::Text(format!(
             "{}\n\n[afkd-gitea: this brief was cut at {n} of {} bytes to fit afkd's 64 KiB \
-             plugin line — read the whole issue with the gitea skill]",
+             plugin line; the rest is not in the task folder]",
             &text[..n],
             text.len()
         ));
@@ -490,7 +503,7 @@ mod tests {
         let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
         let text = reply["unit"]["files"][0]["text"].as_str().unwrap();
         assert!(
-            text.ends_with("read the whole issue with the gitea skill]"),
+            text.ends_with("plugin line; the rest is not in the task folder]"),
             "{}",
             &text[text.len() - 200..]
         );
@@ -502,6 +515,25 @@ mod tests {
         // Everything but the brief is untouched.
         assert_eq!(reply["unit"]["key"], "acme/widgets#7#1000001");
         assert_eq!(reply["unit"]["files"][1]["text"], "7");
+    }
+
+    /// A 100 KiB brief handed over as a `from` file fits the line whole: nothing is cut, the
+    /// entry is the file's path, and every other file is left as it was.
+    #[test]
+    fn a_brief_given_as_a_file_fits_the_line_whole() {
+        let u = unit(&"看起来不对 🚨 — ".repeat(8_000));
+        assert!(fire_line(&u).len() > MAX_REPLY);
+        let from = with_brief_from(&u, "/state/task-files/k/README.md");
+        assert_eq!(from.files.len(), 2);
+        assert_eq!(from.files[1], u.files[1]);
+        let line = fit_poll(&from).expect("a path fits");
+        assert_eq!(line, fire_line(&from));
+        assert!(line.len() <= MAX_REPLY);
+        let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(
+            reply["unit"]["files"][0],
+            serde_json::json!({"path": "task/README.md", "from": "/state/task-files/k/README.md"})
+        );
     }
 
     /// A cut brief leaves the files afkd copies in whole: their `from` entries ride the

@@ -53,8 +53,12 @@ use crate::common::{
 use crate::file::{brief_with_files, files_linked_by, task_file_name};
 use crate::handles::{parse_read_key, read_key, CardFields};
 use crate::settings::{BoardConfig, DiscussWith, MemberRef};
-use crate::wire::{Facts, UnitOutcome, WireFile, WireUnit};
+use crate::wire::{with_brief_from, Facts, FileSource, UnitOutcome, WireFile, WireUnit};
 use crate::{PARK_FILE, TASK_DIR, TASK_FILE};
+
+/// The brief's own file in a claim's task-files folder, beside the downloads: a download is
+/// never named so, as its name is a file's own, in a folder of its own.
+const BRIEF_FILE: &str = "README.md";
 
 /// Marker prefix on a failed-attempt comment.
 const ATTEMPT_MARKER: &str = "[afkd-attempt]";
@@ -1303,6 +1307,41 @@ impl TrelloUnits {
                 .join("task-files")
                 .join(sanitize(key)),
         )
+    }
+
+    /// Write the brief of `wire`, whole, as `README.md` in the claim's
+    /// [`task_files_dir`](Self::task_files_dir) (no download is ever named so), and return
+    /// `wire` with its `task/README.md` entry a `from` that file, for a brief over afkd's
+    /// plugin line. `None`, with why said, when there is no `state_dir`, the unit has no
+    /// brief text, or the file cannot be written; the caller cuts the brief instead.
+    pub(crate) fn spill_brief(&self, wire: &WireUnit, diag: &dyn Diag) -> Option<WireUnit> {
+        let Some(dir) = self.task_files_dir(&wire.key) else {
+            diag.err(&format_args!(
+                "the brief for {} is not written whole: afkd sent no state_dir",
+                wire.id
+            ));
+            return None;
+        };
+        let Some(FileSource::Text(text)) = wire
+            .files
+            .iter()
+            .find(|f| f.path == TASK_FILE)
+            .map(|f| &f.source)
+        else {
+            return None;
+        };
+        let path = dir.join(BRIEF_FILE);
+        if let Err(e) =
+            std::fs::create_dir_all(&dir).and_then(|()| write_atomic(&path, text.as_bytes()))
+        {
+            diag.err(&format_args!(
+                "the brief for {} is not written whole, {} cannot be written — {e}",
+                wire.id,
+                path.display()
+            ));
+            return None;
+        }
+        Some(with_brief_from(wire, &path.to_string_lossy()))
     }
 
     /// Download every file the card holds into a fresh [`task_files_dir`](Self::task_files_dir),

@@ -422,14 +422,32 @@ pub(crate) struct Fitted {
 }
 
 /// `text`'s first `n` bytes and the trailer saying that `what` was cut there, of how many
-/// bytes, and where the whole issue is.
-fn cut_text(text: &str, n: usize, what: &str) -> String {
+/// bytes, and where the rest is: in `task/README.md` when `whole` (the brief is handed over
+/// whole), else nowhere in the task folder.
+fn cut_text(text: &str, n: usize, what: &str, whole: bool) -> String {
+    let rest = if whole {
+        "task/README.md holds it whole"
+    } else {
+        "the rest is not in the task folder"
+    };
     format!(
         "{}\n\n[afkd-linear: this {what} was cut at {n} of {} bytes to fit afkd's 64 KiB \
-         plugin line — read the whole issue in Linear]",
+         plugin line; {rest}]",
         &text[..n],
         text.len()
     )
+}
+
+/// `unit` with its `task/README.md` entry a file afkd copies from the absolute path `path`,
+/// in place of the text it carried.
+pub(crate) fn with_brief_from(unit: &WireUnit, path: &str) -> WireUnit {
+    let mut unit = unit.clone();
+    for file in &mut unit.files {
+        if file.path == crate::TASK_FILE {
+            *file = WireFile::from_path(crate::TASK_FILE, path);
+        }
+    }
+    unit
 }
 
 /// The longest prefix of `text`, in bytes and at a char boundary, whose `line` is no longer
@@ -466,8 +484,10 @@ fn longest_fitting(text: &str, line: impl Fn(usize) -> String) -> Option<usize> 
 /// it can be, and only then the unit's `task/README.md` text too.
 ///
 /// Each cut keeps the longest prefix, at a char boundary, that still fits beside a trailer
-/// saying what was cut and where the whole issue is. `None` when not even both trailers
-/// alone fit, which only a unit whose *other* fields overflow can reach.
+/// saying what was cut and whether `task/README.md` holds it whole: a description cut beside
+/// a brief that stays whole (inline or a `from` file) says it does, a cut brief says the rest
+/// is not in the task folder. `None` when not even both trailers alone fit, which only a
+/// unit whose *other* fields overflow can reach.
 pub(crate) fn fit_poll(unit: &WireUnit) -> Option<Fitted> {
     let line = fire_line(unit);
     if line.len() <= MAX_REPLY {
@@ -478,24 +498,27 @@ pub(crate) fn fit_poll(unit: &WireUnit) -> Option<Fitted> {
         });
     }
     let description = &unit.fields.description;
-    let with_description = |n: usize| {
+    let has_brief = unit.files.iter().any(|f| f.path == crate::TASK_FILE);
+    let with_description = |n: usize, whole: bool| {
         let mut cut = unit.clone();
-        cut.fields.description = cut_text(description, n, "description");
+        cut.fields.description = cut_text(description, n, "description", whole);
         cut
     };
     let mut unit = unit.clone();
     let mut description_cut = false;
     if !description.is_empty() {
-        if let Some(n) = longest_fitting(description, |n| fire_line(&with_description(n))) {
+        if let Some(n) =
+            longest_fitting(description, |n| fire_line(&with_description(n, has_brief)))
+        {
             return Some(Fitted {
-                line: fire_line(&with_description(n)),
+                line: fire_line(&with_description(n, has_brief)),
                 description_cut: true,
                 brief_cut: false,
             });
         }
         // Not even the description's trailer alone fits beside the brief: keep the shorter of
         // the two, and cut the brief.
-        let bare = with_description(0);
+        let bare = with_description(0, false);
         if bare.fields.description.len() < description.len() {
             unit = bare;
             description_cut = true;
@@ -508,7 +531,7 @@ pub(crate) fn fit_poll(unit: &WireUnit) -> Option<Fitted> {
     let text = text.clone();
     let with_brief = |n: usize| {
         let mut cut = unit.clone();
-        cut.files[brief].source = FileSource::Text(cut_text(&text, n, "brief"));
+        cut.files[brief].source = FileSource::Text(cut_text(&text, n, "brief", false));
         fire_line(&cut)
     };
     let n = longest_fitting(&text, with_brief)?;
@@ -839,7 +862,7 @@ mod tests {
         let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
         let text = reply["unit"]["files"][0]["text"].as_str().unwrap();
         assert!(
-            text.ends_with("read the whole issue in Linear]"),
+            text.ends_with("plugin line; the rest is not in the task folder]"),
             "{}",
             &text[text.len() - 200..]
         );
@@ -878,10 +901,15 @@ mod tests {
             );
             let reply: serde_json::Value = serde_json::from_str(&fitted.line).unwrap();
             let field = reply["unit"]["fields"]["description"].as_str().unwrap();
+            let rest = if brief_cut {
+                "the rest is not in the task folder"
+            } else {
+                "task/README.md holds it whole"
+            };
             assert!(
                 field.ends_with(&format!(
                     "this description was cut at {} of {} bytes to fit afkd's 64 KiB plugin \
-                     line — read the whole issue in Linear]",
+                     line; {rest}]",
                     field.split("\n\n[afkd-linear:").next().unwrap().len(),
                     description.len()
                 )),
@@ -901,6 +929,31 @@ mod tests {
                 assert_eq!(text, brief, "{size}: the brief is whole");
             }
         }
+    }
+
+    /// A 100 KiB brief handed over as a `from` file leaves the line whole under
+    /// [`MAX_REPLY`]: nothing is cut, and the entry is the file's path. `with_brief_from`
+    /// leaves every other file alone.
+    #[test]
+    fn a_brief_given_as_a_file_fits_the_line_whole() {
+        let mut u = unit(&"看起来不对 🚨 — ".repeat(8_000));
+        u.files.push(WireFile::from_path(
+            "task/shot.png",
+            "/state/task-files/k/shot.png",
+        ));
+        assert!(fire_line(&u).len() > MAX_REPLY);
+        let from = with_brief_from(&u, "/state/task-files/k/README.md");
+        assert_eq!(from.files.len(), 2);
+        assert_eq!(from.files[1], u.files[1]);
+        let fitted = fit_poll(&from).expect("a path fits");
+        assert!(!fitted.brief_cut && !fitted.description_cut);
+        assert!(fitted.line.len() <= MAX_REPLY);
+        assert_eq!(fitted.line, fire_line(&from));
+        let reply: serde_json::Value = serde_json::from_str(&fitted.line).unwrap();
+        assert_eq!(
+            reply["unit"]["files"][0],
+            serde_json::json!({"path": "task/README.md", "from": "/state/task-files/k/README.md"})
+        );
     }
 
     /// A unit whose fields besides the brief overflow the line cannot be handed over at

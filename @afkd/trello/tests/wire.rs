@@ -1447,13 +1447,61 @@ fn an_oversized_brief_is_cut_to_fit_one_line() {
         &brief[..80]
     );
     assert!(
-        brief.ends_with("read the whole card with the trello skill]"),
+        brief.ends_with("to fit afkd's 64 KiB plugin line; the rest is not in the task folder]"),
         "{}",
         &brief[brief.len() - 200..]
     );
     assert!(plugin
         .stderr_soon("cut to fit")
         .contains(&format!("the brief for {SHORT_LINK} was cut to fit")));
+    plugin.finish();
+}
+
+/// With a directory to keep it in, the same 100 KiB description and a newest comment after
+/// it are handed over whole: the line fits, `task/README.md` is a `from` file, and that file
+/// holds the title and description first and the member's comment last.
+#[test]
+fn an_oversized_brief_is_handed_over_whole_as_a_file() {
+    let fake = FakeTrello::start();
+    fake.list("Up for Grabs");
+    fake.list("In Progress");
+    let phil = fake.member("phil", "Phil Ek");
+    let body = "看起来不对 🚨 — the retry path.\n".repeat(2_600);
+    assert!(body.len() > 100 * 1024);
+    let card = fake.card("Up for Grabs", SHORT_LINK, TITLE, &body);
+    let answer = "Use the key in `.env` — 「bokningar-s3」 🔑";
+    fake.comment(&card, &phil, answer, 30);
+    let state = TempDir::new("whole-brief");
+    let mut plugin = Plugin::armed_with(DEVELOP, OWNER, Some(state.path()), settings(&fake));
+    let line = plugin.call_raw(json!({"call": "poll"}));
+    assert!(line.len() <= MAX_LINE, "{}", line.len());
+    let reply: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(reply["fire"], true, "{}", plugin.stderr());
+    let unit = &reply["unit"];
+    let file = state
+        .path()
+        .join(format!("task-files/trello-{card}/README.md"));
+    assert_eq!(
+        unit["files"][0],
+        json!({"path": "task/README.md", "from": file.to_str().unwrap()}),
+        "{}",
+        plugin.stderr()
+    );
+    let whole = std::fs::read_to_string(&file).unwrap();
+    assert!(
+        whole.starts_with(&format!("{TITLE}\n\n看起来不对 🚨")),
+        "{}",
+        &whole[..80]
+    );
+    assert!(whole.contains(&body), "the description is whole");
+    assert!(
+        whole.ends_with(&format!("## New comments\n\n**Phil Ek:** {answer}\n")),
+        "{}",
+        &whole[whole.len() - 120..]
+    );
+    let finished = finish(&mut plugin, unit, "clean", facts("proceed", None));
+    assert_eq!(finished["ok"], true);
+    assert!(!file.exists(), "finish deletes the file");
     plugin.finish();
 }
 

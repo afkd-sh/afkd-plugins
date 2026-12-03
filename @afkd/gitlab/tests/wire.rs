@@ -864,13 +864,66 @@ fn an_oversized_brief_is_cut_to_fit_one_line() {
         &brief[..80]
     );
     assert!(
-        brief.ends_with("read the whole issue with the gitlab skill]"),
+        brief.ends_with("to fit afkd's 64 KiB plugin line; the rest is not in the task folder]"),
         "{}",
         &brief[brief.len() - 200..]
     );
     assert!(plugin
         .stderr_soon("cut to fit")
         .contains("the brief for acme/sub.group/widgets#7 was cut to fit"));
+    plugin.finish();
+}
+
+/// With a directory to keep it in, the same 100 KiB body is handed over whole: the line
+/// fits, `task/README.md` is a `from` file, and that file holds the title and the whole body,
+/// its last line included. A GitLab issue's brief carries no comments, so the body is the
+/// brief.
+#[test]
+fn an_oversized_brief_is_handed_over_whole_as_a_file() {
+    let fake = FakeGitlab::start(ME_ID, ME);
+    let body = format!(
+        "{}The last line, 「完」 🔚",
+        "看起来不对 🚨 — the retry path.\n".repeat(2_600)
+    );
+    assert!(body.len() > 100 * 1024);
+    fake.issue(PROJECT, 7, TITLE, &body, &["afkd::ready"], &[]);
+    let state = TempDir::new("whole-brief");
+    let mut plugin = Plugin::armed_in(settings(&fake), state.path());
+    let line = plugin.call_raw(json!({"call": "poll"}));
+    assert!(line.len() <= MAX_LINE, "{}", line.len());
+    let reply: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(reply["fire"], true, "{}", plugin.stderr());
+    let unit = reply["unit"].clone();
+    assert_eq!(unit["files"][0]["path"], "task/README.md");
+    assert_eq!(
+        unit["files"][0].as_object().unwrap().len(),
+        2,
+        "path and from"
+    );
+    let from = std::path::Path::new(unit["files"][0]["from"].as_str().unwrap());
+    assert!(
+        from.is_absolute() && from.starts_with(state.path()),
+        "{from:?}"
+    );
+    let whole = std::fs::read_to_string(from).unwrap();
+    assert!(
+        whole.starts_with(&format!("{TITLE}\n\n看起来不对 🚨")),
+        "{}",
+        &whole[..80]
+    );
+    assert!(whole.ends_with("The last line, 「完」 🔚"), "its last line");
+    assert!(whole.contains(&body), "the whole body");
+    assert!(!whole.contains("[afkd-gitlab:"), "nothing is cut");
+    let stderr = plugin.stderr_soon("handed over whole");
+    assert!(
+        stderr.contains(
+            "the brief for acme/sub.group/widgets#7 is over afkd's 64 KiB plugin line and is \
+             handed over whole as task/README.md"
+        ),
+        "{stderr}"
+    );
+    finish(&mut plugin, &unit, "clean", facts("proceed", None));
+    assert!(!from.exists(), "finish deletes the file");
     plugin.finish();
 }
 

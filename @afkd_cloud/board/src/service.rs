@@ -14,11 +14,20 @@
 //! takes the label off before it claims anything. A crashed run's label comes off through
 //! afkd's `release` of its journalled key at the next start.
 //!
+//! **A brief over afkd's line is handed over whole, from a file.** The brief at `task/README.md`
+//! is the card's description, checklist and every comment, the newest last, so cutting its end
+//! would drop the newest comments. When the poll line would be over afkd's 64 KiB, the brief is
+//! written whole as `README.md` into this plugin's own `task-files/<key>/` folder and handed over
+//! as a `from` entry, so the line carries a path; it is cut only when that file cannot be
+//! written. `finish`, `release` and a unit given back delete the folder.
+//!
 //! **Every call answers within [`CALL_BUDGET`].** afkd ends the service on a missed reply, so
 //! `poll` starts no new race with too little of it left, and every request is clipped to it.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -33,7 +42,7 @@ use crate::common::{Clock, Diag};
 use crate::owed::{Entry, Ledger};
 use crate::reads::{card_handle, no_list};
 use crate::settings::ServiceConfig;
-use crate::wire::{fit_poll, idle_line, Fitted, WireFile, WireUnit};
+use crate::wire::{fit_poll, idle_line, with_brief_from, FileSource, Fitted, WireFile, WireUnit};
 
 /// A race starts only with this much of the call's [`CALL_BUDGET`] left: ten seconds hold the
 /// settle and leave seven for the marker before it and the re-read and the label after it.
@@ -158,6 +167,8 @@ pub(crate) struct Service {
     cfg: ServiceConfig,
     id: Identity,
     ledger: Ledger,
+    /// The plugin's own directory, which holds the ledger and the `task-files/` it hands over.
+    state_dir: PathBuf,
     /// This child's own pid, which tells it from the siblings sharing its identity and its
     /// directory.
     pid: u32,
@@ -183,6 +194,7 @@ impl Service {
             cfg,
             id,
             ledger: Ledger::new(state_dir),
+            state_dir: state_dir.to_path_buf(),
             pid,
             connect,
             clock,
@@ -319,7 +331,7 @@ impl Service {
                 return idle_line();
             }
         };
-        let unit = WireUnit {
+        let mut unit = WireUnit {
             id: handle.id,
             key: handle.key.clone(),
             fields: handle.fields,
@@ -328,12 +340,20 @@ impl Service {
             seen: Vec::new(),
             me: self.id.owner.clone(),
             env: self.env(),
-            files: vec![WireFile {
-                path: crate::TASK_FILE.to_string(),
-                text: brief(&card, &comments),
-            }],
+            files: vec![WireFile::text(crate::TASK_FILE, brief(&card, &comments))],
         };
-        let line = match fit_poll(&unit) {
+        let mut fitted = fit_poll(&unit);
+        let mut whole = false;
+        if fitted.as_ref().is_some_and(|f| f.brief_cut) {
+            if let Some(from) = self.spill_brief(&unit) {
+                if let Some(refit) = fit_poll(&from) {
+                    (unit, fitted, whole) = (from, Some(refit), true);
+                } else {
+                    self.remove_task_files(&unit.key);
+                }
+            }
+        }
+        let line = match fitted {
             Some(Fitted {
                 line,
                 description_cut,
@@ -345,7 +365,12 @@ impl Service {
                          plugin line"
                     ));
                 }
-                if brief_cut {
+                if whole {
+                    self.diag.err(&format_args!(
+                        "the brief for #{number} is over afkd's 64 KiB plugin line and is \
+                         handed over whole as task/README.md"
+                    ));
+                } else if brief_cut {
                     self.diag.err(&format_args!(
                         "the brief for #{number} was cut to fit afkd's 64 KiB plugin line"
                     ));
@@ -353,6 +378,7 @@ impl Service {
                 line
             }
             None => {
+                self.remove_task_files(&unit.key);
                 self.give_back(
                     api,
                     number,
@@ -367,6 +393,64 @@ impl Service {
         ));
         self.live.insert(unit.key, Live { number, board });
         line
+    }
+
+    /// The folder this plugin keeps the files it hands the run of `key` in: `task-files/` under
+    /// its own directory, one folder per key, named file-safe.
+    fn task_files_dir(&self, key: &str) -> PathBuf {
+        self.state_dir.join("task-files").join(file_safe(key))
+    }
+
+    /// `unit` with its brief written whole as `README.md` in its [`task_files_dir`](
+    /// Self::task_files_dir) and handed over from there, so the line carries a path and not the
+    /// brief. `None`, diagnosed, when the file cannot be written: the caller cuts the brief
+    /// instead.
+    fn spill_brief(&self, unit: &WireUnit) -> Option<WireUnit> {
+        let brief = unit.files.iter().find(|f| f.path == crate::TASK_FILE)?;
+        let FileSource::Text(text) = &brief.source else {
+            return None;
+        };
+        let dir = self.task_files_dir(&unit.key);
+        let path = dir.join("README.md");
+        let temp = dir.join(format!("README.md.{}.tmp", self.pid));
+        let written = (|| {
+            fs::create_dir_all(&dir)?;
+            let put = (|| {
+                let mut file = File::create(&temp)?;
+                file.write_all(text.as_bytes())?;
+                file.sync_all()?;
+                fs::rename(&temp, &path)
+            })();
+            if put.is_err() {
+                let _ = fs::remove_file(&temp);
+            }
+            put
+        })();
+        match written {
+            Ok(()) => Some(with_brief_from(unit, &path.to_string_lossy())),
+            Err(e) => {
+                self.diag.err(&format_args!(
+                    "the brief for #{} is not written whole, {} cannot be written — {e}",
+                    unit.id,
+                    path.display()
+                ));
+                None
+            }
+        }
+    }
+
+    /// Delete the folder [`task_files_dir`](Self::task_files_dir) names for `key`, with what it
+    /// holds. A folder that is not there is nothing to delete; any other failure is diagnosed.
+    fn remove_task_files(&self, key: &str) {
+        let dir = self.task_files_dir(key);
+        match fs::remove_dir_all(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => self.diag.err(&format_args!(
+                "cannot delete the task files of {key}, {}: {e}",
+                dir.display()
+            )),
+        }
     }
 
     /// Take the label back off a card that cannot be handed over, and say why.
@@ -413,6 +497,7 @@ impl Service {
     /// be written down is `held`: afkd keeps the journal entry and sends `release` for its key
     /// on a later beat, which takes the label off.
     pub(crate) fn finish(&mut self, key: &str, outcome: Option<&str>) -> String {
+        self.remove_task_files(key);
         let Some(live) = self.live.remove(key) else {
             self.diag.err(&format_args!(
                 "finish for {key}, which this plugin holds no claim on"
@@ -451,6 +536,7 @@ impl Service {
     /// the key), and `null` for a key that is no key of this board.
     pub(crate) fn release(&mut self, key: &str) -> String {
         self.live.remove(key);
+        self.remove_task_files(key);
         let reply = |released: serde_json::Value| json!({ "released": released }).to_string();
         let Some((board_id, card_uuid)) = parse_key(key) else {
             self.diag.err(&format_args!(
@@ -514,6 +600,20 @@ struct Claimed {
     comments: Vec<CommentAnswer>,
 }
 
+/// `key` as one file name: everything but ASCII letters, digits, `_` and `-` becomes `-`, so
+/// `afkd_board:<board>/<card>` is one folder and no key reaches outside the task-files folder.
+fn file_safe(key: &str) -> String {
+    key.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
 /// Whether the board's refusal `error` says the card is gone, which nothing more can be owed
 /// to.
 fn is_gone(error: &str) -> bool {
@@ -521,7 +621,8 @@ fn is_gone(error: &str) -> bool {
 }
 
 /// The brief afkd lays at `task/README.md`: the card's title and place, its description, its
-/// checklist and its comments, claim markers left out.
+/// checklist and its comments, claim markers left out, newest comment last. It is as long as the
+/// card is; over afkd's line it travels as a file ([`Service::spill_brief`]), not inline.
 fn brief(card: &CardAnswer, comments: &[CommentAnswer]) -> String {
     let mut text = format!("# #{} {}\n\n{}\n", card.number, card.title, card.url);
     text.push_str(&format!("\nList: {}\n", card.list));
