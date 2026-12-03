@@ -71,7 +71,7 @@ ops :: service(telegram) {
   }
 
   on_run proc(run: afkd.Run, message: telegram.Message) {
-    match helper(
+    match ask helper(
       "Do what #{message.sender_name} asks in #{run.scratch_dir}/task/README.md, and answer them with the telegram skill's reply.py.",
     ) {
       Ok(_) => { }

@@ -256,7 +256,7 @@ requirement remains:
 
     work_dir "/srv/acme/widgets"
     on_run proc(run: afkd.Run, issue: gitea.Issue) {
-      match fixer("fix the issue; run the gitea skill's ask action if unclear") {
+      match ask fixer("fix the issue; run the gitea skill's ask action if unclear") {
         Ok(_) => { }
         Err(e) => fail(e.message)
       }

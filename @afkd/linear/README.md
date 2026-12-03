@@ -491,7 +491,7 @@ widgets :: service(linear) {
 
   work_dir "/srv/acme/widgets"
   on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {
-    _ = builder("build the issue; ask through the linear skill if unclear")
+    _ = ask builder("build the issue; ask through the linear skill if unclear")
     if fs.is_file("#{run.scratch_dir}/park") { fail("parked: awaiting a human reply") }
     // reviewer and commit steps below never run when the agent asked
   }

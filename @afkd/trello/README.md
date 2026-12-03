@@ -569,7 +569,7 @@ widgets :: service(trello) {
 
   work_dir "/srv/acme/widgets"
   on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {
-    match builder("build the card; ask through the trello skill if unclear") {
+    match ask builder("build the card; ask through the trello skill if unclear") {
       Ok(_) => { }
       Err(e) => fail(e.message)
     }
