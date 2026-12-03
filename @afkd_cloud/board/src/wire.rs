@@ -89,8 +89,51 @@ pub(crate) struct WireUnit {
 /// One file of the attempt's scratch layout, as data: afkd writes it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct WireFile {
+    /// Where it lands, under `task/`.
     pub(crate) path: String,
-    pub(crate) text: String,
+    #[serde(flatten)]
+    pub(crate) source: FileSource,
+}
+
+/// Where afkd gets a file's bytes: the text the reply carries, or a file on this machine it
+/// copies in byte for byte on each attempt.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum FileSource {
+    /// Inline text.
+    Text(String),
+    /// The absolute path of a file to copy.
+    From(String),
+}
+
+impl WireFile {
+    /// A file at `path` holding `text`.
+    pub(crate) fn text(path: impl Into<String>, text: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            source: FileSource::Text(text.into()),
+        }
+    }
+
+    /// A file at `path` that afkd copies from the absolute path `from`.
+    pub(crate) fn from_path(path: impl Into<String>, from: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            source: FileSource::From(from.into()),
+        }
+    }
+}
+
+/// `unit` with its `task/README.md` entry a file afkd copies from the absolute path `path`, in
+/// place of the text it carried.
+pub(crate) fn with_brief_from(unit: &WireUnit, path: &str) -> WireUnit {
+    let mut unit = unit.clone();
+    for file in &mut unit.files {
+        if file.path == crate::TASK_FILE {
+            *file = WireFile::from_path(crate::TASK_FILE, path);
+        }
+    }
+    unit
 }
 
 /// The `poll` reply that hands `unit` over, serialized.
@@ -161,11 +204,17 @@ pub(crate) struct Fitted {
 }
 
 /// `text`'s first `n` bytes and the trailer saying that `what` was cut there, of how many
-/// bytes, and where the whole card is.
-fn cut_text(text: &str, n: usize, what: &str) -> String {
+/// bytes, and where the rest is: in `task/README.md` when `whole` (the brief is handed over
+/// whole), else nowhere in the task folder.
+fn cut_text(text: &str, n: usize, what: &str, whole: bool) -> String {
+    let rest = if whole {
+        "task/README.md holds it whole"
+    } else {
+        "the rest is not in the task folder"
+    };
     format!(
-        "{}\n\n[afkd_board: this {what} was cut at {n} of {} bytes to fit afkd's 64 KiB plugin \
-         line — read the whole card with the afkd_board skill]",
+        "{}\n\n[afkd_board: this {what} was cut at {n} of {} bytes to fit afkd's 64 KiB \
+         plugin line; {rest}]",
         &text[..n],
         text.len()
     )
@@ -205,8 +254,10 @@ fn longest_fitting(text: &str, line: impl Fn(usize) -> String) -> Option<usize> 
 /// and only then the unit's `task/README.md` text too.
 ///
 /// Each cut keeps the longest prefix, at a char boundary, that still fits beside a trailer
-/// saying what was cut and where the whole card is. `None` when not even both trailers alone
-/// fit, which only a unit whose *other* fields overflow can reach.
+/// saying what was cut and whether `task/README.md` holds it whole: a description cut beside a
+/// brief that stays whole (inline or a `from` file) says it does, a cut brief says the rest is
+/// not in the task folder. `None` when not even both trailers alone fit, which only a unit
+/// whose *other* fields overflow can reach, or whose `from` brief still leaves it over.
 pub(crate) fn fit_poll(unit: &WireUnit) -> Option<Fitted> {
     let line = fire_line(unit);
     if line.len() <= MAX_REPLY {
@@ -217,34 +268,40 @@ pub(crate) fn fit_poll(unit: &WireUnit) -> Option<Fitted> {
         });
     }
     let description = &unit.fields.description;
-    let with_description = |n: usize| {
+    let has_brief = unit.files.iter().any(|f| f.path == crate::TASK_FILE);
+    let with_description = |n: usize, whole: bool| {
         let mut cut = unit.clone();
-        cut.fields.description = cut_text(description, n, "description");
+        cut.fields.description = cut_text(description, n, "description", whole);
         cut
     };
     let mut unit = unit.clone();
     let mut description_cut = false;
     if !description.is_empty() {
-        if let Some(n) = longest_fitting(description, |n| fire_line(&with_description(n))) {
+        if let Some(n) =
+            longest_fitting(description, |n| fire_line(&with_description(n, has_brief)))
+        {
             return Some(Fitted {
-                line: fire_line(&with_description(n)),
+                line: fire_line(&with_description(n, has_brief)),
                 description_cut: true,
                 brief_cut: false,
             });
         }
         // Not even the description's trailer alone fits beside the brief: keep the shorter of
         // the two, and cut the brief.
-        let bare = with_description(0);
+        let bare = with_description(0, false);
         if bare.fields.description.len() < description.len() {
             unit = bare;
             description_cut = true;
         }
     }
     let brief = unit.files.iter().position(|f| f.path == crate::TASK_FILE)?;
-    let text = unit.files[brief].text.clone();
+    let FileSource::Text(text) = &unit.files[brief].source else {
+        return None;
+    };
+    let text = text.clone();
     let with_brief = |n: usize| {
         let mut cut = unit.clone();
-        cut.files[brief].text = cut_text(&text, n, "brief");
+        cut.files[brief].source = FileSource::Text(cut_text(&text, n, "brief", false));
         fire_line(&cut)
     };
     let n = longest_fitting(&text, with_brief)?;
@@ -311,10 +368,7 @@ mod tests {
             seen: vec![],
             me: "afkd-4242".into(),
             env: BTreeMap::from([("AFKD_BOARD_URL".to_string(), "http://x".to_string())]),
-            files: vec![WireFile {
-                path: crate::TASK_FILE.into(),
-                text: text.into(),
-            }],
+            files: vec![WireFile::text(crate::TASK_FILE, text)],
         }
     }
 
@@ -419,7 +473,7 @@ mod tests {
         let reply: Value = serde_json::from_str(&fitted.line).unwrap();
         let text = reply["unit"]["files"][0]["text"].as_str().unwrap();
         assert!(
-            text.ends_with("read the whole card with the afkd_board skill]"),
+            text.ends_with("plugin line; the rest is not in the task folder]"),
             "{}",
             &text[text.len() - 120..]
         );
@@ -445,7 +499,75 @@ mod tests {
         let reply: Value = serde_json::from_str(&fitted.line).unwrap();
         let cut = reply["unit"]["fields"]["description"].as_str().unwrap();
         assert!(cut.contains("this description was cut at"), "{cut}");
+        assert!(
+            cut.ends_with("plugin line; task/README.md holds it whole]"),
+            "{cut}"
+        );
         assert_eq!(reply["unit"]["files"][0]["text"], "short brief");
+    }
+
+    /// A brief handed over as a `from` file is as whole as an inline one: a description cut
+    /// beside it says `task/README.md` holds it whole.
+    #[test]
+    fn a_description_cut_beside_a_from_brief_says_the_file_holds_it_whole() {
+        let description = "看起来不对 🚨 — ".repeat(8_000);
+        let u = with_brief_from(
+            &unit_with(&description, "short brief"),
+            "/state/task-files/k/README.md",
+        );
+        let fitted = fit_poll(&u).expect("the cut fits");
+        assert!(fitted.description_cut && !fitted.brief_cut);
+        let reply: Value = serde_json::from_str(&fitted.line).unwrap();
+        assert!(reply["unit"]["fields"]["description"]
+            .as_str()
+            .unwrap()
+            .ends_with("plugin line; task/README.md holds it whole]"));
+        assert_eq!(
+            reply["unit"]["files"][0],
+            json!({"path": "task/README.md", "from": "/state/task-files/k/README.md"})
+        );
+    }
+
+    /// A file serializes as its path and exactly one source: `text` for inline text, `from`
+    /// for a file afkd copies in.
+    #[test]
+    fn a_file_serializes_with_one_source() {
+        assert_eq!(
+            serde_json::to_value(WireFile::text("task/README.md", "# 修复")).unwrap(),
+            json!({"path": "task/README.md", "text": "# 修复"})
+        );
+        assert_eq!(
+            serde_json::to_value(WireFile::from_path(
+                "task/README.md",
+                "/s/task-files/k/README.md"
+            ))
+            .unwrap(),
+            json!({"path": "task/README.md", "from": "/s/task-files/k/README.md"})
+        );
+    }
+
+    /// `with_brief_from` swaps only the brief's entry for a `from` one, and a 100 KiB brief
+    /// handed over that way fits the line whole, uncut.
+    #[test]
+    fn a_brief_given_as_a_file_fits_the_line_whole() {
+        let mut u = unit_with("It retries forever.", &"看起来不对 🚨 — ".repeat(8_000));
+        u.files.push(WireFile::from_path(
+            "task/shot.png",
+            "/s/task-files/k/shot.png",
+        ));
+        assert!(fire_line(&u).len() > MAX_REPLY);
+        let from = with_brief_from(&u, "/s/task-files/k/README.md");
+        assert_eq!(from.files.len(), 2);
+        assert_eq!(from.files[1], u.files[1]);
+        let fitted = fit_poll(&from).expect("a path fits");
+        assert!(!fitted.brief_cut && !fitted.description_cut);
+        assert!(fitted.line.len() <= MAX_REPLY);
+        let reply: Value = serde_json::from_str(&fitted.line).unwrap();
+        assert_eq!(
+            reply["unit"]["files"][0],
+            json!({"path": "task/README.md", "from": "/s/task-files/k/README.md"})
+        );
+        assert_eq!(fitted.line, fire_line(&from));
     }
 
     /// A description repeated whole in the brief, over the line together: the description is cut

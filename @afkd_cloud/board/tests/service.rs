@@ -239,6 +239,64 @@ fn the_unit_is_the_card_handle_with_its_env_and_brief() {
     no_invalid(&fake);
 }
 
+/// A card whose description and comments come to more than afkd's 64 KiB line is handed over
+/// whole as a file in the plugin's own task-files folder, the newest comment in it; the line
+/// still fits and names no skill, and `finish` deletes the folder.
+#[test]
+fn a_brief_over_the_line_is_handed_over_whole_as_a_file() {
+    let fake = world();
+    fake.card(NewCard {
+        description: "看起来不对 🚨 — the retry path.\n".repeat(1_000),
+        ..NewCard::new("Todo", "Big")
+    });
+    for i in 0..60 {
+        fake.comment(
+            1,
+            &format!("note {i}: {}", "y".repeat(1_000)),
+            "Ed",
+            false,
+            None,
+            60 + i,
+        );
+    }
+    fake.comment(1, "the newest answer 🚨", "Ed", false, None, 600);
+    let dir = TempDir::new("spill");
+    let mut plugin = armed(&fake, dir.path(), "afkd-1", json!("Todo"), json!({}));
+    let line = plugin.call_raw(json!({"call": "poll"}));
+    assert!(line.len() < 64 * 1024, "{} bytes", line.len());
+    assert!(!line.contains("afkd_board skill"));
+    let reply = reply_of(&line, MAX_CALL_LINE);
+    let unit = &reply["unit"];
+    let file = &unit["files"][0];
+    assert_eq!(file["path"], "task/README.md");
+    assert!(file.get("text").is_none());
+    let from = std::path::PathBuf::from(file["from"].as_str().expect("a from entry"));
+    let folder = dir.path().join("task-files");
+    assert_eq!(from.parent().unwrap().parent().unwrap(), folder);
+    let whole = std::fs::read_to_string(&from).unwrap();
+    assert!(whole.contains("the retry path."));
+    assert!(whole.contains("note 59: "));
+    assert!(
+        whole.trim_end().ends_with("the newest answer 🚨"),
+        "{}",
+        &whole[whole.len() - 80..]
+    );
+    assert!(
+        !unit["fields"]["description"]
+            .as_str()
+            .unwrap()
+            .contains("was cut at"),
+        "the description alone fits the line"
+    );
+
+    let finished = plugin.call_raw(json!({"call": "finish", "id": "1", "key": unit["key"],
+                                          "outcome": "clean", "facts": {"signal": "proceed"}}));
+    assert_eq!(reply_of(&finished, MAX_CALL_LINE), json!({"ok": true}));
+    assert!(!from.exists(), "finish deletes the task files");
+    plugin.finish();
+    no_invalid(&fake);
+}
+
 /// `only_blocked false` passes over a blocked card, left out the service claims it, and `true`
 /// claims only a blocked one.
 #[test]
