@@ -269,8 +269,12 @@ enum ParkScan {
     Claimed(Box<Unit>),
     /// The scan ran past its budget: the beat ends idle, and the rest waits.
     Spent,
-    /// Nothing parked, or nothing answered: fall through to the `claim_from` scan.
-    Nothing,
+    /// Nothing parked, or nothing answered: fall through to the `claim_from` scan. The
+    /// sweep is the one path that takes an answered parked card back, and the list scan
+    /// steps over an unanswered one whoever parked it. Carries afkd's own member id as
+    /// the sweep resolved it, for that scan's reply test: `None` when nothing was
+    /// badged, so nothing was resolved.
+    Nothing(Option<String>),
 }
 
 /// Who this kind is, as `hello` says: on the **board** (`owner`, the per-process string
@@ -514,6 +518,11 @@ impl TrelloUnits {
     /// ([`parked_elsewhere`](Self::parked_elsewhere)); a card naming a service off the
     /// roster is an orphan, taken over with one narrated line.
     ///
+    /// This is the one path that takes an answered parked card back: the `claim_from`
+    /// scan that follows steps over an unanswered one, whoever parked it. The scan hands
+    /// that scan the self member id it resolved ([`ParkScan::Nothing`]), so a poll makes
+    /// no second `/members/me` call.
+    ///
     /// A card claimed here goes back, on a put-back, to the list it sat in when that is
     /// one of `claim_from`'s, and otherwise to the first
     /// ([`sweep_source`](Self::sweep_source)).
@@ -531,7 +540,7 @@ impl TrelloUnits {
             .map(|c| c.id)
             .collect();
         if badged.is_empty() {
-            return Ok(ParkScan::Nothing);
+            return Ok(ParkScan::Nothing(None));
         }
         // afkd's own member id, resolved **lazily** — only once something is badged,
         // which is what keeps the idle beat at exactly one added request. Without it
@@ -610,7 +619,7 @@ impl TrelloUnits {
                 ClaimRound::Lost => continue,
             }
         }
-        Ok(ParkScan::Nothing)
+        Ok(ParkScan::Nothing(Some(me)))
     }
 
     /// The `claim_from` list a card the sweep claims returns to: the later list it sits
@@ -683,8 +692,11 @@ impl TrelloUnits {
     /// board exactly what it always did. The gates run strictly before the claim comment
     /// is posted, so a skipped card is never commented on. A card carrying a live
     /// `[afkd-claim]` is someone's work in flight and is stepped over; a badged card
-    /// another live service parked is stepped over too. A race lost despite that does
-    /// not end the poll: the scan resumes at the next candidate.
+    /// nobody has answered since its park is stepped over too, silently and whoever
+    /// parked it, this service included: the sweep is the one path that takes an
+    /// answered parked card back. A badged card another live service parked is stepped
+    /// over as well. A race lost despite that does not end the poll: the scan resumes at
+    /// the next candidate.
     ///
     /// The whole scan runs under [`ScanBudget`]: past it, the beat ends idle and the rest
     /// of the list waits for the next poll. So it does, before a claim is posted, once
@@ -699,11 +711,13 @@ impl TrelloUnits {
         // Parked work first: a card whose question a human has answered is more due than
         // anything queued behind it. Nothing badged falls straight through, one board
         // read the poorer.
-        match self.scan_parked(diag, clock, &budget)? {
+        // The sweep's own member id rides along, so the reply test below costs no second
+        // `/members/me`; it is `None` when nothing was badged, and then resolved lazily.
+        let mut me = match self.scan_parked(diag, clock, &budget)? {
             ParkScan::Claimed(unit) => return Ok(Some(*unit)),
             ParkScan::Spent => return Ok(None),
-            ParkScan::Nothing => {}
-        }
+            ParkScan::Nothing(me) => me,
+        };
         let sources = self.sources()?;
         // Each gate's identities, resolved once per poll and never per card or per list:
         // after the first list read, where a lone list has always asked for them.
@@ -775,6 +789,22 @@ impl TrelloUnits {
                 // Parked, and somebody else's: leave the badge on it, silently.
                 if badged && comments.is_some_and(|cs| self.parked_elsewhere(cs)) {
                     continue;
+                }
+                // Parked and nobody has answered since: whoever parked it, it waits for a
+                // reply, as the sweep leaves it. The sweep takes it back once answered.
+                if badged {
+                    if let Some(cs) = comments {
+                        let me = match &me {
+                            Some(me) => me,
+                            None => me.insert(
+                                self.board
+                                    .resolve_member(&self.board_id, &MemberRef::SelfMember)?,
+                            ),
+                        };
+                        if feedback_comments(cs, me).is_empty() {
+                            continue;
+                        }
+                    }
                 }
                 if let (Some(gate), Some(cs)) = (discuss, comments) {
                     if !discuss_tail_passes(cs, gate) {
@@ -6672,6 +6702,20 @@ mod tests {
             .seed_comment_by("parked", "ask", PARK_QUESTION, SELF_ID, 200);
         h.board.set_clock(1000);
 
+        // Unanswered: stepped over, and left exactly as it was.
+        let before = h.board.comments_on("parked");
+        assert_eq!(h.poll_claim(), None);
+        assert_eq!(h.board.comments_on("parked"), before);
+        assert!(is_badged(&h.board, "parked"));
+        assert!(!h
+            .board
+            .actions()
+            .iter()
+            .any(|a| matches!(a, Action::RemoveLabel { .. })));
+
+        // Answered: claimed once, and unbadged once.
+        h.board
+            .seed_comment_named("parked", "reply", PARK_REPLY, "mem-phil", "Phil Ek", 2000);
         assert_eq!(h.poll_claim().as_deref(), Some("parked"));
         assert_eq!(
             h.board
@@ -6693,6 +6737,65 @@ mod tests {
             1,
         );
         assert!(!is_badged(&h.board, "parked"));
+    }
+
+    /// A labelled card in `Up for Grabs` that the service claims, parks through `ask`, and
+    /// that stays in `claim_from` with its label: it waits for a reply, then is taken back.
+    fn park_then_wait_for_a_reply(cfg: BoardConfig) {
+        let h = Harness::new(cfg, "me");
+        seed_park_board(&h.board);
+        h.board.seed_card_label("card1", "Redo");
+
+        // Claimed and parked, but not moved: it stays in `Up for Grabs`.
+        let unit = h.poll().expect("claimed");
+        assert_eq!(unit.card.id, "card1");
+        let run = h.run(&unit, 2, ask(&h.board, "card1", fault("parked")));
+        assert_eq!(run.outcome, UnitOutcome::Park);
+        assert!(is_badged(&h.board, "card1"));
+        assert!(h
+            .board
+            .comments_on("card1")
+            .iter()
+            .any(|c| is_park(&c.text)));
+
+        // Nobody has answered: every poll after it claims nothing and writes nothing.
+        let comments = h.board.comments_on("card1");
+        let writes = h.board.actions().len();
+        for _ in 0..2 {
+            assert_eq!(h.poll_claim(), None);
+            assert_eq!(h.board.comments_on("card1"), comments);
+            assert_eq!(h.board.actions().len(), writes);
+            assert!(is_badged(&h.board, "card1"));
+            assert!(h
+                .board
+                .comments_on("card1")
+                .iter()
+                .any(|c| is_park(&c.text)));
+        }
+
+        // A human answers: the next poll takes it back, and the badge and marker come off.
+        h.board
+            .seed_comment_named("card1", "reply", PARK_REPLY, "mem-phil", "Phil Ek", 2000);
+        assert_eq!(h.poll_claim().as_deref(), Some("card1"));
+        assert!(!is_badged(&h.board, "card1"));
+        assert!(h
+            .board
+            .comments_on("card1")
+            .iter()
+            .all(|c| !is_park(&c.text)));
+    }
+
+    #[test]
+    fn a_parked_card_in_claim_from_waits_for_a_reply() {
+        park_then_wait_for_a_reply(labelled_cfg("Redo"));
+    }
+
+    #[test]
+    fn a_parked_card_in_claim_from_waits_for_a_reply_under_discuss_with() {
+        park_then_wait_for_a_reply(BoardConfig {
+            only_labels: Some(vec!["Redo".to_string()]),
+            ..discuss_cfg(DiscussWith::Anyone)
+        });
     }
 
     // --- Park ownership: a parked card goes back to the service that parked it ---
@@ -7017,8 +7120,8 @@ mod tests {
         assert!(!discuss_tail_passes(&unanswered, &gate));
     }
 
-    /// A badged, unanswered card at the head of `claim_from`, with `marker` under it: the
-    /// sweep stops at its feedback gate, so only the list scan can reach it.
+    /// A badged, unanswered card at the head of `claim_from`, with `marker` under it: both
+    /// scans step over it until [`answer_parked_card`] gives it a human reply.
     fn badged_card_in_claim_from(board: &MockBoard, marker: Option<&str>) {
         board.add_list("Up for Grabs");
         board.add_list("In Progress");
@@ -7029,6 +7132,11 @@ mod tests {
             board.seed_comment_by("parked", "park", marker, SELF_ID, 220);
         }
         board.set_clock(1000);
+    }
+
+    /// A human's reply on the parked card, after every word afkd wrote on it.
+    fn answer_parked_card(board: &MockBoard) {
+        board.seed_comment_named("parked", "reply", PARK_REPLY, "mem-phil", "Phil Ek", 2000);
     }
 
     #[test]
@@ -7077,6 +7185,14 @@ mod tests {
             );
             badged_card_in_claim_from(&h.board, Some(&park_text(parked_by)));
 
+            // Unanswered: stepped over, whichever spelling parked it, and left as it was.
+            let before = h.board.comments_on("parked");
+            assert_eq!(h.poll_claim(), None, "{parked_by}");
+            assert_eq!(h.board.comments_on("parked"), before, "{parked_by}");
+            assert!(is_badged(&h.board, "parked"), "{parked_by}");
+
+            // Answered: claimed, and the badge and marker come off.
+            answer_parked_card(&h.board);
             assert_eq!(h.poll_claim().as_deref(), Some("parked"), "{parked_by}");
             assert!(!is_badged(&h.board, "parked"), "{parked_by}");
             assert!(h
@@ -7097,6 +7213,7 @@ mod tests {
             &[TEST_SERVICE, OTHER_SERVICE],
         );
         badged_card_in_claim_from(&h.board, None);
+        answer_parked_card(&h.board);
 
         assert_eq!(h.poll_claim().as_deref(), Some("parked"));
         assert!(!is_badged(&h.board, "parked"));
@@ -7128,6 +7245,7 @@ mod tests {
                     h.board
                         .seed_comment_by("parked", id, &park_text(service), SELF_ID, at);
                 }
+                answer_parked_card(&h.board);
 
                 let label = format!("newest {newest}, board order first={}", first.1);
                 assert_eq!(
@@ -7165,16 +7283,26 @@ mod tests {
             .board
             .seed_comment_named("parked", "reply", PARK_REPLY, "mem-phil", "Phil Ek", 300);
 
-        // Route 2 — the ordinary list scan: unanswered, sitting in `claim_from`.
+        // Route 2 — the ordinary list scan: answered, sitting in `claim_from`, and the
+        // sweep's `read card` fails, so only the list scan can take it. `read card
+        // fields`, the claim's own read of the handle, is a different stage and works.
         let scanned = Harness::as_service(
             Arc::new(MockBoard::new()),
             cfg(),
             two_service_identity(TEST_SERVICE),
         );
         badged_card_in_claim_from(&scanned.board, Some(&park_text(gone)));
+        answer_parked_card(&scanned.board);
+        scanned.board.fail("read card");
 
         let mut lines = Vec::new();
-        for h in [&swept, &scanned] {
+        for (h, errs) in [
+            (&swept, Vec::new()),
+            (
+                &scanned,
+                vec!["trello read card: no response (mock failure)".to_string()],
+            ),
+        ] {
             assert_eq!(h.poll_claim().as_deref(), Some("parked"));
             let handovers: Vec<String> = h
                 .diag
@@ -7183,7 +7311,7 @@ mod tests {
                 .filter(|l| l.contains("no longer runs"))
                 .collect();
             assert_eq!(handovers.len(), 1, "{:?}", h.diag.narrated());
-            assert!(h.diag.errs().is_empty(), "{:?}", h.diag.errs());
+            assert_eq!(h.diag.errs(), errs);
             lines.push(handovers.into_iter().next().unwrap());
         }
         assert_eq!(lines[0], lines[1], "one line, not two spellings");
@@ -7223,17 +7351,19 @@ mod tests {
             .board
             .seed_comment_by("card1", "park", &park_text(TEST_SERVICE), SELF_ID, 200);
         badged.board.set_clock(1000);
-        assert_eq!(badged.poll_claim().as_deref(), Some("card1"));
+        // The unanswered `card1` is stepped over and `card2` is claimed.
+        assert_eq!(badged.poll_claim().as_deref(), Some("card2"));
+        let calls = badged.board.calls();
+        let count = |stage: &str| calls.iter().filter(|c| **c == stage).count();
         assert_eq!(
-            badged
-                .board
-                .calls()
-                .iter()
-                .filter(|c| **c == "read comments")
-                .count(),
+            count("resolve member"),
+            1,
+            "the sweep's, reused by the list scan: {calls:?}"
+        );
+        assert_eq!(
+            count("read comments"),
             2,
-            "the ownership read, then the claim's re-read: {:?}",
-            badged.board.calls()
+            "the reply test on `card1`, then the claim's re-read of `card2`: {calls:?}"
         );
     }
 
