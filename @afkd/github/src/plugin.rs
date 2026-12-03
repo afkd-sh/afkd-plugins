@@ -44,7 +44,7 @@ use serde_json::{json, Map, Value};
 
 use crate::claim::is_claim;
 use crate::client::{Github, GithubClient};
-use crate::common::{file_safe, Clock, Diag, StderrDiag, SystemClock, CALL_BUDGET};
+use crate::common::{file_safe, write_whole, Clock, Diag, StderrDiag, SystemClock, CALL_BUDGET};
 use crate::file::fetch_files;
 use crate::issue::IssueUnits;
 use crate::kind::{ClaimedUnit, Units};
@@ -53,7 +53,11 @@ use crate::outbox::{named, Outbox, Write};
 use crate::pr::PrUnits;
 use crate::rfc3339::format_utc;
 use crate::settings::{issue_config, pr_review_config, GithubConfig};
-use crate::wire::{fire_line, fit_comments, fit_poll, Request, WireComment, MAX_REPLY, PROTO};
+use crate::wire::{
+    fire_line, fit_comments, fit_poll, with_brief_from, FileSource, Request, WireComment, WireUnit,
+    MAX_REPLY, PROTO,
+};
+use crate::TASK_FILE;
 
 /// The issue kind, the plugin's main one: `service(github)` in a config.
 pub(crate) const ISSUE_KIND: &str = "issue";
@@ -330,6 +334,41 @@ impl<K: Units> Armed<K> {
             .map(|state_dir| task_files_dir(state_dir, key))
     }
 
+    /// Write the brief of `wire`, whole, as `README.md` in the unit's
+    /// [`task_files_dir`](Self::task_files_dir) (no download is ever named so), and return
+    /// `wire` with its `task/README.md` entry a `from` that file, for a brief over afkd's
+    /// plugin line. `None`, with why said, when there is no `state_dir`, the unit has no
+    /// brief text, or the file cannot be written; the caller cuts the brief instead.
+    fn spill_brief(&self, wire: &WireUnit, diag: &dyn Diag) -> Option<WireUnit> {
+        let Some(dir) = self.task_files_dir(&wire.key) else {
+            diag.err(&format_args!(
+                "the brief for {} is not written whole: afkd sent no state_dir",
+                wire.thread
+            ));
+            return None;
+        };
+        let Some(FileSource::Text(text)) = wire
+            .files
+            .iter()
+            .find(|f| f.path == TASK_FILE)
+            .map(|f| &f.source)
+        else {
+            return None;
+        };
+        let path = dir.join("README.md");
+        if let Err(e) =
+            std::fs::create_dir_all(&dir).and_then(|()| write_whole(&path, text.as_bytes(), 0o600))
+        {
+            diag.err(&format_args!(
+                "the brief for {} is not written whole, {} cannot be written — {e}",
+                wire.thread,
+                path.display()
+            ));
+            return None;
+        }
+        Some(with_brief_from(wire, &path.to_string_lossy()))
+    }
+
     /// Delete the folder of the files the unit under `key` was handed over with, if there is
     /// one. One that cannot be deleted is said and left.
     fn remove_task_files(&self, key: &str, diag: &dyn Diag) {
@@ -408,6 +447,18 @@ impl<K: Units> Service for Armed<K> {
         let whole = fire_line(&wire);
         let line = if whole.len() <= MAX_REPLY {
             whole
+        } else if let Some(line) = self
+            .spill_brief(&wire, diag)
+            .map(|spilled| fire_line(&spilled))
+            .filter(|line| line.len() <= MAX_REPLY)
+        {
+            // The whole brief is a file in the task folder, and the line carries its path.
+            diag.err(&format_args!(
+                "the brief for {} is over afkd's 64 KiB plugin line and is handed over whole \
+                 as task/README.md",
+                unit.thread()
+            ));
+            line
         } else if let Some(cut) = fit_poll(&wire) {
             diag.err(&format_args!(
                 "the brief for {} was cut to fit afkd's 64 KiB plugin line",
@@ -1185,13 +1236,99 @@ mod tests {
         assert_eq!(reply["fire"], true);
         let brief = reply["unit"]["files"][0]["text"].as_str().unwrap();
         assert!(
-            brief.ends_with("read the whole issue with the github skill]"),
+            brief.ends_with("plugin line; the rest is not in the task folder]"),
             "{}",
             &brief[brief.len() - 120..]
         );
+        // Afkd sent no directory to hand the brief over whole in, and that is said first.
         assert_eq!(
             f.diag.lines(),
-            ["the brief for acme/widgets#7 was cut to fit afkd's 64 KiB plugin line"]
+            [
+                "the brief for acme/widgets#7 is not written whole: afkd sent no state_dir",
+                "the brief for acme/widgets#7 was cut to fit afkd's 64 KiB plugin line"
+            ]
+        );
+    }
+
+    /// An armed fixture whose issue #7 has a 100 KiB body, in the plugin directory
+    /// `state_dir`.
+    fn armed_with_a_long_issue(state_dir: &Path, body: &str) -> Fixture {
+        let mut f = Fixture::new();
+        f.mock
+            .add_issue(7, "修复 the retry storm 🚨", body, &["afkd/ready"]);
+        let mut request = hello(ISSUE_KIND, settings());
+        request["state_dir"] = json!(state_dir.to_str().unwrap());
+        assert_eq!(f.call(request)["ok"], true, "{:?}", f.diag.lines());
+        f
+    }
+
+    /// A brief over the line is written whole to `README.md` in the unit's task-files
+    /// folder and handed over as a `from` entry, the title and the whole body in it; the
+    /// line fits, and `finish` deletes the file.
+    #[test]
+    fn an_oversized_brief_is_handed_over_whole_as_a_file() {
+        let state = TempDir::new("brief-spill");
+        let body = format!(
+            "{}The last line, 「完」 🔚",
+            "看起来不对 🚨 — the retry path.\n".repeat(3_400)
+        );
+        let mut f = armed_with_a_long_issue(state.path(), &body);
+        let reply = f.poll();
+        assert_eq!(reply["fire"], true, "{:?}", f.diag.lines());
+        let key = reply["unit"]["key"].clone();
+        let dir = task_files_dir(state.path(), key.as_str().unwrap());
+        let file = dir.join("README.md");
+        assert_eq!(
+            reply["unit"]["files"][0],
+            json!({"path": "task/README.md", "from": file.to_str().unwrap()})
+        );
+        assert_eq!(reply["unit"]["files"][1]["path"], "task/issue/number");
+        let whole = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(whole, format!("修复 the retry storm 🚨\n\n{body}"));
+        assert!(whole.len() > 100 * 1024, "{}", whole.len());
+        assert!(serde_json::to_string(&reply).unwrap().len() <= MAX_REPLY);
+        assert_eq!(
+            f.diag.lines(),
+            [
+                "the brief for acme/widgets#7 is over afkd's 64 KiB plugin line and is handed \
+              over whole as task/README.md"
+            ]
+        );
+
+        f.finish(&key, "clean");
+        assert!(!dir.exists(), "finish deletes the folder");
+    }
+
+    /// A plugin directory that is no folder cannot hold the file: the brief is cut as before,
+    /// with the trailer that says the rest is not in the task folder, and the cut is said.
+    #[test]
+    fn a_brief_that_cannot_be_written_falls_back_to_the_cut() {
+        let state = TempDir::new("brief-fallback");
+        let plain = state.path().join("plain");
+        std::fs::write(&plain, b"not a folder").unwrap();
+        let body = "看起来不对 🚨 — the retry path.\n".repeat(3_400);
+        let mut f = armed_with_a_long_issue(&plain, &body);
+        let reply = f.poll();
+        assert_eq!(reply["fire"], true);
+        let brief = reply["unit"]["files"][0]["text"].as_str().unwrap();
+        assert!(
+            brief.ends_with("plugin line; the rest is not in the task folder]"),
+            "{}",
+            &brief[brief.len() - 120..]
+        );
+        let lines = f.diag.lines();
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("the brief for acme/widgets#7 is not written whole")),
+            "{lines:?}"
+        );
+        assert!(
+            lines.contains(
+                &"the brief for acme/widgets#7 was cut to fit afkd's 64 KiB plugin line"
+                    .to_string()
+            ),
+            "{lines:?}"
         );
     }
 

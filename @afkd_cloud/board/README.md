@@ -144,7 +144,13 @@ run's `outcome` last:
 The claimed card is `==` the card `afkd_board.card` reads of the same number, since `==` compares the
 handle's key, `afkd_board:<board uuid>/<card uuid>`; the unit's `id` is the card's number. The
 unit's brief, `task/README.md`, holds the card's title, description, checklist and comments, the
-claim markers left out, and is cut to fit afkd's 64 KiB plugin line.
+claim markers left out. A brief over afkd's 64 KiB plugin line is handed over whole as
+`task/README.md`, from a file the plugin writes into its own task-files folder (`task-files/`
+under its directory, deleted at `finish` or `release`), so the agent gets the description and
+the newest comments however long they are; the handle's `description` is then cut in the line,
+ending in a note that `task/README.md` holds it whole. The brief is cut only when that file
+cannot be written, and then with a trailer that says what was cut and that the rest is not in
+the task folder; it names no skill.
 
 ### How a card is claimed
 

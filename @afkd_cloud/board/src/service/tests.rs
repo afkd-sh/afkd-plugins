@@ -342,6 +342,8 @@ fn the_unit_carries_the_card_handle_its_env_and_a_brief_without_markers() {
                "AFKD_BOARD_RUN": "{\"service\":\"develop\"}"})
     );
     assert_eq!(unit["files"][0]["path"], "task/README.md");
+    assert!(unit["files"][0].get("from").is_none(), "a small brief is inline");
+    assert!(!f.dir.path().join("task-files").exists(), "no task folder is made for it");
     let brief = unit["files"][0]["text"].as_str().unwrap();
     for part in [
         "# #1 修复 the retry storm 🚨",
@@ -361,29 +363,110 @@ fn the_unit_carries_the_card_handle_its_env_and_a_brief_without_markers() {
     );
 }
 
-/// A brief over afkd's line is cut to fit it, with one diagnostic naming the card.
-#[test]
-fn an_oversized_brief_is_cut_and_said_so() {
-    let mut f = Fixture::new();
+/// A card whose description and comments come to far more than afkd's line: the newest comment
+/// is last.
+fn big_card(f: &Fixture) -> (i64, String) {
     let n = f.board.add_card("Todo", "Big");
-    f.board.edit(n, |c| {
-        c.description = "看起来不对 🚨 — the retry path.\n".repeat(2_600);
-    });
+    let description = "看起来不对 🚨 — the retry path.\n".repeat(2_600);
+    f.board.edit(n, |c| c.description = description.clone());
+    for i in 0..40 {
+        f.board
+            .person_comment(n, &format!("comment {i}: {}", "x".repeat(200)));
+    }
+    f.board.person_comment(n, "the newest answer 🚨");
+    (n, description)
+}
+
+/// A brief over afkd's line is handed over whole, as a file the plugin writes into its own
+/// task-files folder: the newest comment, which a cut would drop, is in it, and the line
+/// carries only the path. `finish` deletes the folder.
+#[test]
+fn an_oversized_brief_is_handed_over_whole_with_its_newest_comment() {
+    let mut f = Fixture::new();
+    let (_, description) = big_card(&f);
     let reply = parsed(&f.service.poll());
     assert_eq!(reply["fire"], true);
-    let brief = reply["unit"]["files"][0]["text"].as_str().unwrap();
-    assert!(
-        brief.ends_with("read the whole card with the afkd_board skill]"),
-        "{}",
-        &brief[brief.len() - 120..]
+    let folder = f.dir.path().join("task-files/afkd_board-board-1-card-1");
+    let path = folder.join("README.md");
+    assert_eq!(
+        reply["unit"]["files"][0],
+        json!({"path": "task/README.md", "from": path.to_str().unwrap()})
     );
+    let whole = std::fs::read_to_string(&path).unwrap();
+    assert!(whole.contains(description.trim_end()), "the description whole");
+    assert!(whole.ends_with("the newest answer 🚨\n"), "{}", &whole[whole.len() - 80..]);
+    let cut = reply["unit"]["fields"]["description"].as_str().unwrap();
+    assert!(
+        cut.ends_with("plugin line; task/README.md holds it whole]"),
+        "{}",
+        &cut[cut.len() - 120..]
+    );
+    assert!(!reply.to_string().contains("afkd_board skill"));
     assert_eq!(
         f.diag.errs(),
         [
             "the description field of #1 was cut to fit afkd's 64 KiB plugin line",
-            "the brief for #1 was cut to fit afkd's 64 KiB plugin line"
+            "the brief for #1 is over afkd's 64 KiB plugin line and is handed over whole as \
+             task/README.md"
         ]
     );
+    f.service.finish("afkd_board:board-1/card-1", Some("clean"));
+    assert!(!folder.exists(), "finish deletes the folder");
+}
+
+/// `release` deletes the task files of its key, and only that key's.
+#[test]
+fn release_deletes_the_task_files_of_its_key() {
+    let mut f = Fixture::new();
+    big_card(&f);
+    let key = parsed(&f.service.poll())["unit"]["key"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let files = f.dir.path().join("task-files");
+    let other = files.join("afkd_board-board-1-card-2");
+    std::fs::create_dir_all(&other).unwrap();
+    let folder = files.join("afkd_board-board-1-card-1");
+    assert!(folder.join("README.md").is_file());
+    assert_eq!(parsed(&f.service.release(&key)), json!({"released": true}));
+    assert!(!folder.exists(), "release deletes the folder");
+    assert!(other.is_dir(), "another key's folder stays");
+}
+
+/// A brief that cannot be written whole is cut as before, its trailer saying the rest is not in
+/// the task folder, and both facts are diagnosed.
+#[test]
+fn an_unwritable_task_folder_cuts_the_brief_instead() {
+    let mut f = Fixture::new();
+    std::fs::write(f.dir.path().join("task-files"), "").unwrap();
+    big_card(&f);
+    let reply = parsed(&f.service.poll());
+    assert_eq!(reply["fire"], true);
+    let file = &reply["unit"]["files"][0];
+    assert!(file.get("from").is_none());
+    let brief = file["text"].as_str().unwrap();
+    assert!(
+        brief.ends_with("the rest is not in the task folder]"),
+        "{}",
+        &brief[brief.len() - 120..]
+    );
+    assert!(!reply.to_string().contains("afkd_board skill"));
+    let errs = f.diag.errs();
+    assert_eq!(errs.len(), 3, "{errs:?}");
+    let path = f
+        .dir
+        .path()
+        .join("task-files/afkd_board-board-1-card-1/README.md");
+    assert!(
+        errs[0].starts_with(&format!(
+            "the brief for #1 is not written whole, {} cannot be written — ",
+            path.display()
+        )),
+        "{}",
+        errs[0]
+    );
+    assert_eq!(errs[1], "the description field of #1 was cut to fit afkd's 64 KiB plugin line");
+    assert_eq!(errs[2], "the brief for #1 was cut to fit afkd's 64 KiB plugin line");
 }
 
 /// `finish` writes the card down and answers ok; the label stays until the child's next poll,

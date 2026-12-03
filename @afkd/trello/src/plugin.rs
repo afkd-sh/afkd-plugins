@@ -324,13 +324,36 @@ impl Armed {
         let fetched = self.units.fetch_files(&unit, diag);
         let wire = self.units.wire_unit(&unit, &fetched);
         let whole = fire_line(&wire);
+        let fitted = if whole.len() <= MAX_REPLY {
+            None
+        } else {
+            // A brief the line would cut is handed over whole as a file in the task folder
+            // when that can be written; the cut is the fallback.
+            match fit_poll(&wire) {
+                Some(cut) if cut.brief_cut => {
+                    let spilled = self
+                        .units
+                        .spill_brief(&wire, diag)
+                        .and_then(|spilled| fit_poll(&spilled));
+                    if spilled.is_some() {
+                        diag.err(&format_args!(
+                            "the brief for {} is over afkd's 64 KiB plugin line and is handed \
+                             over whole as task/README.md",
+                            unit.thread()
+                        ));
+                    }
+                    spilled.or(Some(cut))
+                }
+                other => other,
+            }
+        };
         let line = if whole.len() <= MAX_REPLY {
             whole
         } else if let Some(Fitted {
             line,
             description_cut,
             brief_cut,
-        }) = fit_poll(&wire)
+        }) = fitted
         {
             if description_cut {
                 diag.err(&format_args!(
@@ -1205,14 +1228,16 @@ mod tests {
         assert_eq!(reply["fire"], true);
         let brief = reply["unit"]["files"][0]["text"].as_str().unwrap();
         assert!(
-            brief.ends_with("read the whole card with the trello skill]"),
+            brief.ends_with("plugin line; the rest is not in the task folder]"),
             "{}",
             &brief[brief.len() - 120..]
         );
-        // The description sits in the brief whole, so both are cut to share the line.
+        // The description sits in the brief whole, so both are cut to share the line, and
+        // the brief is cut because afkd sent no directory to hand it over whole in.
         assert_eq!(
             f.diag.errs(),
             [
+                "the brief for card1 is not written whole: afkd sent no state_dir",
                 "the description field of card1 was cut to fit afkd's 64 KiB plugin line",
                 "the brief for card1 was cut to fit afkd's 64 KiB plugin line"
             ]
@@ -1512,6 +1537,111 @@ mod tests {
         let again = f.call(json!({"call": "release", "key": unit["key"]}));
         assert_eq!(again["released"], true);
         assert!(f.diag.errs().is_empty(), "{:?}", f.diag.errs());
+    }
+
+    /// A plugin armed with `state_dir` and a board whose `card1` has a 100 KiB description
+    /// and a newest comment after it.
+    fn armed_with_a_long_card(state_dir: &Path) -> Fixture {
+        let mut f = Fixture::new();
+        let mut greeting = hello(settings());
+        greeting["state_dir"] = json!(state_dir);
+        assert_eq!(f.call(greeting)["ok"], true);
+        f.board.add_list("Up for Grabs");
+        f.board.add_list("In Progress");
+        f.board.add_card(
+            "Up for Grabs",
+            "card1",
+            TITLE,
+            &"看起来不对 🚨 — the retry path.\n".repeat(3_400),
+        );
+        f.board.seed_comment(
+            "card1",
+            "c1",
+            "Why did it come back? Use the retry path.",
+            100,
+        );
+        f.board.set_clock(1000);
+        f
+    }
+
+    /// A brief over the line is written whole to `task-files/<key>/README.md` and handed
+    /// over as a `from` entry, the description and the newest comment in it; the line fits,
+    /// and `finish` deletes the file.
+    #[test]
+    fn an_oversized_brief_is_handed_over_whole_as_a_file() {
+        let dir = TempDir::new("brief-spill");
+        let mut f = armed_with_a_long_card(dir.path());
+        let reply = f.poll();
+        assert_eq!(reply["fire"], true);
+        assert!(serde_json::to_string(&reply).unwrap().len() <= MAX_REPLY);
+        let folder = dir.path().join("task-files/trello-card1");
+        let file = folder.join("README.md");
+        let unit = &reply["unit"];
+        assert_eq!(
+            unit["files"][0],
+            json!({"path": "task/README.md", "from": file.to_str().unwrap()})
+        );
+        let whole = std::fs::read_to_string(&file).unwrap();
+        assert!(whole.starts_with(TITLE), "{}", &whole[..80]);
+        assert!(whole.len() > 100 * 1024, "{}", whole.len());
+        assert!(
+            whole
+                .trim_end()
+                .ends_with("Why did it come back? Use the retry path."),
+            "{}",
+            &whole[whole.len() - 120..]
+        );
+        assert!(!whole.contains("[afkd-trello:"), "nothing is cut");
+        // The handle's description is over the line on its own, and is cut to say where the
+        // whole is.
+        let description = unit["fields"]["description"].as_str().unwrap();
+        assert!(
+            description.ends_with("plugin line; task/README.md holds it whole]"),
+            "{}",
+            &description[description.len() - 120..]
+        );
+        assert_eq!(
+            f.diag.errs(),
+            [
+                "the brief for card1 is over afkd's 64 KiB plugin line and is handed over whole \
+                 as task/README.md",
+                "the description field of card1 was cut to fit afkd's 64 KiB plugin line"
+            ]
+        );
+
+        assert_eq!(f.finish(&unit["key"], "clean")["ok"], true);
+        assert!(!file.exists(), "finish deletes the file");
+        assert!(!folder.exists(), "and its folder");
+    }
+
+    /// A `state_dir` that is no folder cannot hold the file: the brief is cut as before, with
+    /// the trailer that says the rest is not in the task folder, and the cut is said.
+    #[test]
+    fn a_brief_that_cannot_be_written_falls_back_to_the_cut() {
+        let dir = TempDir::new("brief-fallback");
+        let plain = dir.path().join("plain");
+        std::fs::write(&plain, b"not a folder").unwrap();
+        let mut f = armed_with_a_long_card(&plain);
+        let reply = f.poll();
+        assert_eq!(reply["fire"], true);
+        assert!(serde_json::to_string(&reply).unwrap().len() <= MAX_REPLY);
+        let brief = reply["unit"]["files"][0]["text"].as_str().unwrap();
+        assert!(
+            brief.ends_with("plugin line; the rest is not in the task folder]"),
+            "{}",
+            &brief[brief.len() - 120..]
+        );
+        let errs = f.diag.errs();
+        assert!(
+            errs.iter()
+                .any(|e| e.starts_with("the brief for card1 is not written whole")),
+            "{errs:?}"
+        );
+        assert!(
+            errs.iter()
+                .any(|e| e == "the brief for card1 was cut to fit afkd's 64 KiB plugin line"),
+            "{errs:?}"
+        );
     }
 
     /// A unit that cannot be handed over at all is released, and the files downloaded for

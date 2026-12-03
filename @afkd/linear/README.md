@@ -223,9 +223,13 @@ identifier as `id`, and as `key` afkd's claim key for it.
 
 A config passes an issue around and compares it, but never builds one. The plugin reads the
 issue whole once its claim is won and sends every field with the claim, and they hold for the
-whole run. A description too long for afkd's 64 KiB plugin line beside the brief is cut in
-the handle's `description`, ending in a line saying so; the brief keeps it whole when the two
-then fit.
+whole run. A brief over afkd's 64 KiB plugin line is handed over whole as `task/README.md`,
+from a file the plugin writes into its own task-files folder, so the agent gets the
+description and the newest comments however long they are; the handle's `description` is
+then cut in the line, ending in a line that says `task/README.md` holds it whole. The brief
+is cut only when afkd sends no `state_dir` or the file cannot be written, and then with a
+trailer that says what was cut and that the rest is not in the task folder; it names no
+skill.
 
 **Credentials.** A personal API key acts as the user who made it. An OAuth app's
 `client_id` and `client_secret` are traded for the app's own token with Linear's

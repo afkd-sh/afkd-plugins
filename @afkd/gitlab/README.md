@@ -471,9 +471,11 @@ few things. Each is deliberate, and none changes what a config means.
   the plugin cannot see afkd stop, so it finishes the claim, and afkd hands the unit
   straight back with a release. The issue or merge request ends where the built-in leaves
   it.
-- **One reply is at most 64 KiB.** A brief longer than that is cut to fit, with a note at
-  the end telling the agent to read the whole issue through the skill — the words are the
-  same on a merge request's brief, and the skill reads the MR's notes there. A thread with
+- **One reply is at most 64 KiB.** A brief longer than that is handed over whole as
+  `task/README.md`, from a file the plugin writes into its own task-files folder — on a
+  merge request's brief too. It is cut only when afkd sends no `state_dir` or the file
+  cannot be written, and then with a note at the end that says what was cut and that the
+  rest is not in the task folder; the note names no skill. A thread with
   more new notes than fit in one reply delivers the newest, and names the ones left out.
 - **One poll scans for at most 20 seconds.** afkd gives a plugin 60 seconds to answer a
   poll, and each claim attempt waits three seconds for a rival's marker to show, so a scan
