@@ -61,6 +61,7 @@ A config file uses the plugin by importing it, and then names it by its leaf, `g
 
 ```conf
 import "afkd"
+import "std:duration"
 import "std:env"
 import "@afkd/gitlab"
 
@@ -79,17 +80,17 @@ develop :: service(gitlab) {
   every        1m~3m
 
   on_claim proc(issue: gitlab.Issue) {
-    gitlab.assign_me(issue)
-    gitlab.add_label(issue, "afkd::working")
+    _ = gitlab.assign_me(issue)
+    _ = gitlab.add_label(issue, "afkd::working")
   }
   on_done proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {
-    gitlab.remove_label(issue, "afkd::working")
-    gitlab.comment(issue, "Fixed in #{outcome.duration} by #{BOT}.")
-    gitlab.close(issue)
+    _ = gitlab.remove_label(issue, "afkd::working")
+    _ = gitlab.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} by #{BOT}.")
+    _ = gitlab.close(issue)
   }
   on_fail proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {
-    gitlab.remove_label(issue, "afkd::working")
-    gitlab.unassign(issue)
+    _ = gitlab.remove_label(issue, "afkd::working")
+    _ = gitlab.unassign(issue)
   }
 
   work_dir "/srv/acme/widgets"
@@ -103,12 +104,12 @@ reviews :: service(gitlab.mr) {
   author_me true
   every     2m~4m
 
-  on_claim proc(mr: gitlab.Merge_Request) { gitlab.mr_add_label(mr, "afkd::reviewing") }
+  on_claim proc(mr: gitlab.Merge_Request) { _ = gitlab.mr_add_label(mr, "afkd::reviewing") }
   on_done proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) {
-    gitlab.mr_remove_label(mr, "afkd::reviewing")
-    gitlab.mr_comment(mr, "Round done in #{outcome.duration}.")
+    _ = gitlab.mr_remove_label(mr, "afkd::reviewing")
+    _ = gitlab.mr_comment(mr, "Round done in #{duration.to_str(outcome.duration)}.")
   }
-  on_fail proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) { gitlab.mr_remove_label(mr, "afkd::reviewing") }
+  on_fail proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) { _ = gitlab.mr_remove_label(mr, "afkd::reviewing") }
 
   work_dir "/srv/acme/widgets"
   on_run proc(run: afkd.Run, mr: gitlab.Merge_Request) { task() }
@@ -187,6 +188,7 @@ outcome's `#{outcome.duration}` and, once `outcome.error != nil` has narrowed it
 
 ```conf
 import "afkd"
+import "std:duration"
 import "@afkd/gitlab"
 
 widgets :: service(gitlab) {
@@ -194,14 +196,14 @@ widgets :: service(gitlab) {
   token   "REPLACE_ME"
 
   on_done proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {
-    gitlab.comment(issue, "Fixed in #{outcome.duration} — run #{run.id}.")
-    gitlab.close(issue)
+    _ = gitlab.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} — run #{run.id}.")
+    _ = gitlab.close(issue)
   }
   on_fail proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {
     if outcome.error != nil {
-      gitlab.comment(issue, "Gave up after #{outcome.duration}: #{outcome.error.message}")
+      _ = gitlab.comment(issue, "Gave up after #{duration.to_str(outcome.duration)}: #{outcome.error.message}")
     }
-    gitlab.unassign(issue)
+    _ = gitlab.unassign(issue)
   }
 
   work_dir "/srv/acme/widgets"
@@ -350,13 +352,13 @@ reviews :: service(gitlab.mr) {
   author_me true
 
   on_claim proc(mr: gitlab.Merge_Request) {
-    gitlab.mr_assign_me(mr)
-    gitlab.mr_add_label(mr, "afkd::reviewing")
+    _ = gitlab.mr_assign_me(mr)
+    _ = gitlab.mr_add_label(mr, "afkd::reviewing")
   }
-  on_done proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) { gitlab.mr_remove_label(mr, "afkd::reviewing") }
+  on_done proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) { _ = gitlab.mr_remove_label(mr, "afkd::reviewing") }
   on_fail proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) {
-    gitlab.mr_remove_label(mr, "afkd::reviewing")
-    gitlab.mr_unassign(mr)
+    _ = gitlab.mr_remove_label(mr, "afkd::reviewing")
+    _ = gitlab.mr_unassign(mr)
   }
 
   work_dir "/srv/acme/widgets"
