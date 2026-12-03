@@ -551,10 +551,7 @@ mod tests {
     #[test]
     fn a_brief_given_as_a_file_fits_the_line_whole() {
         let mut u = unit_with("It retries forever.", &"看起来不对 🚨 — ".repeat(8_000));
-        u.files.push(WireFile::from_path(
-            "task/shot.png",
-            "/s/task-files/k/shot.png",
-        ));
+        u.files.push(WireFile::from_path("task/shot.png", "/s/task-files/k/shot.png"));
         assert!(fire_line(&u).len() > MAX_REPLY);
         let from = with_brief_from(&u, "/s/task-files/k/README.md");
         assert_eq!(from.files.len(), 2);

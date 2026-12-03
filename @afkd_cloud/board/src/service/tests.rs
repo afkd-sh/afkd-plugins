@@ -343,10 +343,7 @@ fn the_unit_carries_the_card_handle_its_env_and_a_brief_without_markers() {
     );
     assert_eq!(unit["files"][0]["path"], "task/README.md");
     assert!(unit["files"][0].get("from").is_none(), "a small brief is inline");
-    assert!(
-        !f.dir.path().join("task-files").exists(),
-        "no task folder is made for it"
-    );
+    assert!(!f.dir.path().join("task-files").exists(), "no task folder is made for it");
     let brief = unit["files"][0]["text"].as_str().unwrap();
     for part in [
         "# #1 修复 the retry storm 🚨",
@@ -413,8 +410,7 @@ fn an_oversized_brief_is_handed_over_whole_with_its_newest_comment() {
              task/README.md"
         ]
     );
-    f.service
-        .finish("afkd_board:board-1/card-1", Some("clean"));
+    f.service.finish("afkd_board:board-1/card-1", Some("clean"));
     assert!(!folder.exists(), "finish deletes the folder");
 }
 
@@ -469,14 +465,8 @@ fn an_unwritable_task_folder_cuts_the_brief_instead() {
         "{}",
         errs[0]
     );
-    assert_eq!(
-        errs[1],
-        "the description field of #1 was cut to fit afkd's 64 KiB plugin line"
-    );
-    assert_eq!(
-        errs[2],
-        "the brief for #1 was cut to fit afkd's 64 KiB plugin line"
-    );
+    assert_eq!(errs[1], "the description field of #1 was cut to fit afkd's 64 KiB plugin line");
+    assert_eq!(errs[2], "the brief for #1 was cut to fit afkd's 64 KiB plugin line");
 }
 
 /// `finish` writes the card down and answers ok; the label stays until the child's next poll,

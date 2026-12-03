@@ -42,7 +42,7 @@ use crate::common::{Clock, Diag};
 use crate::owed::{Entry, Ledger};
 use crate::reads::{card_handle, no_list};
 use crate::settings::ServiceConfig;
-use crate::wire::{fit_poll, idle_line, with_brief_from, Fitted, FileSource, WireFile, WireUnit};
+use crate::wire::{fit_poll, idle_line, with_brief_from, FileSource, Fitted, WireFile, WireUnit};
 
 /// A race starts only with this much of the call's [`CALL_BUDGET`] left: ten seconds hold the
 /// settle and leave seven for the marker before it and the re-read and the label after it.
@@ -497,13 +497,13 @@ impl Service {
     /// be written down is `held`: afkd keeps the journal entry and sends `release` for its key
     /// on a later beat, which takes the label off.
     pub(crate) fn finish(&mut self, key: &str, outcome: Option<&str>) -> String {
+        self.remove_task_files(key);
         let Some(live) = self.live.remove(key) else {
             self.diag.err(&format_args!(
                 "finish for {key}, which this plugin holds no claim on"
             ));
             return json!({"ok": true}).to_string();
         };
-        self.remove_task_files(key);
         let owed = Entry {
             key: key.to_string(),
             number: live.number,
@@ -537,7 +537,7 @@ impl Service {
     pub(crate) fn release(&mut self, key: &str) -> String {
         self.live.remove(key);
         self.remove_task_files(key);
-        let reply =|released: serde_json::Value| json!({ "released": released }).to_string();
+        let reply = |released: serde_json::Value| json!({ "released": released }).to_string();
         let Some((board_id, card_uuid)) = parse_key(key) else {
             self.diag.err(&format_args!(
                 "release for {key}, which is no key of an afkd_board card"
