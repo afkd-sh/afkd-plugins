@@ -61,6 +61,7 @@ helper :: agent(claude) {
 ops :: service(telegram) {
   token    BOT_TOKEN
   chats    "-1001234567890", "111111111"
+  jail     unconfined
   work_dir "/srv/acme/widgets"
 
   on_claim proc(message: telegram.Message) {

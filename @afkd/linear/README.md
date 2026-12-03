@@ -489,6 +489,7 @@ widgets :: service(linear) {
     }
   }
 
+  jail     unconfined
   work_dir "/srv/acme/widgets"
   on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {
     _ = ask builder("build the issue; ask through the linear skill if unclear")

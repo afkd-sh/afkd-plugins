@@ -254,6 +254,7 @@ requirement remains:
       _ = gitea.comment(issue, "parked after #{duration.to_str(outcome.duration)} — waiting on you")
     }
 
+    jail     unconfined
     work_dir "/srv/acme/widgets"
     on_run proc(run: afkd.Run, issue: gitea.Issue) {
       match ask fixer("fix the issue; run the gitea skill's ask action if unclear") {
