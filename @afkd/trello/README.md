@@ -1147,7 +1147,7 @@ setting that was renamed.
 
   | Removed                                   | Use                                                              |
   |-------------------------------------------|------------------------------------------------------------------|
-  | `trello.move_to(card, "<list>", at=Top)` | `trello.update_card(account, card, list="<list>", at=Top)`       |
+  | `trello.move_to(card, "<list>", at=.top)` | `trello.update_card(account, card, list="<list>", at=Top)`       |
   | `trello.comment(card, "<text>")`          | `trello.create_comment(account, card, "<text>")`                 |
   | `trello.add_label(card, "<name>")`        | `trello.add_label(account, card, "<name>")`, which no longer creates the label |
   | `trello.remove_label(card, "<name>")`     | `trello.remove_label(account, card, "<name>")`                   |

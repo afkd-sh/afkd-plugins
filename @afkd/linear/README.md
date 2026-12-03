@@ -577,8 +577,8 @@ A struct the plugin declares, built as `linear.Workspace{ … }`:
 | `linear.State_Type` | `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled`; a state Linear marks `duplicate` is `canceled` |
 | `linear.Sort`       | `manual`, `team`, `state`, `priority`, `assignee`, `project`, `cycle`, `due`, `estimate`, `title`, `created`, `updated`, `completed`: keys of Linear's own sort on issues, at most three to an `order` |
 
-A field, a filter and a local are typed by them alike: `issue.priority == Urgent`,
-`priority=[ Urgent, High ]`.
+A field, a filter and a local are typed by them alike: `issue.priority == .urgent`,
+`priority=[ .urgent, .high ]`.
 
 ### `linear.Issue`
 
@@ -678,7 +678,7 @@ single-valued field meaning any of them.
 | `created_after`, `created_before`, `updated_after`, `updated_before`, `completed_after`, `completed_before`, `canceled_after`, `canceled_before` | `time.Time` | |
 | `due_after`, `due_before`                      | `str`                      | `YYYY-MM-DD` |
 | `include_archived`                             | `bool = false`             | archived and trashed ones too |
-| `order`                                        | `list[linear.Sort] = [ Team, State, Manual ]` | Linear's own sort, at most three keys, each breaking the ties of the one before: `Manual` top to bottom as Linear shows a state, the dates newest first, the rest as Linear orders them |
+| `order`                                        | `list[linear.Sort] = [ .team, .state, .manual ]` | Linear's own sort, at most three keys, each breaking the ties of the one before: `.manual` top to bottom as Linear shows a state, the dates newest first, the rest as Linear orders them |
 | `limit`                                        | `int = 50`                 | 1 to 250, Linear's largest page |
 
 - A list that names nothing is refused rather than read as keeping nothing, ``issues: `team`
@@ -873,7 +873,7 @@ workspace label of the same name.
   name.
 
 **Relations.** Each `relation` is one of Linear's, held by one of the two issues, and shows
-in both: `add_relation(ws, a, Blocks, b)` puts `b` in `a.blocks` and `a` in `b.blocked_by`.
+in both: `add_relation(ws, a, .blocks, b)` puts `b` in `a.blocks` and `a` in `b.blocked_by`.
 
 | `relation`      | Linear's relation | held by   | `other`'s field |
 |-----------------|-------------------|-----------|-----------------|
@@ -889,7 +889,7 @@ whichever issue holds it. Adding a relation the issue already shows, removing on
 not, adding a url it already links without a `title`, and removing a url it does not link
 send Linear nothing: each is `.ok` with the issue as it is.
 
-**Placing an issue.** `at=Top` puts the issue above the first of its state's issues,
+**Placing an issue.** `at=.top` puts the issue above the first of its state's issues,
 `.bottom` below the last, and `after` right below that issue, halfway to the one below it.
 With neither, Linear places it. The issue `after` names must sit in the state the issue ends
 up in, `update_issue: after ENG-9 is in Done of ENG, not Todo of ENG`, and be another issue.
