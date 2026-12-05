@@ -10,19 +10,51 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use serde_json::Value;
 
-/// One `getUpdates` result. Only a message is asked for (`allowed_updates`), so an update
-/// without one is a kind a later Telegram sends anyway.
-#[derive(Debug, Clone, Deserialize)]
+/// One `getUpdates` result: its id, the typed `message` the trigger filters and briefs with,
+/// and the raw update, which [`crate::shape::shape`] turns into the `Update` a config reads.
+/// Only a message is asked for (`allowed_updates`), so an update without one is a kind a
+/// later Telegram sends anyway.
+#[derive(Debug, Clone)]
 pub(crate) struct TgUpdate {
     pub(crate) update_id: i64,
-    #[serde(default)]
     pub(crate) message: Option<TgMessage>,
+    pub(crate) raw: Value,
 }
 
-/// A `Message`: one the bot received, or the one a send gave back.
+/// The members of an update the typed decode reads.
+#[derive(Deserialize)]
+struct UpdateHead {
+    update_id: i64,
+    #[serde(default)]
+    message: Option<TgMessage>,
+}
+
+impl TgUpdate {
+    /// The update `raw` is, decoded as far as the plugin reads it, and kept whole beside.
+    pub(crate) fn from_raw(raw: Value) -> Result<Self, ApiError> {
+        let head: UpdateHead =
+            serde_json::from_value(raw.clone()).map_err(|e| ApiError::Decode(e.to_string()))?;
+        let mut message = head.message;
+        if let Some(message) = &mut message {
+            message.raw = raw["message"].clone();
+        }
+        Ok(Self {
+            update_id: head.update_id,
+            message,
+            raw,
+        })
+    }
+}
+
+/// A `Message`: one the bot received, or the one a send gave back, decoded as far as the
+/// plugin reads it, and kept whole in `raw`.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct TgMessage {
+    /// The message as Telegram sent it; `null` for a nested one, whose parent holds it.
+    #[serde(skip)]
+    pub(crate) raw: Value,
     pub(crate) message_id: i64,
     /// The sender; absent for a message sent on behalf of a chat.
     #[serde(default)]
@@ -48,6 +80,16 @@ pub(crate) struct TgMessage {
     /// The message in the same chat this one replies to.
     #[serde(default)]
     pub(crate) reply_to_message: Option<Box<TgMessage>>,
+}
+
+impl TgMessage {
+    /// The message `raw` is, decoded as far as the plugin reads it, and kept whole beside.
+    pub(crate) fn from_raw(raw: Value) -> Result<Self, ApiError> {
+        let mut message: Self =
+            serde_json::from_value(raw.clone()).map_err(|e| ApiError::Decode(e.to_string()))?;
+        message.raw = raw;
+        Ok(message)
+    }
 }
 
 /// A `User`.

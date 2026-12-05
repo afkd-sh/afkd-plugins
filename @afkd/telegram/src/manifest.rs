@@ -7,20 +7,22 @@
 //! in: `[[table]]` headers, and `key = value` lines, each value kept as written, bar `doc`:
 //! the line of prose on an item is for the editor, and `checks/` holds it to its rule.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde_json::Value;
 
 use crate::action::{ACTIONS, HANDLE as ACTION_HANDLE, RETURNING};
 use crate::botapi::FileKind;
-use crate::message::{handle, MessageFields};
 use crate::settings::{Declared, CONFIG_SETTINGS, SETTINGS};
 use crate::trigger::MESSAGE_KIND;
 
-/// The name every slot passes the message under.
-const HANDLE: &str = "message";
+/// The name every slot passes the update under.
+const SLOT: &str = "update";
 
-/// The handle type's name.
+/// The handle type's name: Telegram's `Update`.
+const UPDATE: &str = "Update";
+
+/// The struct every action on a message takes and the returning ones give back.
 const MESSAGE: &str = "Message";
 
 const MANIFEST: &str = include_str!("../afkd-plugin.toml");
@@ -139,62 +141,220 @@ fn the_config_declares_the_call_credentials() {
     assert!(config.iter().all(|s| !s.contains_key("required")));
 }
 
-/// Whether `value` has the JSON shape afkd reads a handle field of type `ty` from.
-fn shaped(value: &Value, ty: &str) -> bool {
-    match ty {
-        "str" => value.is_string(),
-        "list[str]" => value
+/// The embedded schema `shape` reads, which the generator writes beside the manifest.
+const SCHEMA: &str = include_str!("bot_api.json");
+
+/// The structs of the manifest, each name with its fields as `(name, type)` in order.
+fn structs(tables: &[Table]) -> BTreeMap<String, Vec<(String, String)>> {
+    grouped(tables, "struct", "struct.field")
+        .into_iter()
+        .map(|(s, fields)| {
+            (
+                s["name"].trim_matches('"').to_string(),
+                fields
+                    .iter()
+                    .map(|f| {
+                        (
+                            f["name"].trim_matches('"').to_string(),
+                            f["type"].trim_matches('"').to_string(),
+                        )
+                    })
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// The enums of the manifest, each name with its members.
+fn enums(tables: &[Table]) -> BTreeMap<String, Vec<String>> {
+    named(tables, "enum")
+        .into_iter()
+        .map(|e| {
+            let values = e["values"]
+                .trim_matches(|c| c == '[' || c == ']')
+                .split(", ")
+                .map(|v| v.trim_matches('"').to_string())
+                .collect();
+            (e["name"].trim_matches('"').to_string(), values)
+        })
+        .collect()
+}
+
+/// The one handle is Telegram's `Update`, its fields the schema's, each with its type, and
+/// every one of them documented for the editor.
+#[test]
+fn the_handle_is_the_update_with_the_schemas_fields() {
+    let tables = tables(MANIFEST);
+    let handles = grouped(&tables, "handle", "handle.field");
+    assert_eq!(handles.len(), 1, "one handle, the update");
+    let (handle, fields) = &handles[0];
+    assert_eq!(handle["name"], quoted(UPDATE));
+    let schema: Value = serde_json::from_str(SCHEMA).unwrap();
+    let want: Vec<(String, String)> = schema["handle"]["Update"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            (
+                f["name"].as_str().unwrap().to_string(),
+                f["type"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    let got: Vec<(String, String)> = fields
+        .iter()
+        .map(|f| {
+            (
+                f["name"].trim_matches('"').to_string(),
+                f["type"].trim_matches('"').to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(got, want);
+    assert_eq!(
+        got[0],
+        ("update_id".into(), "int".into()),
+        "the id is Telegram's"
+    );
+    assert!(got.contains(&("message".into(), "Message?".into())));
+    // The schema's structs are the manifest's, field for field, but `Bot`, which Telegram
+    // never sends.
+    let mut manifest = structs(&tables);
+    assert!(manifest.remove("Bot").is_some());
+    let schema_structs = schema["structs"].as_object().unwrap();
+    assert_eq!(schema_structs.len(), manifest.len());
+    for (name, fields) in &manifest {
+        let of_schema: Vec<(String, String)> = schema_structs[name]
             .as_array()
-            .is_some_and(|items| items.iter().all(Value::is_string)),
-        _ => false,
+            .unwrap()
+            .iter()
+            .map(|f| {
+                (
+                    f["name"].as_str().unwrap().to_string(),
+                    f["type"].as_str().unwrap().to_string(),
+                )
+            })
+            .collect();
+        assert_eq!(&of_schema, fields, "{name}");
+    }
+    // And its enums' members, the words after them.
+    let enums = enums(&tables);
+    let schema_enums = schema["enums"].as_object().unwrap();
+    assert_eq!(schema_enums.len(), enums.len());
+    for (name, members) in &enums {
+        let mut of_schema: Vec<&str> = schema_enums[name]["words"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|w| w[0].as_str().unwrap())
+            .collect();
+        // An enum Telegram sends has `Unknown` after Telegram's own words.
+        if schema_enums[name]["unknown"].as_bool().unwrap() && !of_schema.contains(&"Unknown") {
+            of_schema.push("Unknown");
+        }
+        assert_eq!(of_schema, *members, "{name}");
     }
 }
 
-/// The fields a handle carries are exactly the ones the `[[handle]]` declares, each in the
-/// JSON shape of its declared type — a rich message's and a bare one's alike, the bare one a
-/// message a send gave back. afkd refuses a unit or a returned handle carrying a field
-/// undeclared or mistyped, and a declared one never sent faults the slot that reads it.
+/// What the Bot API's types come to, held to the rules the README writes out: the field that
+/// is a plain `InputFile` is a path, a type with no fields is no struct, a message holds the
+/// message it replies to, `parse_mode` is an enum of Telegram's words, and `Bot` is the bot.
 #[test]
-fn every_declared_handle_field_is_sent_with_its_declared_type() {
+fn the_bot_api_types_follow_the_mapping_rules() {
     let tables = tables(MANIFEST);
-    let rich = MessageFields {
-        chat: "-1001234567890".into(),
-        sender: "111111111".into(),
-        sender_name: "Anna Lindqvist".into(),
-        text: "デプロイ failed 🚨".into(),
-        reply_to: "4710".into(),
-        files: vec!["AgACAgQAAxkBAAIBPWcS".into()],
+    let structs = structs(&tables);
+    let enums = enums(&tables);
+    let field = |s: &str, f: &str| -> String {
+        structs[s]
+            .iter()
+            .find(|(name, _)| name == f)
+            .unwrap_or_else(|| panic!("`{s}` has no field `{f}`"))
+            .1
+            .clone()
     };
-    let sent = handle(
-        &serde_json::from_str(
-            r#"{"message_id":4712,"from":{"id":7712345678,"is_bot":true,"first_name":"afkd"},
-                "chat":{"id":-1001234567890,"type":"supergroup","title":"Drift"},"date":1,
-                "text":"klart"}"#,
-        )
-        .unwrap(),
-    )
-    .fields;
-    let handles = grouped(&tables, "handle", "handle.field");
-    assert_eq!(handles.len(), 1, "one handle, the message");
-    let (handle, fields) = &handles[0];
-    assert_eq!(handle["name"], quoted(MESSAGE));
-    let declared: BTreeSet<&str> = fields.iter().map(|f| f["name"].trim_matches('"')).collect();
-    for fields_sent in [rich, sent] {
-        let value = serde_json::to_value(fields_sent).unwrap();
-        let object = value.as_object().expect("the fields are an object");
-        assert_eq!(
-            object.keys().map(String::as_str).collect::<BTreeSet<_>>(),
-            declared
-        );
-        for field in fields {
-            let (name, ty) = (
-                field["name"].trim_matches('"'),
-                field["type"].trim_matches('"'),
-            );
+    // A plain InputFile is a path, an `InputFile or String` and a String are one too.
+    assert_eq!(field("InputMediaVideo", "thumbnail"), "str?");
+    assert_eq!(field("InputMediaPhoto", "media"), "str");
+    assert_eq!(field("InputSticker", "sticker"), "str");
+    assert!(!structs.contains_key("InputFile"), "InputFile is no struct");
+    assert!(!enums.contains_key("InputFile"));
+    // A type with no fields is no struct, and a field of it is `bool?`.
+    for fieldless in [
+        "ForumTopicClosed",
+        "VideoChatStarted",
+        "CallbackGame",
+        "DisabledButton",
+    ] {
+        assert!(!structs.contains_key(fieldless), "{fieldless}");
+    }
+    assert_eq!(field("Message", "forum_topic_closed"), "bool?");
+    assert_eq!(field("InlineKeyboardButton", "callback_game"), "bool?");
+    // A struct holds itself behind a `?`, and its fields are Telegram's own.
+    assert_eq!(field("Message", "reply_to_message"), "Message?");
+    assert_eq!(field("Message", "chat"), "Chat");
+    assert_eq!(field("Message", "from"), "User?");
+    assert_eq!(field("Message", "photo"), "list[PhotoSize]?");
+    assert_eq!(field("Message", "message_id"), "int");
+    assert_eq!(field("ReplyParameters", "chat_id"), "str?");
+    assert_eq!(
+        field("ReplyKeyboardMarkup", "keyboard"),
+        "list[list[KeyboardButton]]"
+    );
+    // Fixed words are enums in Ada_Case, and one that Telegram sends has an `Unknown`.
+    assert_eq!(
+        enums["ParseMode"],
+        ["Markdown_V2", "Html", "Markdown"],
+        "Telegram's MarkdownV2, HTML and Markdown"
+    );
+    assert_eq!(field("InputMediaPhoto", "parse_mode"), "ParseMode?");
+    assert_eq!(field("Chat", "type"), "ChatType");
+    assert_eq!(
+        enums["ChatType"],
+        ["Private", "Group", "Supergroup", "Channel", "Unknown"]
+    );
+    assert!(enums["MessageEntityType"].contains(&"Text_Link".to_string()));
+    assert!(enums["UpdateType"].contains(&"Edited_Message".to_string()));
+    // Kinds are one struct and each their own, told apart by an enum.
+    assert_eq!(field("ChatMember", "status"), "ChatMemberStatus");
+    assert_eq!(field("ChatMemberOwner", "status"), "ChatMemberStatus");
+    assert_eq!(field("ChatBoostSource", "source"), "ChatBoostSourceSource");
+    assert_eq!(field("OwnedGift", "gift"), "OwnedGiftGift");
+    assert_eq!(field("OwnedGiftRegular", "gift"), "Gift");
+    assert_eq!(field("MaybeInaccessibleMessage", "text"), "str?");
+    assert!(
+        !structs["MaybeInaccessibleMessage"]
+            .iter()
+            .any(|(f, _)| f == "type"),
+        "where Telegram has no such field, none is added"
+    );
+    assert!(structs.contains_key("ReplyMarkup"));
+    // `Bot` is the bot a call speaks as.
+    assert_eq!(
+        structs["Bot"],
+        [
+            ("token".to_string(), "str".to_string()),
+            ("base_url".to_string(), "str".to_string())
+        ]
+    );
+    let bot = grouped(&tables, "struct", "struct.field")
+        .into_iter()
+        .find(|(s, _)| s["name"] == quoted("Bot"))
+        .unwrap()
+        .1;
+    assert_eq!(bot[0].get("secret").map(String::as_str), Some("true"));
+    assert_eq!(bot[1]["default"], quoted("https://api.telegram.org"));
+    // A struct's every field type is a scalar, an enum or a struct the manifest declares.
+    for (name, fields) in &structs {
+        for (f, ty) in fields {
+            let mut base = ty.trim_end_matches('?');
+            while let Some(inner) = base.strip_prefix("list[").and_then(|b| b.strip_suffix(']')) {
+                base = inner.trim_end_matches('?');
+            }
             assert!(
-                shaped(&object[name], ty),
-                "`{name}` is not a {ty}: {}",
-                object[name]
+                ["int", "float", "bool", "str"].contains(&base)
+                    || structs.contains_key(base)
+                    || enums.contains_key(base),
+                "{name}.{f} is typed `{ty}`"
             );
         }
     }
@@ -233,7 +393,7 @@ fn the_kind_is_the_main_claiming_trigger_with_every_setting_typed() {
         if when != Some("pre") {
             params.push(param("run", "afkd.Run"));
         }
-        params.push(param(HANDLE, MESSAGE));
+        params.push(param(SLOT, UPDATE));
         if let Some(when) = when {
             t.insert("when".into(), quoted(when));
             if when == "post" {
@@ -323,8 +483,8 @@ fn the_actions_are_the_ones_the_code_answers() {
         .collect();
     assert_eq!(got, want);
     assert_eq!(
-        ACTION_HANDLE, HANDLE,
-        "an action takes the message a slot is passed"
+        ACTION_HANDLE, "message",
+        "an action takes the Message an update holds"
     );
     assert!(
         named(&tables, "value").is_empty(),
@@ -332,12 +492,12 @@ fn the_actions_are_the_ones_the_code_answers() {
     );
 }
 
-/// A plugin's kinds, actions, withables and handle types share one namespace, and afkd's
-/// install refuses a collision; so no name is declared twice across them.
+/// A plugin's kinds, actions, withables, handle types, structs and enums share one namespace,
+/// and afkd's install refuses a collision; so no name is declared twice across them.
 #[test]
-fn no_kind_action_or_handle_shares_a_name() {
+fn no_kind_action_handle_struct_or_enum_shares_a_name() {
     let tables = tables(MANIFEST);
-    let mut names: Vec<&str> = ["handle", "kind", "action"]
+    let mut names: Vec<&str> = ["handle", "kind", "action", "struct", "enum"]
         .iter()
         .flat_map(|header| named(&tables, header))
         .map(|t| t["name"].as_str())

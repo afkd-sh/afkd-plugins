@@ -1,10 +1,10 @@
 //! The **action vocabulary** a config calls: the decode of one `call` request into what it
 //! asks for, and the doing of it on the Bot API.
 //!
-//! Each call — `telegram.send(chat, "klart")`, `telegram.edit(msg, "klart nu")` — crosses as
-//! one `call`, its arguments already bound and typed against the manifest. A message is the
-//! handle a `service(telegram)` was passed or a send gave back, the same type either way,
-//! and only its `key` names the chat and the message ([`parse_key`]).
+//! Each call — `telegram.send(chat, "klart")`, `telegram.edit(update.message, "klart nu")` —
+//! crosses as one `call`, its arguments already bound and typed against the manifest. A
+//! message is the Bot API's `Message` struct, the one an update holds or a send gave back,
+//! and its `message_id` and `chat.id` name the message ([`target`]).
 //!
 //! **Nothing is queued.** `send`, `send_file` and `reply` give back the message Telegram
 //! made, which a queued write could not, so every call is done now or refused, and an
@@ -16,12 +16,12 @@ use std::time::Instant;
 
 use serde_json::{Map, Value};
 
-use crate::botapi::{ApiError, BotApi, FileKind, Upload, FETCH_CAP};
+use crate::botapi::{ApiError, BotApi, FileKind, TgMessage, Upload, FETCH_CAP};
 use crate::common::Clock;
-use crate::message::{handle, parse_key, split_text, utf16_len, Handle, CAPTION_CAP, TEXT_CAP};
+use crate::message::{split_text, utf16_len, CAPTION_CAP, TEXT_CAP};
+use crate::shape::shape;
 
-/// The parameter every action on a message takes first: the message, as a
-/// `telegram.Message` handle.
+/// The parameter every action on a message takes first: the message, a `telegram.Message`.
 pub(crate) const HANDLE: &str = "message";
 
 /// The actions afkd may `call`, in the order the manifest declares them: what
@@ -43,7 +43,7 @@ pub(crate) const RETURNING: &[&str] = &["send", "send_file", "reply"];
 /// file, whose text is its caption.
 const NO_TEXT_TO_EDIT: &str = "Bad Request: there is no text in the message to edit";
 
-/// A message a call acts on: its chat and its id, off the handle's key.
+/// A message a call acts on: its chat and its id, off the `Message` struct.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Target {
     pub(crate) chat: String,
@@ -134,17 +134,34 @@ pub(crate) fn from_call(action: &str, args: &Map<String, Value>) -> Result<Call,
     })
 }
 
-/// The message `action`'s handle names, off its key.
+/// The message `action`'s `Message` argument names: its `message_id` in its `chat.id`.
 fn target(action: &str, args: &Map<String, Value>) -> Result<Target, String> {
-    let key = match args.get(HANDLE) {
-        Some(Value::Object(handle)) => handle.get("key").and_then(Value::as_str),
-        Some(_) => None,
+    let message = match args.get(HANDLE) {
+        Some(Value::Object(message)) => message,
+        Some(_) => return Err(format!("{action}: parameter {HANDLE} must be a Message")),
         None => return Err(format!("{action}: parameter {HANDLE} is required")),
     };
-    let key =
-        key.ok_or_else(|| format!("{action}: parameter {HANDLE} must be a message handle"))?;
-    let (chat, id) = parse_key(key).map_err(|e| format!("{action}: {e}"))?;
-    Ok(Target { chat, id })
+    let id = message.get("message_id").and_then(Value::as_i64);
+    let chat = message
+        .get("chat")
+        .and_then(|chat| chat.get("id"))
+        .and_then(Value::as_i64);
+    match (chat, id) {
+        (Some(chat), Some(id)) if id > 0 => Ok(Target {
+            chat: chat.to_string(),
+            id,
+        }),
+        _ => Err(format!(
+            "{action}: parameter {HANDLE} must be a Message with a message_id and a chat.id"
+        )),
+    }
+}
+
+/// The `Message` struct a message Telegram made is, or the sentence saying it did not read.
+fn made(action: &str, message: &TgMessage) -> Result<Value, String> {
+    shape("Message", &message.raw).map_err(|e| {
+        format!("{action}: the message Telegram sent back does not read as a Message: {e}")
+    })
 }
 
 /// The string argument `param` of `action`, or the sentence refusing its absence or type.
@@ -176,14 +193,14 @@ fn patiently<T>(
     }
 }
 
-/// Do `call` on `api` before `deadline`: the message it made for a returning action, `None`
+/// Do `call` on `api` before `deadline`: the `Message` it made for a returning action, `None`
 /// for any other, or the sentence refusing it, which names the action.
 pub(crate) fn perform(
     call: &Call,
     api: &dyn BotApi,
     clock: &dyn Clock,
     deadline: Instant,
-) -> Result<Option<Handle>, String> {
+) -> Result<Option<Value>, String> {
     match call {
         Call::Send { chat, text } => send_text(api, clock, deadline, "send", chat, text, None),
         Call::SendFile {
@@ -196,8 +213,9 @@ pub(crate) fn perform(
             patiently(clock, deadline, || {
                 api.send_file(chat, *kind, &upload, caption)
             })
-            .map(|m| Some(handle(&m)))
             .map_err(|e| format!("send_file: {e}"))
+            .and_then(|m| made("send_file", &m))
+            .map(Some)
         }
         Call::Reply { to, text } => {
             send_text(api, clock, deadline, "reply", &to.chat, text, Some(to.id))
@@ -226,7 +244,7 @@ fn send_text(
     chat: &str,
     text: &str,
     reply_to: Option<i64>,
-) -> Result<Option<Handle>, String> {
+) -> Result<Option<Value>, String> {
     let parts = split_text(text, TEXT_CAP).map_err(|e| format!("{action}: {e}"))?;
     let mut last = None;
     for (n, part) in parts.iter().enumerate() {
@@ -240,7 +258,7 @@ fn send_text(
             })?;
         last = Some(sent);
     }
-    Ok(last.as_ref().map(handle))
+    last.as_ref().map(|m| made(action, m)).transpose()
 }
 
 /// The file at `path`, read to be sent as `kind` under `caption`, or the sentence refusing
@@ -353,7 +371,9 @@ mod tests {
 
     #[test]
     fn every_action_decodes_with_its_arguments() {
-        let msg = json!({"id": "4711", "key": "telegram:-1001234567890/4711"});
+        let msg = json!({"message_id": 4711, "date": 1, "text": "hej",
+                         "chat": {"id": -1001234567890_i64, "type": "supergroup",
+                                  "title": null}});
         let to = Target {
             chat: "-1001234567890".into(),
             id: 4711,
@@ -453,12 +473,17 @@ mod tests {
             (
                 "edit",
                 json!({"message": "4711", "text": "x"}),
-                "must be a message handle",
+                "edit: parameter message must be a Message",
             ),
             (
                 "delete",
-                json!({"message": {"id": "1", "key": "ENG-1#c"}}),
-                "delete: `ENG-1#c` is not a Telegram message's key",
+                json!({"message": {"message_id": 1}}),
+                "delete: parameter message must be a Message with a message_id and a chat.id",
+            ),
+            (
+                "react",
+                json!({"message": {"message_id": 0, "chat": {"id": 7}}, "emoji": "👍"}),
+                "react: parameter message must be a Message",
             ),
         ] {
             let e = from_call(action, &args(a)).unwrap_err();

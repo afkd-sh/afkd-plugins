@@ -26,7 +26,7 @@ use crate::client::TelegramClient;
 use crate::common::{Clock, Diag, CALL_BUDGET};
 use crate::settings::{call_credentials, message_config, Credentials};
 use crate::trigger::{Polled, Trigger, MESSAGE_KIND};
-use crate::wire::{handle_line, refusal_line, Request, PROTO};
+use crate::wire::{refusal_line, value_line, Request, PROTO};
 
 /// The optional calls the plugin lists in its `hello` reply: `release`, which deletes the
 /// folder of a unit afkd hands back.
@@ -169,7 +169,7 @@ impl Plugin {
         let done = perform(&call, api, &*self.clock, deadline);
         api.set_deadline(None);
         match done? {
-            Some(handle) => Ok(handle_line(&handle)),
+            Some(message) => value_line(&message).map_err(|e| format!("{action}: {e}")),
             None if RETURNING.contains(&action) => {
                 Err(format!("{action}: Telegram sent no message back"))
             }

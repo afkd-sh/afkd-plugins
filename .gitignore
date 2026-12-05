@@ -1,6 +1,7 @@
 /target
 # A standalone plugin crate builds into its own `target/`, inside the tree `afkd install` copies.
 /@afkd/*/target
+/@afkd_cloud/*/target
 
 # Python bytecode, written beside web_top whenever something imports the relay as a module.
 __pycache__/

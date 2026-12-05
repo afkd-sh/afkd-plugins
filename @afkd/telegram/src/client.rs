@@ -105,7 +105,10 @@ impl BotApi for TelegramClient {
         if let Some(offset) = offset {
             params["offset"] = json!(offset);
         }
-        self.call("getUpdates", &params)
+        self.call::<Vec<Value>>("getUpdates", &params)?
+            .into_iter()
+            .map(TgUpdate::from_raw)
+            .collect()
     }
 
     fn send_message(
@@ -118,7 +121,7 @@ impl BotApi for TelegramClient {
         if let Some(id) = reply_to {
             params["reply_parameters"] = json!({"message_id": id});
         }
-        self.call("sendMessage", &params)
+        TgMessage::from_raw(self.call("sendMessage", &params)?)
     }
 
     fn send_file(
@@ -141,7 +144,7 @@ impl BotApi for TelegramClient {
             },
         );
         let url = format!("{}/bot{}/{}", self.base, self.token, kind.method());
-        read_reply(&self.http.post(&url, &content_type, &body)?)
+        TgMessage::from_raw(read_reply(&self.http.post(&url, &content_type, &body)?)?)
     }
 
     fn set_reaction(&self, chat: Chat, message: i64, emoji: Option<&str>) -> Result<(), ApiError> {
