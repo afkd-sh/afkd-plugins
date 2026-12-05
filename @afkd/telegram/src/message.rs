@@ -1,11 +1,12 @@
-//! A Telegram message as afkd sees it: the one mapping from a Bot API `Message` to a
-//! `telegram.Message` handle, used for a message the trigger hands over and for the one a
-//! send gave back alike, so the two are one type in every call. Beside it, the key a handle
-//! crosses back with, the brief a run reads, and the cut of a long text into messages.
+//! A Telegram message as the run sees it: the facts of a Bot API `Message` the trigger and
+//! the brief read (its chat, sender, text, reply and files), the `Update` handle's id and key,
+//! the brief a run reads, and the cut of a long text into messages. The `Update` a config
+//! reads is [`crate::shape::shape`] of Telegram's own JSON, not made here.
 
 use std::fmt::Write as _;
 
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::botapi::{TgFile, TgMessage};
 use crate::file::FetchedFile;
@@ -19,19 +20,19 @@ pub(crate) const CAPTION_CAP: usize = 1024;
 /// The prefix every key carries.
 const KEY_PREFIX: &str = "telegram:";
 
-/// A `telegram.Message` handle: Telegram's message id, the key afkd claims it under and
-/// every call names it by, and its fields.
+/// A `telegram.Update` handle: Telegram's `update_id` as its id, the key afkd claims it under,
+/// and its fields, which are the `Update` object of the manifest's types.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct Handle {
     pub(crate) id: String,
     pub(crate) key: String,
-    pub(crate) fields: MessageFields,
+    pub(crate) fields: Value,
 }
 
-/// The fields of a `telegram.Message`, in the manifest's order. Each is always sent, `""`
-/// or an empty list for what a message does not carry, so afkd never finds one missing.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub(crate) struct MessageFields {
+/// What the trigger and the brief read of a message, each as text: `""` or an empty list for
+/// what a message does not carry.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Facts {
     /// The chat's id.
     pub(crate) chat: String,
     /// The sender's user id, `""` for a message sent on behalf of a chat.
@@ -42,58 +43,35 @@ pub(crate) struct MessageFields {
     pub(crate) text: String,
     /// The id of the message it replies to, `""` for none.
     pub(crate) reply_to: String,
-    /// The file ids of the files it carries.
-    pub(crate) files: Vec<String>,
 }
 
-/// The handle of `message`.
-pub(crate) fn handle(message: &TgMessage) -> Handle {
-    let chat = message.chat.id.to_string();
-    let id = message.message_id.to_string();
-    Handle {
-        key: key(&chat, message.message_id),
-        id,
-        fields: MessageFields {
-            sender: message
-                .from
-                .as_ref()
-                .map(|u| u.id.to_string())
-                .unwrap_or_default(),
-            sender_name: sender_name(message),
-            text: text_of(message).to_string(),
-            reply_to: message
-                .reply_to_message
-                .as_ref()
-                .map(|r| r.message_id.to_string())
-                .unwrap_or_default(),
-            files: files_of(message).into_iter().map(|f| f.id).collect(),
-            chat,
-        },
+/// The facts of `message`.
+pub(crate) fn facts(message: &TgMessage) -> Facts {
+    Facts {
+        chat: message.chat.id.to_string(),
+        sender: message
+            .from
+            .as_ref()
+            .map(|u| u.id.to_string())
+            .unwrap_or_default(),
+        sender_name: sender_name(message),
+        text: text_of(message).to_string(),
+        reply_to: message
+            .reply_to_message
+            .as_ref()
+            .map(|r| r.message_id.to_string())
+            .unwrap_or_default(),
     }
 }
 
-/// The key of message `id` in `chat`: `telegram:<chat>/<id>`.
-pub(crate) fn key(chat: &str, id: i64) -> String {
-    format!("{KEY_PREFIX}{chat}/{id}")
+/// The key of update `update_id` of the bot `bot_id`: `telegram:<bot id>/<update id>`.
+pub(crate) fn key(bot_id: &str, update_id: i64) -> String {
+    format!("{KEY_PREFIX}{bot_id}/{update_id}")
 }
 
 /// The thread a chat's runs share, so a session agent carries a chat's conversation on.
 pub(crate) fn thread(chat: &str) -> String {
     format!("{KEY_PREFIX}{chat}")
-}
-
-/// The chat and the message id a handle's `key` names, or the sentence refusing a key this
-/// plugin never makes. The key is all that crosses back of a handle beside its id, and the
-/// chat is in it alone.
-pub(crate) fn parse_key(key: &str) -> Result<(String, i64), String> {
-    let refuse = || format!("`{key}` is not a Telegram message's key (telegram:<chat>/<id>)");
-    let rest = key.strip_prefix(KEY_PREFIX).ok_or_else(refuse)?;
-    let (chat, id) = rest.rsplit_once('/').ok_or_else(refuse)?;
-    let id: i64 = id.parse().map_err(|_| refuse())?;
-    if chat.is_empty() || id <= 0 {
-        return Err(refuse());
-    }
-    Ok((chat.to_string(), id))
 }
 
 /// The text a message carries: its text, else its caption, else `""`.
@@ -191,23 +169,26 @@ pub(crate) fn has_content(message: &TgMessage) -> bool {
 /// of a file that is not there is the file id alone. afkd frames the brief as data before
 /// writing it.
 pub(crate) fn brief(message: &TgMessage, fetched: &[FetchedFile]) -> String {
-    let h = handle(message);
-    let mut out = format!("# Telegram message {} in chat {}", h.id, h.fields.chat);
+    let facts = facts(message);
+    let mut out = format!(
+        "# Telegram message {} in chat {}",
+        message.message_id, facts.chat
+    );
     if let Some(title) = &message.chat.title {
         let _ = write!(out, " ({title})");
     }
     out.push_str("\n\n");
-    let from = match h.fields.sender.as_str() {
-        "" => h.fields.sender_name.clone(),
-        id => format!("{} (user {id})", h.fields.sender_name),
+    let from = match facts.sender.as_str() {
+        "" => facts.sender_name.clone(),
+        id => format!("{} (user {id})", facts.sender_name),
     };
     let _ = writeln!(out, "From: {from}");
     let _ = writeln!(out, "Sent: {}", utc(message.date));
-    if !h.fields.reply_to.is_empty() {
-        let _ = writeln!(out, "Replying to: message {}", h.fields.reply_to);
+    if !facts.reply_to.is_empty() {
+        let _ = writeln!(out, "Replying to: message {}", facts.reply_to);
     }
     out.push('\n');
-    match h.fields.text.as_str() {
+    match facts.text.as_str() {
         "" => out.push_str("(no text)\n"),
         text => {
             out.push_str(text);
@@ -327,21 +308,23 @@ mod tests {
         "caption":"デプロイ failed here — see the log ⬇"}"#;
 
     #[test]
-    fn a_photo_reply_maps_every_field() {
-        let h = handle(&message(PHOTO_REPLY));
-        assert_eq!(h.id, "4711");
-        assert_eq!(h.key, "telegram:-1001234567890/4711");
+    fn a_photo_reply_has_every_fact() {
+        let m = message(PHOTO_REPLY);
         assert_eq!(
-            h.fields,
-            MessageFields {
+            facts(&m),
+            Facts {
                 chat: "-1001234567890".into(),
                 sender: "111111111".into(),
                 sender_name: "Anna Lindqvist".into(),
                 text: "デプロイ failed here — see the log ⬇".into(),
                 reply_to: "4710".into(),
-                files: vec!["AgACAgQAAxkBAAIBPWcS_large".into()],
             },
-            "the caption is the text, and the largest size is the photo"
+            "the caption is the text"
+        );
+        assert_eq!(
+            files_of(&m).into_iter().map(|f| f.id).collect::<Vec<_>>(),
+            ["AgACAgQAAxkBAAIBPWcS_large"],
+            "the largest size is the photo"
         );
     }
 
@@ -360,7 +343,7 @@ mod tests {
                 r#""from":{{"id":42,"is_bot":false,"first_name":"Ola"}},
                    "{kind}":{{"file_id":"{kind}-id","file_unique_id":"u","file_size":10}}"#
             )));
-            assert_eq!(handle(&m).fields.files, [format!("{kind}-id")], "{kind}");
+            assert_eq!(files_of(&m)[0].id, format!("{kind}-id"), "{kind}");
             assert_eq!(files_of(&m)[0].kind, kind);
             assert!(has_content(&m), "{kind}");
         }
@@ -368,18 +351,15 @@ mod tests {
             r#"{"message_id":3,"sender_chat":{"id":-1009,"title":"Ops","type":"channel"},
                 "chat":{"id":-1009,"title":"Ops","type":"supergroup"},"date":1,"text":"hej"}"#,
         );
-        let h = handle(&channel);
-        assert_eq!(
-            (h.fields.sender.as_str(), h.fields.sender_name.as_str()),
-            ("", "Ops")
-        );
-        assert_eq!(h.fields.reply_to, "");
-        assert!(h.fields.files.is_empty());
+        let f = facts(&channel);
+        assert_eq!((f.sender.as_str(), f.sender_name.as_str()), ("", "Ops"));
+        assert_eq!(f.reply_to, "");
+        assert!(files_of(&channel).is_empty());
 
         let nameless = message(&base(
             r#""from":{"id":7,"is_bot":false,"first_name":"","username":"ghost"},"text":"x""#,
         ));
-        assert_eq!(handle(&nameless).fields.sender_name, "@ghost");
+        assert_eq!(facts(&nameless).sender_name, "@ghost");
 
         let sticker = message(&base(
             r#""from":{"id":7,"is_bot":false,"first_name":"Ola"},
@@ -392,28 +372,11 @@ mod tests {
         );
     }
 
+    /// An update's key is its bot's id and its own, and a chat's thread its id alone.
     #[test]
-    fn a_key_round_trips_and_a_foreign_one_is_refused() {
-        assert_eq!(
-            parse_key("telegram:-1001234567890/4711"),
-            Ok(("-1001234567890".to_string(), 4711))
-        );
-        assert_eq!(
-            parse_key("telegram:@ops_channel/12"),
-            Ok(("@ops_channel".into(), 12))
-        );
-        assert_eq!(parse_key(&key("42", 9)), Ok(("42".into(), 9)));
-        for bad in [
-            "-1001234567890/4711",
-            "telegram:-1001234567890",
-            "telegram:-1001234567890/x",
-            "telegram:/4711",
-            "telegram:-100/0",
-            "linear:ENG-1/2",
-        ] {
-            let e = parse_key(bad).unwrap_err();
-            assert!(e.contains(bad), "{e}");
-        }
+    fn a_key_is_the_bot_and_the_update() {
+        assert_eq!(key("7712345678", 9001), "telegram:7712345678/9001");
+        assert_eq!(thread("-1001234567890"), "telegram:-1001234567890");
     }
 
     #[test]

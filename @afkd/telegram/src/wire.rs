@@ -115,17 +115,25 @@ impl WireFile {
 }
 
 /// The `poll` reply that hands `unit` over, serialized, or `None` when it would not fit
-/// afkd's line. A message's text is at most 4096 UTF-16 units and a caption 1024, so a unit
-/// carrying one twice, in its `text` field and in its brief, stays far under the line; this
-/// is the check that says so rather than writing a line afkd refuses.
+/// afkd's line. The unit carries the whole `Update`, every field of every struct in it, so a
+/// message with a long caption, replying to a long text, each with its entities, comes near
+/// the line; this is the check that says so rather than writing a line afkd refuses.
 pub(crate) fn fire_line(unit: &WireUnit) -> Option<String> {
     let line = serde_json::json!({ "fire": true, "unit": unit }).to_string();
     (line.len() <= MAX_REPLY).then_some(line)
 }
 
-/// The reply to a returning action: `handle`, the message it made.
-pub(crate) fn handle_line(handle: &Handle) -> String {
-    serde_json::json!({ "ok": true, "handle": handle }).to_string()
+/// The reply to an action that returns a value: `value`, the struct it made, or the sentence
+/// refusing a value that would not fit afkd's line.
+pub(crate) fn value_line(value: &serde_json::Value) -> Result<String, String> {
+    let line = serde_json::json!({ "ok": true, "value": value }).to_string();
+    if line.len() > MAX_REPLY {
+        return Err(format!(
+            "the value is {} bytes, over the {MAX_REPLY} afkd's plugin line holds",
+            line.len()
+        ));
+    }
+    Ok(line)
 }
 
 /// The reply refusing a call with `error`.
@@ -136,30 +144,50 @@ pub(crate) fn refusal_line(error: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::MessageFields;
+    use crate::botapi::TgMessage;
+    use crate::message::brief;
+    use crate::shape::shape;
+    use serde_json::{json, Value};
 
-    /// A unit as the trigger hands one over, its text `text` in both the field and the
-    /// brief.
-    fn unit(text: &str) -> WireUnit {
+    /// `n` entities of a text, each a link, as Telegram sends them.
+    fn entities(n: usize) -> Value {
+        (0..n)
+            .map(|i| {
+                json!({"type": "text_link", "offset": i, "length": 1,
+                       "url": format!("https://example.com/a/{i}")})
+            })
+            .collect()
+    }
+
+    /// An update of a photo whose caption is `caption`, replying to a text `reply`, each with
+    /// `n` entities.
+    fn update(caption: &str, reply: &str, n: usize) -> Value {
+        let chat = json!({"id": -1001234567890_i64, "title": "Drift 🚀", "type": "supergroup"});
+        json!({"update_id": 9001, "message": {
+            "message_id": 4711,
+            "from": {"id": 111111111, "is_bot": false, "first_name": "Anna",
+                     "last_name": "Lindqvist", "username": "annal"},
+            "chat": chat, "date": 1794218280,
+            "photo": [{"file_id": "AgACAgQAAxkBAAIBPWcS_large", "file_unique_id": "l",
+                       "width": 1280, "height": 960, "file_size": 102400}],
+            "caption": caption, "caption_entities": entities(n),
+            "reply_to_message": {
+                "message_id": 4710, "from": {"id": 222222222, "is_bot": false, "first_name": "陳"},
+                "chat": chat, "date": 1794218200, "text": reply, "entities": entities(n)}}})
+    }
+
+    /// A unit as the trigger hands one over: the `Update` shaped whole, and the brief.
+    fn unit(raw: &Value) -> WireUnit {
+        let message = TgMessage::from_raw(raw["message"].clone()).unwrap();
         WireUnit {
             handle: Handle {
-                id: "4711".into(),
-                key: "telegram:-1001234567890/4711".into(),
-                fields: MessageFields {
-                    chat: "-1001234567890".into(),
-                    sender: "111111111".into(),
-                    sender_name: "Anna Lindqvist".into(),
-                    text: text.into(),
-                    reply_to: String::new(),
-                    files: Vec::new(),
-                },
+                id: "9001".into(),
+                key: "telegram:7712345678/9001".into(),
+                fields: shape("Update", raw).unwrap(),
             },
             thread: "telegram:-1001234567890".into(),
             env: BTreeMap::from([("TELEGRAM_CHAT_ID".into(), "-1001234567890".into())]),
-            files: vec![WireFile::text(
-                crate::TASK_FILE,
-                format!("Message 4711\n\n{text}\n"),
-            )],
+            files: vec![WireFile::text(crate::TASK_FILE, brief(&message, &[]))],
         }
     }
 
@@ -268,32 +296,51 @@ mod tests {
     /// afkd reads a unit.
     #[test]
     fn a_unit_line_carries_the_handle_flat() {
-        let line = fire_line(&unit("deploy 🚀")).unwrap();
+        let line = fire_line(&unit(&update("deploy 🚀", "what broke?", 1))).unwrap();
         let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
         assert_eq!(reply["fire"], true);
         let unit = &reply["unit"];
-        assert_eq!(unit["id"], "4711");
-        assert_eq!(unit["key"], "telegram:-1001234567890/4711");
-        assert_eq!(unit["fields"]["text"], "deploy 🚀");
+        assert_eq!(unit["id"], "9001");
+        assert_eq!(unit["key"], "telegram:7712345678/9001");
+        assert_eq!(unit["fields"]["update_id"], 9001);
+        assert_eq!(unit["fields"]["message"]["caption"], "deploy 🚀");
+        assert_eq!(
+            unit["fields"]["message"]["reply_to_message"]["text"],
+            "what broke?"
+        );
         assert_eq!(unit["thread"], "telegram:-1001234567890");
         assert_eq!(unit["files"][0]["path"], "task/README.md");
         assert!(unit.get("handle").is_none(), "{unit}");
     }
 
-    /// The largest text Telegram delivers, 4096 UTF-16 units, made of the characters that
-    /// cost the most on the line — three UTF-8 bytes each, or a control character JSON
-    /// escapes to six — fits afkd's line carried twice.
+    /// The most a message carries — a 4096-character caption on a photo, replying to a
+    /// 4096-character text, each with 20 entities — made of the characters that cost the most
+    /// on the line, three UTF-8 bytes each, fits afkd's line with the whole `Update` in it.
     #[test]
-    fn the_largest_text_fits_the_line_twice() {
-        for text in ["監".repeat(4096), "\u{1}".repeat(4096)] {
-            let line = fire_line(&unit(&text)).expect("fits");
-            assert!(line.len() <= MAX_REPLY, "{}", line.len());
-        }
-        let over = "\u{1}".repeat(6_000);
+    fn the_largest_photo_reply_fits_the_line() {
+        let text = "監".repeat(4096);
+        let line = fire_line(&unit(&update(&text, &text, 20))).expect("fits");
+        assert!(line.len() <= MAX_REPLY, "{}", line.len());
+    }
+
+    /// A unit past the cap is not written: a text of control characters, which JSON escapes to
+    /// six bytes each, is.
+    #[test]
+    fn a_unit_past_the_cap_is_not_written() {
+        let over = "\u{1}".repeat(4096);
         assert_eq!(
-            fire_line(&unit(&over)),
+            fire_line(&unit(&update(&over, &over, 20))),
             None,
             "a line past the cap is not written"
         );
+    }
+
+    /// A returned value is one `ok` line holding it, unless it would not fit afkd's line.
+    #[test]
+    fn a_value_line_holds_the_value_or_refuses_it() {
+        let line = value_line(&json!({"message_id": 4})).unwrap();
+        assert_eq!(line, r#"{"ok":true,"value":{"message_id":4}}"#);
+        let e = value_line(&json!({"text": "x".repeat(MAX_REPLY)})).unwrap_err();
+        assert!(e.contains("over the"), "{e}");
     }
 }

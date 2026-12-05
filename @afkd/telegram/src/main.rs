@@ -7,11 +7,12 @@
 //! service log under `[@afkd/telegram:err]`.
 //!
 //! The `message` kind ([`trigger`]) — `service(telegram)` in a config — hands over the
-//! messages a bot receives in the chats it lists, one per run, each confirmed to Telegram
-//! before it is handed over. The actions ([`action`]) send a text or a file, reply, react,
-//! edit, delete and fetch a file. A message received and a message sent are one handle
-//! ([`message`]), and every call speaks Telegram's Bot API ([`client`]) through one trait
-//! ([`botapi`]).
+//! updates that carry a message to the bot in the chats it lists, one per run, each as the
+//! Bot API's own `Update` and confirmed to Telegram before it is handed over. The actions
+//! ([`action`]) send a text or a file, reply, react, edit, delete and fetch a file. What
+//! Telegram sends is made the value afkd checks by [`shape`], from the schema the generator
+//! writes (`bot_api.json`), and every call speaks Telegram's Bot API ([`client`]) through one
+//! trait ([`botapi`]).
 
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
@@ -31,6 +32,7 @@ mod message;
 mod multipart;
 mod plugin;
 mod settings;
+mod shape;
 mod trigger;
 mod wire;
 

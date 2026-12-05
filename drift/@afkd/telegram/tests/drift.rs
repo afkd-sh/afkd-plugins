@@ -3,11 +3,16 @@
 //! `afk` and `afkd` first on `PATH`, never a build, since a plugin is checked against the afkd
 //! it will meet ([`afk_path`], [`afkd_path`]).
 //!
+//! - The **version** leg holds the `afk` and the `afkd` on `PATH` to 0.2.869 or later, the
+//!   first that lets the plugin's handle and structs hold structs (`afk` installs and
+//!   validates the manifest, `afkd` loads it), and fails naming the binary that is too old
+//!   and the version it found.
 //! - The **install** leg installs the tree the release holds and runs one message through it
-//!   on a real daemon: its `on_claim` reacts, its run reads every field the message's handle
-//!   declares and the env the plugin hands it, replies, edits the reply it got back, sends a
-//!   file, fetches the message's photo and deletes the reply, and its `on_done` reacts again;
-//!   a message from a chat the service does not list starts nothing.
+//!   on a real daemon: its `on_claim` reacts, its run reads the fields of the `Update` it
+//!   claims, the `Message` in it and the `Message` in that, and the env the plugin hands it,
+//!   replies, edits the reply it got back, sends a file, fetches the message's photo and
+//!   deletes the reply, and its `on_done` reacts again; a message from a chat the service does
+//!   not list starts nothing.
 //! - The **files** leg delivers a message carrying a photo and a `report.pdf` document, each
 //!   seeded with binary bytes: its run finds both in `task/` byte for byte and `README.md`
 //!   linking each by relative path, no temp file is left, the plugin's folder of the files is
@@ -38,7 +43,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use common::fake::{png, recorded, FakeTelegram, ELSEWHERE, GROUP, PRIVATE, TOKEN};
+use common::fake::{png, recorded, FakeTelegram, BOT_ID, ELSEWHERE, GROUP, PRIVATE, TOKEN};
 use common::*;
 use serde_json::json;
 use tempfile::TempDir;
@@ -187,29 +192,42 @@ const CLAIMED: &str = "claimed.txt";
 const DONE: &str = "done.txt";
 const FETCHED: &str = "fetched.jpg";
 
+/// Where a run of the files and skill legs writes the chat id and the reply's text it read
+/// off `update.message`.
+const UPDATE_TXT: &str = "update.txt";
+
+/// What [`UPDATE_TXT`] holds: `update.message.chat.id` and `update.message.reply_to_message.text`
+/// of the recorded message.
+fn update_txt() -> String {
+    format!("{GROUP} what broke? 何が壊れた 🤔\n")
+}
+
 /// How long a claim, a run or a finish may take. Generous, because it bounds a failure
 /// rather than timing a success: the first beat is immediate.
 const BUDGET: Duration = Duration::from_secs(30);
 
-/// A fake holding the stranger's message, then Anna's, with Anna's photo downloadable.
-fn seed() -> FakeTelegram {
+/// A fake holding the stranger's message, then Anna's, with Anna's photo downloadable, and
+/// the id of the update Anna's message came in.
+fn seed() -> (FakeTelegram, i64) {
     let fake = FakeTelegram::start();
     fake.deliver(recorded(ELSEWHERE, STRANGER));
-    fake.deliver(recorded(GROUP, MESSAGE));
+    let update = fake.deliver(recorded(GROUP, MESSAGE));
     fake.seed_file(PHOTO, &png());
-    fake
+    (fake, update)
 }
 
 /// The service that drives the seeded message, `home` its work dir. It writes no `every`, so
 /// the cadence is afkd's default and its first beat is at once. `on_claim` reacts 👀; the run
-/// writes every field of the message's handle to [`FIELDS`], a line each, and the env the
-/// plugin handed it to [`ENV`], replies, edits the reply it got back, sends [`SHOT`], fetches
-/// the message's first file to [`FETCHED`] and deletes the reply; `on_done` reacts 👍. Every
-/// action is checked for its error. It keeps every run, because the leg counts the run dirs,
-/// where the default `keep_runs on_fail` leaves nothing of a clean run.
+/// writes the fields of the update it claims, of the message in it and of the message that
+/// replies to, to [`FIELDS`], a line each, and the env the plugin handed it to [`ENV`],
+/// replies, edits the reply it got back, sends [`SHOT`], fetches the message's largest photo
+/// to [`FETCHED`] and deletes the reply; `on_done` reacts 👍. Every action is checked for its
+/// error. It keeps every run, because the leg counts the run dirs, where the default
+/// `keep_runs on_fail` leaves nothing of a clean run.
 fn service(home: &Path, base_url: &str) -> String {
     format!(
-        r#"import "afkd"
+        r##"import "afkd"
+import "std:int"
 import "@afkd/telegram"
 
 ops :: service(telegram) {{
@@ -219,68 +237,107 @@ ops :: service(telegram) {{
   keep_runs Always
   work_dir  "{home}"
 
-  on_claim proc(message: telegram.Message) {{
-    match telegram.react(message, "👀") {{
-      Ok() => {{ }}
-      Err(e) => fail("telegram.react: #{{e.message}}")
+  on_claim proc(update: telegram.Update) {{
+    message := update.message
+    if message != nil {{
+      match telegram.react(message, "👀") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.react: #{{e.message}}")
+      }}
+    }} else {{
+      fail("the update carries no message")
     }}
-    $ echo claimed #{{message.id}} >> {CLAIMED}
+    $ echo claimed #{{update.id}} >> {CLAIMED}
   }}
 
-  on_run proc(run: afkd.Run, message: telegram.Message) {{
-    $ echo id #{{message.id}} >> {FIELDS}
-    $ echo key #{{message.key}} >> {FIELDS}
-    $ echo chat #{{message.chat}} >> {FIELDS}
-    $ echo sender #{{message.sender}} >> {FIELDS}
-    $ echo sender_name #{{message.sender_name}} >> {FIELDS}
-    $ echo text #{{message.text}} >> {FIELDS}
-    $ echo reply_to #{{message.reply_to}} >> {FIELDS}
-    for file in message.files {{
-      $ echo file #{{file}} >> {FIELDS}
-    }}
-    $ printenv TELEGRAM_BOT_TOKEN TELEGRAM_API_URL TELEGRAM_CHAT_ID TELEGRAM_MESSAGE_ID > {ENV}
-    match telegram.reply(message, "{REPLY}") {{
-      Ok(sent) => {{
-        $ echo sent #{{sent.id}} #{{sent.reply_to}} #{{sent.text}} >> {FIELDS}
-        match telegram.edit(sent, "{EDITED}") {{
-          Ok() => {{ }}
-          Err(e) => fail("telegram.edit: #{{e.message}}")
-        }}
-        match telegram.send_file(message.chat, "{home}/{SHOT}", kind=Photo, caption="監視 ✓") {{
-          Ok(shot) => {{
-            for file in shot.files {{
-              $ echo shot #{{file}} >> {FIELDS}
-            }}
-          }}
-          Err(e) => fail("telegram.send_file: #{{e.message}}")
-        }}
-        f := message.files[0]
-        if f != nil {{
-          match telegram.fetch_file(f, "{home}/{FETCHED}") {{
-            Ok() => {{ }}
-            Err(e) => fail("telegram.fetch_file: #{{e.message}}")
-          }}
-        }} else {{
-          fail("telegram.fetch_file: the message carries no file")
-        }}
-        match telegram.delete(sent) {{
-          Ok() => {{ }}
-          Err(e) => fail("telegram.delete: #{{e.message}}")
+  on_run proc(run: afkd.Run, update: telegram.Update) {{
+    $ echo id #{{update.id}} >> {FIELDS}
+    $ echo key #{{update.key}} >> {FIELDS}
+    $ echo update_id #{{int.to_str(update.update_id)}} >> {FIELDS}
+    message := update.message
+    if message != nil {{
+      $ echo message_id #{{int.to_str(message.message_id)}} >> {FIELDS}
+      $ echo chat #{{int.to_str(message.chat.id)}} >> {FIELDS}
+      sender := message.from
+      if sender != nil {{
+        $ echo sender #{{int.to_str(sender.id)}} #{{sender.first_name}} >> {FIELDS}
+      }}
+      caption := message.caption
+      if caption != nil {{
+        $ echo caption #{{caption}} >> {FIELDS}
+      }}
+      earlier := message.reply_to_message
+      if earlier != nil {{
+        $ echo reply_to #{{int.to_str(earlier.message_id)}} >> {FIELDS}
+        $ echo reply_text #{{earlier.text ?? ""}} >> {FIELDS}
+      }}
+      photos := message.photo
+      if photos != nil {{
+        for size in photos {{
+          $ echo photo #{{size.file_id}} >> {FIELDS}
         }}
       }}
-      Err(e) => fail("telegram.reply: #{{e.message}}")
+      $ printenv TELEGRAM_BOT_TOKEN TELEGRAM_API_URL TELEGRAM_CHAT_ID TELEGRAM_MESSAGE_ID > {ENV}
+      match telegram.reply(message, "{REPLY}") {{
+        Ok(sent) => {{
+          quoted := sent.reply_to_message
+          if quoted != nil {{
+            $ echo sent #{{int.to_str(sent.message_id)}} #{{int.to_str(quoted.message_id)}} >> {FIELDS}
+          }}
+          match telegram.edit(sent, "{EDITED}") {{
+            Ok() => {{ }}
+            Err(e) => fail("telegram.edit: #{{e.message}}")
+          }}
+          match telegram.send_file("#{{int.to_str(message.chat.id)}}", "{home}/{SHOT}", kind=Photo, caption="監視 ✓") {{
+            Ok(shot) => {{
+              sizes := shot.photo
+              if sizes != nil {{
+                for size in sizes {{
+                  $ echo shot #{{size.file_id}} >> {FIELDS}
+                }}
+              }}
+            }}
+            Err(e) => fail("telegram.send_file: #{{e.message}}")
+          }}
+          if photos != nil {{
+            largest := photos[2]
+            if largest != nil {{
+              match telegram.fetch_file(largest.file_id, "{home}/{FETCHED}") {{
+                Ok() => {{ }}
+                Err(e) => fail("telegram.fetch_file: #{{e.message}}")
+              }}
+            }} else {{
+              fail("telegram.fetch_file: the message carries no third size")
+            }}
+          }} else {{
+            fail("telegram.fetch_file: the message carries no photo")
+          }}
+          match telegram.delete(sent) {{
+            Ok() => {{ }}
+            Err(e) => fail("telegram.delete: #{{e.message}}")
+          }}
+        }}
+        Err(e) => fail("telegram.reply: #{{e.message}}")
+      }}
+    }} else {{
+      fail("the update carries no message")
     }}
   }}
 
-  on_done proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {{
-    match telegram.react(message, "👍") {{
-      Ok() => {{ }}
-      Err(e) => fail("telegram.react: #{{e.message}}")
+  on_done proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {{
+    message := update.message
+    if message != nil {{
+      match telegram.react(message, "👍") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.react: #{{e.message}}")
+      }}
+    }} else {{
+      fail("the update carries no message")
     }}
-    $ echo done #{{message.id}} >> {DONE}
+    $ echo done #{{update.id}} >> {DONE}
   }}
 }}
-"#,
+"##,
         home = home.display()
     )
 }
@@ -398,6 +455,58 @@ fn drain(daemon: StreamingDaemon, fake: &FakeTelegram) -> String {
 
 // --- the legs ----------------------------------------------------------------------
 
+/// The first afkd that lets a handle's field and a struct's field be the plugin's own structs
+/// (AFK-2178), which the Bot API's `Update` and `Message` are made of.
+const MIN_AFKD: (u64, u64, u64) = (0, 2, 869);
+
+/// The version `afk --version` or `afkd --version` says: the first `major.minor.patch` of its
+/// output.
+fn afkd_version(said: &str) -> Option<(u64, u64, u64)> {
+    said.split_whitespace().find_map(|word| {
+        let mut parts = word.trim_start_matches('v').split('.');
+        let mut next = || {
+            let part = parts.next()?;
+            let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse::<u64>().ok()
+        };
+        Some((next()?, next()?, next()?))
+    })
+}
+
+/// The `afk` and the `afkd` on `PATH` are both 0.2.869 or later, so the plugin's structs
+/// install and validate (`afk`) and load (`afkd`) at all.
+#[test]
+fn afkd_is_0_2_869_or_later() {
+    for (name, path) in [("afk", afk_path()), ("afkd", afkd_path())] {
+        let out = Command::new(path)
+            .arg("--version")
+            .output()
+            .unwrap_or_else(|err| panic!("run {name} --version: {err}"));
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let found = afkd_version(&said)
+            .unwrap_or_else(|| panic!("`{name} --version` names no version: {said:?}"));
+        assert!(
+            found >= MIN_AFKD,
+            "@afkd/telegram needs {name} 0.2.869 or later, found {}.{}.{} ({said:?})",
+            found.0,
+            found.1,
+            found.2
+        );
+    }
+}
+
+#[test]
+fn the_version_is_read_from_afkd_s_own_words() {
+    assert_eq!(afkd_version("afkd 0.2.869\n"), Some((0, 2, 869)));
+    assert_eq!(afkd_version("afkd v0.3.1-dev (abc)"), Some((0, 3, 1)));
+    assert!(afkd_version("afkd 0.2.868").unwrap() < MIN_AFKD);
+    assert_eq!(afkd_version("afkd"), None);
+}
+
 #[test]
 fn install_leg_places_the_plugin_and_runs_one_message_through_it() {
     let home = TempDir::new().expect("tempdir");
@@ -438,7 +547,7 @@ fn install_leg_places_the_plugin_and_runs_one_message_through_it() {
     }
 
     let home = home.path();
-    let fake = seed();
+    let (fake, update) = seed();
     std::fs::write(home.join(SHOT), png()).expect("write the screenshot");
     write_config(home, &service(home, fake.base_url()));
     let (code, report) = validate(home);
@@ -527,31 +636,36 @@ fn install_leg_places_the_plugin_and_runs_one_message_through_it() {
         "the photo byte for byte"
     );
     // Every field verbatim — the `$` lines shell-quote what they interpolate — and the file id
-    // the sent photo's handle lists, which holds the bytes sent.
+    // of the largest size of the sent photo, which holds the bytes sent.
     let fields = read(&home.join(FIELDS));
     let (fields, shot_file) = fields
         .trim_end()
         .rsplit_once("\nshot ")
         .expect("the sent photo's file id");
+    let (fields, _) = fields
+        .rsplit_once("\nshot ")
+        .expect("the sent photo's smaller size");
     assert_eq!(
         fields,
         format!(
-            "id 4711\nkey telegram:{GROUP}/4711\nchat {GROUP}\nsender 111111111\nsender_name \
-             Anna Lindqvist\ntext デプロイ failed here — see the log ⬇\nreply_to 4708\nfile \
-             {PHOTO}\nsent {reply_id} 4711 {REPLY}"
+            "id {update}\nkey telegram:{BOT_ID}/{update}\nupdate_id {update}\nmessage_id 4711\n\
+             chat {GROUP}\nsender 111111111 Anna\ncaption デプロイ failed here — see the log ⬇\n\
+             reply_to 4708\nreply_text what broke? 何が壊れた 🤔\n\
+             photo AgACAgQAAxkBAAISZ2cvPhoto_s\nphoto AgACAgQAAxkBAAISZ2cvPhoto_m\n\
+             photo {PHOTO}\nsent {reply_id} 4711"
         )
     );
     assert_eq!(
         fake.file(shot_file),
         Some(png()),
-        "the sent photo's handle lists the file id Telegram gave it"
+        "the sent photo's largest size is the file id Telegram gave it"
     );
     assert_eq!(
         read(&home.join(ENV)),
         format!("{TOKEN}\n{}\n{GROUP}\n4711\n", fake.base_url())
     );
-    assert_eq!(read(&home.join(CLAIMED)), "claimed 4711\n");
-    assert_eq!(read(&home.join(DONE)), "done 4711\n");
+    assert_eq!(read(&home.join(CLAIMED)), format!("claimed {update}\n"));
+    assert_eq!(read(&home.join(DONE)), format!("done {update}\n"));
     assert_eq!(
         run_dirs(home, "ops").len(),
         1,
@@ -594,6 +708,7 @@ const PDF: &[u8] = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\r\n\0trailer\n%%EOF";
 fn files_service(home: &Path, expected: &Path, base_url: &str) -> String {
     format!(
         r#"import "afkd"
+import "std:int"
 import "@afkd/telegram"
 
 ops :: service(telegram) {{
@@ -602,14 +717,21 @@ ops :: service(telegram) {{
   base_url  "{base_url}"
   work_dir  "{home}"
 
-  on_run proc(run: afkd.Run, message: telegram.Message) {{
+  on_run proc(run: afkd.Run, update: telegram.Update) {{
+    m := update.message
+    if m != nil {{
+      earlier := m.reply_to_message
+      if earlier != nil {{
+        $ echo #{{int.to_str(m.chat.id)}} #{{earlier.text ?? ""}} > {UPDATE_TXT}
+      }}
+    }}
     $ for f in photo.jpg report.pdf; do if cmp -s "$AFKD_SCRATCH_DIR/task/$f" "{expected}/$f"; then echo "$f identical" >> {CHECKS}; else echo "$f differs" >> {CHECKS}; fi; done
     $ if grep -qF '![photo.jpg](<photo.jpg>)' "$AFKD_SCRATCH_DIR/task/README.md"; then echo readme-image >> {CHECKS}; else echo readme-image-missing >> {CHECKS}; fi
     $ if grep -qF '[report.pdf](<report.pdf>)' "$AFKD_SCRATCH_DIR/task/README.md"; then echo readme-pdf >> {CHECKS}; else echo readme-pdf-missing >> {CHECKS}; fi
     $ ls -A "$AFKD_SCRATCH_DIR/task" | LC_ALL=C sort >> {LISTING}
   }}
 
-  on_done proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {{
+  on_done proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {{
     $ echo done >> {DONE}
   }}
 }}
@@ -680,6 +802,11 @@ fn files_leg_a_claimed_message_runs_with_the_image_and_pdf_it_carries_in_task() 
         "{}",
         dump(home, &fake, &daemon)
     );
+    assert_eq!(
+        read(&home.join(UPDATE_TXT)),
+        update_txt(),
+        "the run read update.message.chat.id and update.message.reply_to_message.text"
+    );
     let listing = read(&home.join(LISTING));
     let held: Vec<&str> = listing.lines().collect();
     for name in ["README.md", "photo.jpg", "report.pdf"] {
@@ -709,6 +836,7 @@ fn files_leg_a_claimed_message_runs_with_the_image_and_pdf_it_carries_in_task() 
 fn nightly(home: &Path) -> String {
     format!(
         r#"import "afkd"
+import "std:int"
 import "svc:interval"
 import "@afkd/telegram"
 
@@ -723,7 +851,7 @@ nightly :: service(interval) {{
           Ok() => {{ }}
           Err(e) => fail("telegram.edit: #{{e.message}}")
         }}
-        $ echo #{{sent.id}} #{{sent.key}} > sent.txt
+        $ echo #{{int.to_str(sent.message_id)}} #{{int.to_str(sent.chat.id)}} > sent.txt
       }}
       Err(e) => fail("telegram.send: #{{e.message}}")
     }}
@@ -772,10 +900,7 @@ fn per_call_leg_an_interval_service_sends_and_edits_as_the_settings_file_s_bot()
     let id = fake.calls("editMessageText")[0].params["message_id"]
         .as_i64()
         .expect("the edit names a message");
-    assert_eq!(
-        read(&home.join("sent.txt")),
-        format!("{id} telegram:{GROUP}/{id}\n")
-    );
+    assert_eq!(read(&home.join("sent.txt")), format!("{id} {GROUP}\n"));
     assert_eq!(
         fake.message(GROUP, id).expect("the message")["text"],
         "nightly build — ビルド done ✓",
@@ -800,6 +925,7 @@ fn every_setting_and_action_validates() {
         &format!(
             r##"import "afkd"
 import "std:duration"
+import "std:int"
 import "@afkd/telegram"
 
 ops :: service(telegram) {{
@@ -810,102 +936,121 @@ ops :: service(telegram) {{
   max_attempts 2
   work_dir     "/srv/acme/widgets"
 
-  on_claim proc(message: telegram.Message) {{
-    match telegram.react(message, "👀") {{
-      Ok() => {{ }}
-      Err(e) => fail("telegram.react: #{{e.message}}")
-    }}
-  }}
-
-  on_run proc(run: afkd.Run, message: telegram.Message) {{
-    $ echo #{{message.chat}} #{{message.sender}} #{{message.sender_name}} #{{message.text}}
-    for file in message.files {{
-      match telegram.fetch_file(file, "/srv/acme/widgets/#{{file}} 監視.bin") {{
+  on_claim proc(update: telegram.Update) {{
+    message := update.message
+    if message != nil {{
+      match telegram.react(message, "👀") {{
         Ok() => {{ }}
-        Err(e) => fail("telegram.fetch_file: #{{e.message}}")
+        Err(e) => fail("telegram.react: #{{e.message}}")
       }}
-    }}
-    match telegram.send_file("@ops_channel", "/srv/acme/widgets/report — 報告.pdf") {{
-      Ok(doc) => {{
-        match telegram.delete(doc) {{
-          Ok() => {{ }}
-          Err(e) => fail("telegram.delete: #{{e.message}}")
-        }}
-      }}
-      Err(e) => fail("telegram.send_file: #{{e.message}}")
-    }}
-    match telegram.send_file(
-      message.chat,
-      "/srv/acme/widgets/out.document",
-      kind=Document,
-      caption="監視 ✓",
-    ) {{
-      Ok(_) => {{ }}
-      Err(e) => fail("telegram.send_file: #{{e.message}}")
-    }}
-    match telegram.send_file(
-      message.chat,
-      "/srv/acme/widgets/out.photo",
-      kind=Photo,
-      caption="監視 ✓",
-    ) {{
-      Ok(_) => {{ }}
-      Err(e) => fail("telegram.send_file: #{{e.message}}")
-    }}
-    match telegram.send_file(
-      message.chat,
-      "/srv/acme/widgets/out.video",
-      kind=Video,
-      caption="監視 ✓",
-    ) {{
-      Ok(_) => {{ }}
-      Err(e) => fail("telegram.send_file: #{{e.message}}")
-    }}
-    match telegram.send_file(
-      message.chat,
-      "/srv/acme/widgets/out.audio",
-      kind=Audio,
-      caption="監視 ✓",
-    ) {{
-      Ok(_) => {{ }}
-      Err(e) => fail("telegram.send_file: #{{e.message}}")
-    }}
-    match telegram.send_file(
-      message.chat,
-      "/srv/acme/widgets/out.voice",
-      kind=Voice,
-      caption="監視 ✓",
-    ) {{
-      Ok(_) => {{ }}
-      Err(e) => fail("telegram.send_file: #{{e.message}}")
     }}
   }}
 
-  on_done proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {{
-    match telegram.reply(message, "done in #{{duration.to_str(outcome.duration)}} ✓\n\n完了") {{
-      Ok(sent) => {{
-        match telegram.edit(sent, "#{{sent.text}} — edited") {{
-          Ok() => {{ }}
-          Err(e) => fail("telegram.edit: #{{e.message}}")
+  on_run proc(run: afkd.Run, update: telegram.Update) {{
+    message := update.message
+    if message != nil {{
+      chat := "#{{int.to_str(message.chat.id)}}"
+      earlier := message.reply_to_message
+      if earlier != nil {{
+        $ echo #{{update.id}} #{{update.key}} #{{chat}} #{{int.to_str(message.message_id)}} #{{earlier.text ?? ""}}
+      }}
+      photos := message.photo
+      if photos != nil {{
+        for size in photos {{
+          match telegram.fetch_file(size.file_id, "/srv/acme/widgets/#{{size.file_id}} 監視.bin") {{
+            Ok() => {{ }}
+            Err(e) => fail("telegram.fetch_file: #{{e.message}}")
+          }}
         }}
       }}
-      Err(e) => fail("telegram.reply: #{{e.message}}")
-    }}
-    match telegram.react(message, "") {{
-      Ok() => {{ }}
-      Err(e) => fail("telegram.react: #{{e.message}}")
+      match telegram.send_file("@ops_channel", "/srv/acme/widgets/report — 報告.pdf") {{
+        Ok(doc) => {{
+          match telegram.delete(doc) {{
+            Ok() => {{ }}
+            Err(e) => fail("telegram.delete: #{{e.message}}")
+          }}
+        }}
+        Err(e) => fail("telegram.send_file: #{{e.message}}")
+      }}
+      match telegram.send_file(
+        chat,
+        "/srv/acme/widgets/out.document",
+        kind=Document,
+        caption="監視 ✓",
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_file: #{{e.message}}")
+      }}
+      match telegram.send_file(
+        chat,
+        "/srv/acme/widgets/out.photo",
+        kind=Photo,
+        caption="監視 ✓",
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_file: #{{e.message}}")
+      }}
+      match telegram.send_file(
+        chat,
+        "/srv/acme/widgets/out.video",
+        kind=Video,
+        caption="監視 ✓",
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_file: #{{e.message}}")
+      }}
+      match telegram.send_file(
+        chat,
+        "/srv/acme/widgets/out.audio",
+        kind=Audio,
+        caption="監視 ✓",
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_file: #{{e.message}}")
+      }}
+      match telegram.send_file(
+        chat,
+        "/srv/acme/widgets/out.voice",
+        kind=Voice,
+        caption="監視 ✓",
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_file: #{{e.message}}")
+      }}
     }}
   }}
 
-  on_fail proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {{
-    match telegram.send(
-      message.chat,
-      "#{{message.sender_name}}: that failed after #{{duration.to_str(outcome.duration)}}",
-    ) {{
-      Ok(sent) => {{
-        $ echo #{{sent.id}} #{{sent.key}} #{{sent.reply_to}}
+  on_done proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {{
+    message := update.message
+    if message != nil {{
+      match telegram.reply(message, "done in #{{duration.to_str(outcome.duration)}} ✓\n\n完了") {{
+        Ok(sent) => {{
+          match telegram.edit(sent, "done — edited") {{
+            Ok() => {{ }}
+            Err(e) => fail("telegram.edit: #{{e.message}}")
+          }}
+        }}
+        Err(e) => fail("telegram.reply: #{{e.message}}")
       }}
-      Err(e) => fail("telegram.send: #{{e.message}}")
+      match telegram.react(message, "") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.react: #{{e.message}}")
+      }}
+    }}
+  }}
+
+  on_fail proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {{
+    message := update.message
+    if message != nil {{
+      match telegram.send(
+        "#{{int.to_str(message.chat.id)}}",
+        "that failed after #{{duration.to_str(outcome.duration)}}",
+      ) {{
+        Ok(sent) => {{
+          $ echo #{{int.to_str(sent.message_id)}} #{{int.to_str(sent.chat.id)}}
+        }}
+        Err(e) => fail("telegram.send: #{{e.message}}")
+      }}
     }}
   }}
 }}
@@ -939,7 +1084,7 @@ ops :: service(telegram) {{
   {keep}
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run, message: telegram.Message) {{
+  on_run proc(run: afkd.Run, update: telegram.Update) {{
     $ true
   }}
 }}
@@ -969,6 +1114,7 @@ fn an_undeclared_action_or_a_result_read_as_an_error_is_a_load_error() {
     let config = |call: &str| {
         format!(
             r#"import "afkd"
+import "std:int"
 import "@afkd/telegram"
 
 ops :: service(telegram) {{
@@ -976,14 +1122,14 @@ ops :: service(telegram) {{
   chats    "-1001234567890"
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run, message: telegram.Message) {{
+  on_run proc(run: afkd.Run, update: telegram.Update) {{
     {call}
   }}
 }}
 "#
         )
     };
-    write_config(home.path(), &config("telegram.forward(message)"));
+    write_config(home.path(), &config("telegram.forward(update)"));
     let (code, report) = validate(home.path());
     assert_eq!(code, Some(1), "an undeclared action is refused:\n{report}");
     assert!(
@@ -997,7 +1143,7 @@ ops :: service(telegram) {{
 
     write_config(
         home.path(),
-        &config(r#"if telegram.send(message.chat, "x") != nil { fail("telegram.send") }"#),
+        &config(r#"if telegram.send("1", "x") != nil { fail("telegram.send") }"#),
     );
     let (code, report) = validate(home.path());
     assert_eq!(
@@ -1010,7 +1156,7 @@ ops :: service(telegram) {{
         "the refusal names the result send gives back:\n{report}"
     );
 
-    write_config(home.path(), &config("$ echo #{message.text}"));
+    write_config(home.path(), &config("$ echo #{update.id}"));
     let (code, report) = validate(home.path());
     assert_eq!(
         code,
@@ -1121,6 +1267,7 @@ fn skill_service(home: &Path, base_url: &str, skill: &Path) -> String {
     format!(
         r#"import "afkd"
 import "@afkd/telegram"
+import "std:int"
 
 NOTE :: "{note}"
 
@@ -1130,7 +1277,14 @@ ops :: service(telegram) {{
   base_url "{base_url}"
   work_dir "{home}"
 
-  on_run proc(run: afkd.Run, message: telegram.Message) {{
+  on_run proc(run: afkd.Run, update: telegram.Update) {{
+    m := update.message
+    if m != nil {{
+      earlier := m.reply_to_message
+      if earlier != nil {{
+        $ echo #{{int.to_str(m.chat.id)}} #{{earlier.text ?? ""}} > {UPDATE_TXT}
+      }}
+    }}
     $ python3 {skill}/reply.py #{{NOTE}} > replied.txt
   }}
 }}
@@ -1187,6 +1341,7 @@ fn skill_leg_a_run_replies_through_the_installed_skill() {
         .and_then(|rest| rest.strip_suffix(&format!(" to chat {GROUP}\n")))
         .and_then(|id| id.parse().ok())
         .unwrap_or_else(|| panic!("reply.py names the message it sent: {replied:?}"));
+    assert_eq!(read(&home.join(UPDATE_TXT)), update_txt());
     let reply = fake.message(GROUP, id).expect("the reply");
     assert_eq!(reply["text"], NOTE);
     assert_eq!(reply["reply_to_message"]["message_id"], MESSAGE);

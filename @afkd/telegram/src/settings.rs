@@ -37,6 +37,8 @@ impl std::fmt::Debug for Credentials {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct MessageConfig {
     pub(crate) credentials: Credentials,
+    /// The bot's id, the token's part before its `:`: what an update's key is made of.
+    pub(crate) bot_id: String,
     /// The chat ids whose messages start a run, as written; never empty.
     pub(crate) chats: Vec<String>,
 }
@@ -75,6 +77,15 @@ pub(crate) fn message_config(settings: &Value) -> Result<MessageConfig, String> 
     let token = scalar(settings, "token").filter(|t| !t.is_empty()).ok_or(
         "setting `token`: `token` is required: write the bot's token, as BotFather gave it",
     )?;
+    // A bot's token is `<bot id>:<secret>`, and the id keys every update it claims.
+    let Some((bot_id, _)) = token.split_once(':').filter(|(id, _)| !id.is_empty()) else {
+        return Err(
+            "setting `token`: `token` is not a bot token: it is the bot's id, a colon and a \
+             secret, as BotFather gave it"
+                .into(),
+        );
+    };
+    let bot_id = bot_id.to_string();
     let chats = list(settings, "chats");
     if chats.is_empty() {
         return Err(
@@ -87,6 +98,7 @@ pub(crate) fn message_config(settings: &Value) -> Result<MessageConfig, String> 
             token,
             base_url: base_url(settings),
         },
+        bot_id,
         chats,
     })
 }
@@ -160,9 +172,13 @@ mod tests {
         assert_eq!(cfg.chats, ["-1001234567890", "111111111"]);
         assert_eq!(cfg.credentials.token, "7712345678:AAH");
         assert_eq!(cfg.credentials.base_url, "http://127.0.0.1:9");
+        assert_eq!(
+            cfg.bot_id, "7712345678",
+            "the token's part before its colon"
+        );
         // One chat, as a bare item or an array of it, and no base_url: Telegram's.
         for chats in [json!("42"), json!(["42"])] {
-            let cfg = message_config(&json!({"token": "t", "chats": chats})).unwrap();
+            let cfg = message_config(&json!({"token": "1:t", "chats": chats})).unwrap();
             assert_eq!(cfg.chats, ["42"]);
             assert_eq!(cfg.credentials.base_url, "https://api.telegram.org");
         }
@@ -173,9 +189,11 @@ mod tests {
         for (block, setting) in [
             (json!({"chats": ["42"]}), "token"),
             (json!({"token": "", "chats": ["42"]}), "token"),
-            (json!({"token": "t"}), "chats"),
-            (json!({"token": "t", "chats": [[]]}), "chats"),
-            (json!({"token": "t", "chats": [""]}), "chats"),
+            (json!({"token": "7712345678", "chats": ["42"]}), "token"),
+            (json!({"token": ":AAH", "chats": ["42"]}), "token"),
+            (json!({"token": "1:t"}), "chats"),
+            (json!({"token": "1:t", "chats": [[]]}), "chats"),
+            (json!({"token": "1:t", "chats": [""]}), "chats"),
         ] {
             let e = message_config(&block).unwrap_err();
             assert!(
