@@ -24,7 +24,7 @@ It is a Rust program, released as a finished binary.
 ## Install it
 
 ```console
-$ afkd install @afkd_cloud/board
+$ afk install @afkd_cloud/board
 ```
 
 afkd downloads the release built for this host's platform — `x86_64-linux` or
@@ -34,7 +34,7 @@ is: the manifest, the `afkd-afkd_board` binary, its `skills/` and the `LICENSE-M
 there. Installing it needs **afkd 0.2.755 or newer**, the first that holds a plugin's enum
 words to Ada_Case, which this manifest writes (`Top`, `Bottom`); every older floor (an
 `afkd.Run?` on an action's parameter, as every write's `run` is, a handle's field typed as a
-`time`, a parameter typed as optional) comes with it. `afkd update @afkd_cloud/board` moves an
+`time`, a parameter typed as optional) comes with it. `afk update @afkd_cloud/board` moves an
 installed copy onto the next release.
 
 From a checkout of this repository, build and pack it the way the release does, then name
@@ -43,7 +43,7 @@ the packed directory:
 ```console
 $ cargo build --release --locked --manifest-path @afkd_cloud/board/Cargo.toml
 $ tools/pack-release board /tmp/afkd-release @afkd_cloud/board/target/release/afkd-afkd_board
-$ afkd install /tmp/afkd-release/afkd_cloud-board
+$ afk install /tmp/afkd-release/afkd_cloud-board
 ```
 
 The configs below are written in the afk language of **afkd 0.2.714 or newer**, which reads

@@ -1,7 +1,7 @@
 //! The gate that holds the **shipped `@afkd/trello` plugin** — a manifest v2 provider whose
 //! main kind is `service(trello)`, shipped as a finished binary — to a real afkd: the
-//! `afkd` first on `PATH`, the installed one and never a build, since a plugin is checked
-//! against the afkd it will meet ([`bin_path`]).
+//! `afk` and `afkd` first on `PATH`, the installed ones and never a build, since a plugin is
+//! checked against the afkd it will meet ([`afk_path`], [`afkd_path`]).
 //!
 //! - The **install** leg installs the tree the release tarball holds and runs one card
 //!   through it end to end on a real daemon: a `service(trello)` against the fake claims the
@@ -21,15 +21,15 @@
 //!   attempt left on the card with `trello.attachments` and `trello.download_attachment`, and
 //!   finds no patch; its `on_run` then uploads one with `trello.create_attachment`, and the
 //!   card holds it byte for byte.
-//! - The **handle** leg holds `afkd validate` to refusing a call made without its card.
-//! - The **required setting** leg holds `afkd validate` to refusing a service that names no
+//! - The **handle** leg holds `afk validate` to refusing a call made without its card.
+//! - The **required setting** leg holds `afk validate` to refusing a service that names no
 //!   `claim_from`.
-//! - The **kind** leg holds `afkd validate` to taking a service written `service(trello)` and
+//! - The **kind** leg holds `afk validate` to taking a service written `service(trello)` and
 //!   to refusing, as unknown, each setting the kind was renamed from.
-//! - The **cadence** leg holds `afkd validate` to refusing a service that writes the claim
+//! - The **cadence** leg holds `afk validate` to refusing a service that writes the claim
 //!   key afkd renamed to `every`, pointing it at `every`, and to taking the same service
 //!   with `every`.
-//! - The **README** leg `afkd validate`s every `conf` fence the plugin's README carries,
+//! - The **README** leg `afk validate`s every `conf` fence the plugin's README carries,
 //!   each a whole entry file, against the installed plugin, with every variable the fences
 //!   read set by [`CONFIG_ENV`].
 //!
@@ -54,7 +54,7 @@ use tempfile::TempDir;
 /// The plugin's name, as the manifest spells it and afkd places it.
 const NAME: &str = "@afkd/trello";
 
-/// The plugin's root — the directory `afkd install` takes, whose path this crate's own
+/// The plugin's root — the directory `afk install` takes, whose path this crate's own
 /// mirrors under `drift/`. Canonicalized, so a staged copy and a report both name one path.
 fn plugin_root() -> PathBuf {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../@afkd/trello");
@@ -135,13 +135,13 @@ fn tree_of(dir: &Path) -> Vec<String> {
     out
 }
 
-/// `afkd install <root>` into `home`, failing the leg with the full report unless the
+/// `afk install <root>` into `home`, failing the leg with the full report unless the
 /// plugin is placed.
 fn install(home: &Path, root: &Path) {
     let out = run_subcommand_args(home, &["install", &root.display().to_string()]);
     assert!(
         out.status.success(),
-        "`afkd install {}` failed ({:?}):\n{}{}",
+        "`afk install {}` failed ({:?}):\n{}{}",
         root.display(),
         out.status.code(),
         String::from_utf8_lossy(&out.stdout),
@@ -346,7 +346,7 @@ const CONFIG_ENV: &[(&str, &str)] = &[
     ("GLOBEX_TRELLO_TOKEN", "globex-token-drift"),
 ];
 
-/// `afkd validate` over `home`'s config, with [`CONFIG_ENV`] set: the exit code and the
+/// `afk validate` over `home`'s config, with [`CONFIG_ENV`] set: the exit code and the
 /// report.
 fn validate(home: &Path) -> (Option<i32>, String) {
     let out = run_subcommand_env(home, &["validate"], CONFIG_ENV);

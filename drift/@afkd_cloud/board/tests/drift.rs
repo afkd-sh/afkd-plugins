@@ -1,13 +1,13 @@
 //! The gate that holds the **shipped `@afkd_cloud/board` plugin** — a manifest v2 provider with one
 //! trigger kind, `service(afkd_board)` where a config imports it `as afkd_board`, shipped as a
-//! finished binary and a skill — to a real afkd: the `afkd` first on `PATH`, never a build, since a
-//! plugin is checked against the afkd it will meet ([`bin_path`]).
+//! finished binary and a skill — to a real afkd: the `afk` and `afkd` first on `PATH`, never a
+//! build, since a plugin is checked against the afkd it will meet ([`afk_path`], [`afkd_path`]).
 //!
 //! - The **install by name** leg packs the release as `.github/workflows/release-board.yml`
 //!   does, serves it and an index naming it on loopback, and installs `@afkd_cloud/board` by its
 //!   name alone: afkd reads the index once, fills in the platform, fetches the archive once and
 //!   places exactly the manifest, the binary and the skill.
-//! - The **service validate** leg holds `afkd validate` to the brief's example
+//! - The **service validate** leg holds `afk validate` to the brief's example
 //!   `service(afkd_board)`, and refuses the same service with no `claim_from`.
 //! - The **binding** leg validates the plugin imported with no `as` (bound as `board`) and
 //!   `as kanban`, each writing `service(..)`, the `Board` and `Card` slots and a `move_card`
@@ -22,7 +22,7 @@
 //! - The **published index** leg holds the entry the site's `public/plugins.json` ships to the
 //!   manifest's name and to this repository's fixed `board` release, in the afkd.sh checkout
 //!   `AFKD_SITE_SRC` names ([`site_src`]); it skips loudly without one.
-//! - The **validate** leg holds `afkd validate` to a service calling every read with every
+//! - The **validate** leg holds `afk validate` to a service calling every read with every
 //!   parameter and reading every field of every handle and value, through two `afkd_board.Board`
 //!   values; and another calling every write as the brief writes it, positionally where it says
 //!   so (`afkd_board.create_list(TRAIN, "Review")`), `run=run` on every write of a card, a
@@ -66,7 +66,7 @@ const NAME: &str = "@afkd_cloud/board";
 const RELEASE_URL: &str =
     "https://github.com/afkd-sh/afkd-plugins/releases/download/board/afkd_cloud-board-{platform}.tar.gz";
 
-/// The plugin's root — the directory `afkd install` takes, whose path this crate's own
+/// The plugin's root — the directory `afk install` takes, whose path this crate's own
 /// mirrors under `drift/`. Canonicalized, so a staged copy and a report both name one path.
 fn plugin_root() -> PathBuf {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../@afkd_cloud/board");
@@ -156,13 +156,13 @@ fn tree_of(dir: &Path) -> Vec<String> {
     out
 }
 
-/// `afkd install <root>` into `home`, failing the leg with the full report unless the
+/// `afk install <root>` into `home`, failing the leg with the full report unless the
 /// plugin is placed.
 fn install(home: &Path, root: &Path) {
     let out = run_subcommand_args(home, &["install", &root.display().to_string()]);
     assert!(
         out.status.success(),
-        "`afkd install {}` failed ({:?}):\n{}{}",
+        "`afk install {}` failed ({:?}):\n{}{}",
         root.display(),
         out.status.code(),
         String::from_utf8_lossy(&out.stdout),
@@ -210,7 +210,7 @@ const CONFIG_ENV: &[(&str, &str)] = &[
     ("AFKD_OPS_BOARD_KEY", "afk_board_ops-0123456789"),
 ];
 
-/// `afkd validate` over `home`'s config, with [`CONFIG_ENV`] set: the exit code and the
+/// `afk validate` over `home`'s config, with [`CONFIG_ENV`] set: the exit code and the
 /// report.
 fn validate(home: &Path) -> (Option<i32>, String) {
     let out = run_subcommand_env(home, &["validate"], CONFIG_ENV);
@@ -817,7 +817,7 @@ fn reads_leg_two_boards_through_a_child_per_call() {
         }
         assert!(
             Instant::now() < deadline,
-            "`afkd run nightly` within {BUDGET:?}: {}\n{}",
+            "`afk run nightly` within {BUDGET:?}: {}\n{}",
             String::from_utf8_lossy(&out.stderr),
             dump(home, READS, &[&train, &ops], &daemon)
         );
@@ -958,7 +958,7 @@ fn writes_leg_each_write_under_its_run() {
         }
         assert!(
             Instant::now() < deadline,
-            "`afkd run nightly` within {BUDGET:?}: {}\n{}",
+            "`afk run nightly` within {BUDGET:?}: {}\n{}",
             String::from_utf8_lossy(&out.stderr),
             dump(home, WRITTEN, &[&train], &daemon)
         );

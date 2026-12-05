@@ -1,4 +1,4 @@
-# Cut the release `afkd install @afkd/telegram` fetches.
+# Cut the release `afk install @afkd/telegram` fetches.
 #
 # afkd resolves a bare plugin name through https://afkd.sh/plugins.json, whose
 # `@afkd/telegram` entry names this repository's
@@ -12,7 +12,7 @@
 # manifest at the clone root, and its tarball leg steps through exactly one wrapper
 # directory — so each archive's single top-level directory is the plugin.
 #
-# The tag is FIXED and moves onto each new release on purpose: `afkd update` re-fetches the
+# The tag is FIXED and moves onto each new release on purpose: `afk update` re-fetches the
 # `{platform}` URL it recorded at install time and never re-reads the index, so the fixed tag
 # behind that one template is how an already-installed operator reaches the next version.
 #
@@ -129,7 +129,7 @@ jobs:
 
       # Delete-then-create, because a tag is unique and the replacement cannot be made
       # first. The brief 404 window on the download URL is a loud, retryable failure for an
-      # `afkd update` that races it. Both platforms go up in one create, so the tag never
+      # `afk update` that races it. Both platforms go up in one create, so the tag never
       # holds one without the other.
       - name: Release
         env:
@@ -139,7 +139,7 @@ jobs:
           test -n "$version"
           assets="assets/afkd-telegram-x86_64-linux.tar.gz assets/afkd-telegram-aarch64-linux.tar.gz"
           ls -l $assets
-          # An operator's `afkd update` lands the new manifest on whatever afkd they run, so
+          # An operator's `afk update` lands the new manifest on whatever afkd they run, so
           # the notes name the afkd it needs: 0.2.755 is the first that holds a plugin's enum
           # words to Ada_Case: this manifest writes `Document`, `Photo` and the other kinds,
           # and an older afkd sends and reads the lower-case words (0.2.714 made the unit
@@ -148,6 +148,6 @@ jobs:
           # 0.2.575 the first whose plugin action gives back the handle it made, as `send`,
           # `send_file` and `reply` do, 0.2.414 filled in `{platform}`, and 0.2.241 brought the
           # handle fields a claim carries).
-          printf '`afkd install @afkd/telegram`, or `afkd update @afkd/telegram` if you already have it.\n\nA finished static binary for x86_64 and aarch64 Linux: nothing is built on your host.\n\nNeeds afkd 0.2.755 or newer (a plugin'\''s enum words in Ada_Case, which this manifest writes; the unit brief as the folder task/, with its task/README.md; its settings read from plugins/@afkd/telegram.afk; an action that returns a handle; the platform archive, no build step; the handle fields a claim carries, handle types and slot signatures, plugin protocol 2).\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
+          printf '`afk install @afkd/telegram`, or `afk update @afkd/telegram` if you already have it.\n\nA finished static binary for x86_64 and aarch64 Linux: nothing is built on your host.\n\nNeeds afkd 0.2.755 or newer (a plugin'\''s enum words in Ada_Case, which this manifest writes; the unit brief as the folder task/, with its task/README.md; its settings read from plugins/@afkd/telegram.afk; an action that returns a handle; the platform archive, no build step; the handle fields a claim carries, handle types and slot signatures, plugin protocol 2).\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
           gh release delete telegram --yes --cleanup-tag || true
           gh release create telegram --target "$GITHUB_SHA" --title "@afkd/telegram $version" --notes-file notes.md $assets
