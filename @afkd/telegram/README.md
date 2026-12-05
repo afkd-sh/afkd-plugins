@@ -80,8 +80,9 @@ ops :: service(telegram) {
   }
 
   on_run proc(run: afkd.Run, update: telegram.Update) {
+    quoted := update.message.reply_to_message.text ?? ""
     match ask helper(
-      "Do what the message asks in #{run.scratch_dir}/task/README.md, and answer it with the telegram skill's reply.py.",
+      "Do what the message asks in #{run.scratch_dir}/task/README.md, and answer it with the telegram skill's reply.py. It replies to: #{quoted}",
     ) {
       Ok(_) => { }
       Err(e) => fail("helper: #{e.message}")
@@ -193,16 +194,28 @@ There is no `on_park`: nothing parks an update.
 before its `:`. The rest is the update as Telegram sends it, `telegram.Update` of Bot API
 10.5: `update.update_id`, and one optional field for each kind of update, of which a
 `service(telegram)` claims the ones with a `message`. So `update.message` is a
-`telegram.Message?`, and a slot reads it through a `nil` check:
+`telegram.Message?`. A run reads the chat and the text of the message it replies to straight
+off the update, `update.message.chat.id` and `update.message.reply_to_message.text ?? ""`:
 
-```text
-on_run proc(run: afkd.Run, update: telegram.Update) {
-  message := update.message
-  if message != nil {
-    $ echo #{message.message_id} in #{message.chat.id}
+```conf
+import "afkd"
+import "@afkd/telegram"
+
+ops :: service(telegram) {
+  token    "7712345678:AAHfiqksKZ8WmR2zSjiQ7_v4TMAKdiHm9T0"
+  chats    "-1001234567890"
+  work_dir "/srv/acme/widgets"
+
+  on_run proc(run: afkd.Run, update: telegram.Update) {
+    chat := "#{update.message.chat.id}"
+    quoted := update.message.reply_to_message.text ?? ""
+    $ echo #{chat} #{update.key} #{quoted}
   }
 }
 ```
+
+An action takes a `telegram.Message`, not a `Message?`, so a slot unwraps `update.message`
+first, through a `nil` check, as the first example does for `telegram.react`.
 
 A field Telegram leaves out of a message is `nil`, so `message.text` is `str?` and
 `message.photo` a `list[telegram.PhotoSize]?`. A message with a photo lists its sizes there,
@@ -233,6 +246,72 @@ Its env holds what the skill reads:
 | `TELEGRAM_API_URL`    | the Bot API's root    |
 | `TELEGRAM_CHAT_ID`    | the message's chat    |
 | `TELEGRAM_MESSAGE_ID` | the message's id      |
+
+## How the Bot API maps
+
+The plugin covers the whole Telegram Bot API in Telegram's own terms. These rules hold for
+every release that completes it:
+
+- **The version.** The plugin follows the Bot API 10.5. A copy of
+  <https://core.telegram.org/bots/api> of that version is kept in the repository, and a
+  generator reads it and writes the manifest's types, enums and actions, so a later Bot API
+  version is a regenerate and a diff.
+- **The bot.** `telegram.Bot { token, base_url }` is a struct, its `token` secret and its
+  `base_url` defaulting to `https://api.telegram.org`, and every action takes it first, so
+  one config speaks as several bots. The plugin's settings file holds no token.
+- **Methods.** Every Bot API method is an action named the method in lower_snake
+  (`sendMessage` is `telegram.send_message`, `getChatMember` is `telegram.get_chat_member`).
+  After `bot`, every parameter is Telegram's, by Telegram's name, named-only, the ones
+  Telegram requires required: `telegram.send_message(bot, chat_id="#{update.message.chat.id}",
+  text="klart")`. The action returns what Telegram's `result` is: an object its type, `Array
+  of X` a `list[X]`, `True` nothing, and a result that is an object or `True` the object's
+  `T?`.
+- **Types.** `Update` is the handle a `service(telegram)` claims, and `get_updates` returns a
+  `list[Update]` of it. Every other Bot API type is a `[[struct]]` of Telegram's name with
+  Telegram's fields by Telegram's names; an Optional field is `T?`, `Integer` is `int`,
+  `Float` `float`, `Boolean` and `True` `bool`, `String` `str`, `Array of X` `list[X]`, `Array
+  of Array of X` `list[list[X]]`. `Integer or String` (a `chat_id`) is `str`. A type Telegram
+  gives no fields (`ForumTopicClosed`, `VideoChatStarted`, `CallbackGame`, `DisabledButton`)
+  is no struct: a field of it is `bool?`, `true` when Telegram sends it.
+- **Kinds of one type.** A type Telegram writes as one of several (`ChatMember`,
+  `MessageOrigin`, `ReactionType`, `BotCommandScope`, `InputMedia`, `InlineQueryResult`,
+  `MaybeInaccessibleMessage`) is one struct of that name with every kind's fields, optional
+  where not every kind has them, and the field Telegram tells its kinds apart by (`type`,
+  `status` on `ChatMember`, `source` on `ChatBoostSource` and `PassportElementError`) an enum
+  of their values; where Telegram has no such field, none is added. Each kind keeps its own
+  struct too (`ChatMemberAdministrator`, `InputMediaPhoto`), since Telegram also types
+  fields and parameters with one kind alone. A parameter or field Telegram types as one of
+  several objects with no such name (`reply_markup`), or a field whose type differs between
+  kinds (`OwnedGift.gift`, a `Gift` or a `UniqueGift`), is one struct named for the type and
+  the field, or the method and the parameter (`OwnedGiftGift`), or for the field alone where
+  the same set recurs under that name (`ReplyMarkup`), with every one of the objects' fields.
+- **Fixed words.** A `String` Telegram lists the values of (a chat's `type`, `parse_mode`,
+  `allowed_updates`) is an enum, named for its type and field where Telegram gives it no name
+  (`ChatType`, `MessageEntityType`, `ParseMode`, `UpdateType`), its members Telegram's values
+  in Ada_Case (`private` is `Private`, `edited_message` `Edited_Message`, `MarkdownV2`
+  `Markdown_V2`, `HTML` `Html`), sent to Telegram as Telegram writes them. A set whose values
+  do not each give one Ada_Case member (emoji, `a`/`A`/`1`, values holding a `/`) stays
+  `str`. An enum Telegram sends to the bot has an `Unknown` member, which a value newer than
+  the plugin's Bot API version reads as, so a new value never fails a run.
+- **Files.** A plain `InputFile` is an absolute path, uploaded as multipart. An `InputFile or
+  String` is a `str`: an absolute path is uploaded, anything else is sent as a file id or a
+  URL. A path in a field Telegram fills with `attach://` (`InputMedia`, `InputPaidMedia`,
+  `InputProfilePhoto`, `InputStoryContent`, `InputSticker`) is uploaded as `attach://`.
+  `telegram.download_file(bot, file_path, to)` fetches the bytes a `File`'s `file_path` names
+  to the path `to`, beside `get_file`.
+- **Failure.** A call Telegram refuses is the call's `.err`, its `message` holding Telegram's
+  `error_code` and `description`, and a 429 is waited out while its `retry_after` fits what is
+  left of the call's budget.
+- **Done in full.** A test reads the kept page and fails naming every method, type, field and
+  parameter the manifest does not have by these rules, but those listed in
+  `bot-api-pending.txt` beside the page. Each release removes its methods from that list, and
+  the last one deletes the file.
+
+**This release** lays the ground: the page and the generator, every Bot API type, kind and
+enum, `telegram.Bot`, the `Update` handle and the completeness test, with every method still
+pending. The actions below, and the `[config]` token and `base_url` they read, stay as they
+were, taking and giving the `telegram.Message` struct, until the release that makes every
+method an action taking `telegram.Bot` replaces them.
 
 ## The types
 
@@ -272,12 +351,16 @@ The rules, which the generator holds to:
 A reply that cannot be read as its type — a field Telegram marks required and leaves out —
 is refused naming its path (`message.chat.id is missing`), not passed on half read.
 
-`tests/bot-api-complete.rs` holds the plugin to the page: every type with fields or kinds is a
-struct of the manifest, the generator's two outputs are as the page gives them, and
-`@afkd/telegram/bot-api/bot-api-pending.txt` lists exactly the page's methods no action calls
-yet, in the page's order, so a method is covered or owed and never lost. The page is a test
-input and does not ship: `tools/pack-release` packs the manifest, the binary, the skill and the
-licences, and nothing else.
+`tests/bot-api-complete.rs` reads the page by a scan of its own and holds the manifest to its
+own copy of the rules above: it fails naming every type, kind, field, field type, enum and
+enum member the manifest lacks or types otherwise. A method is done when the manifest has an
+action named for it in lower_snake (`send_message`) that takes `bot` first, and then every
+parameter must be Telegram's; any other method must be a line of
+`@afkd/telegram/bot-api/bot-api-pending.txt`, which holds every Bot API 10.5 method for now.
+The test fails on a pending name the page lacks and on one the manifest already has, so a
+method is done or owed and never lost. A second test runs the generator's `--check` against
+the kept page. The page is a test input and does not ship: `tools/pack-release` packs the
+manifest, the binary, the skill and the licences, and nothing else.
 
 **When Telegram refuses.** A token Telegram refuses (401), and a second reader or a webhook
 (409), end the service, saying why in its log: no later beat can fix either. A rate limit or

@@ -3,6 +3,8 @@
 //! `afkd` first on `PATH`, never a build, since a plugin is checked against the afkd it will
 //! meet ([`bin_path`]).
 //!
+//! - The **version** leg holds the `afkd` on `PATH` to 0.2.869 or later, the first that lets
+//!   the plugin's handle and structs hold structs, and fails with the version it found.
 //! - The **install** leg installs the tree the release holds and runs one message through it
 //!   on a real daemon: its `on_claim` reacts, its run reads the fields of the `Update` it
 //!   claims, the `Message` in it and the `Message` in that, and the env the plugin hands it,
@@ -188,6 +190,16 @@ const CLAIMED: &str = "claimed.txt";
 const DONE: &str = "done.txt";
 const FETCHED: &str = "fetched.jpg";
 
+/// Where a run of the files and skill legs writes the chat id and the reply's text it read
+/// off `update.message`.
+const UPDATE_TXT: &str = "update.txt";
+
+/// What [`UPDATE_TXT`] holds: `update.message.chat.id` and `update.message.reply_to_message.text`
+/// of the recorded message.
+fn update_txt() -> String {
+    format!("{GROUP} what broke? 何が壊れた 🤔\n")
+}
+
 /// How long a claim, a run or a finish may take. Generous, because it bounds a failure
 /// rather than timing a success: the first beat is immediate.
 const BUDGET: Duration = Duration::from_secs(30);
@@ -242,7 +254,7 @@ ops :: service(telegram) {{
     message := update.message
     if message != nil {{
       $ echo message_id #{{message.message_id}} >> {FIELDS}
-      $ echo chat #{{message.chat.id}} >> {FIELDS}
+      $ echo chat #{{update.message.chat.id}} >> {FIELDS}
       sender := message.from
       if sender != nil {{
         $ echo sender #{{sender.id}} #{{sender.first_name}} >> {FIELDS}
@@ -255,6 +267,7 @@ ops :: service(telegram) {{
       if earlier != nil {{
         $ echo reply_to #{{earlier.message_id}} >> {FIELDS}
       }}
+      $ echo reply_text #{{update.message.reply_to_message.text ?? ""}} >> {FIELDS}
       photos := message.photo
       if photos != nil {{
         for size in photos {{
@@ -439,6 +452,54 @@ fn drain(daemon: StreamingDaemon, fake: &FakeTelegram) -> String {
 
 // --- the legs ----------------------------------------------------------------------
 
+/// The first afkd that lets a handle's field and a struct's field be the plugin's own structs
+/// (AFK-2178), which the Bot API's `Update` and `Message` are made of.
+const MIN_AFKD: (u64, u64, u64) = (0, 2, 869);
+
+/// The version `afkd --version` says: the first `major.minor.patch` of its output.
+fn afkd_version(said: &str) -> Option<(u64, u64, u64)> {
+    said.split_whitespace().find_map(|word| {
+        let mut parts = word.trim_start_matches('v').split('.');
+        let mut next = || {
+            let part = parts.next()?;
+            let digits: String = part.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse::<u64>().ok()
+        };
+        Some((next()?, next()?, next()?))
+    })
+}
+
+/// The afkd on `PATH` is 0.2.869 or later, so the plugin's structs load at all.
+#[test]
+fn afkd_is_0_2_869_or_later() {
+    let out = Command::new(bin_path())
+        .arg("--version")
+        .output()
+        .expect("run afkd --version");
+    let said = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let found = afkd_version(&said)
+        .unwrap_or_else(|| panic!("`afkd --version` names no version: {said:?}"));
+    assert!(
+        found >= MIN_AFKD,
+        "@afkd/telegram needs afkd 0.2.869 or later, found {}.{}.{} ({said:?})",
+        found.0,
+        found.1,
+        found.2
+    );
+}
+
+#[test]
+fn the_version_is_read_from_afkd_s_own_words() {
+    assert_eq!(afkd_version("afkd 0.2.869\n"), Some((0, 2, 869)));
+    assert_eq!(afkd_version("afkd v0.3.1-dev (abc)"), Some((0, 3, 1)));
+    assert!(afkd_version("afkd 0.2.868").unwrap() < MIN_AFKD);
+    assert_eq!(afkd_version("afkd"), None);
+}
+
 #[test]
 fn install_leg_places_the_plugin_and_runs_one_message_through_it() {
     let home = TempDir::new().expect("tempdir");
@@ -582,7 +643,8 @@ fn install_leg_places_the_plugin_and_runs_one_message_through_it() {
         format!(
             "id {update}\nkey telegram:{BOT_ID}/{update}\nupdate_id {update}\nmessage_id 4711\n\
              chat {GROUP}\nsender 111111111 Anna\ncaption デプロイ failed here — see the log ⬇\n\
-             reply_to 4708\nphoto AgACAgQAAxkBAAISZ2cvPhoto_s\nphoto AgACAgQAAxkBAAISZ2cvPhoto_m\n\
+             reply_to 4708\nreply_text what broke? 何が壊れた 🤔\n\
+             photo AgACAgQAAxkBAAISZ2cvPhoto_s\nphoto AgACAgQAAxkBAAISZ2cvPhoto_m\n\
              photo {PHOTO}\nsent {reply_id} 4711"
         )
     );
@@ -648,6 +710,7 @@ ops :: service(telegram) {{
   work_dir  "{home}"
 
   on_run proc(run: afkd.Run, update: telegram.Update) {{
+    $ echo #{{update.message.chat.id}} #{{update.message.reply_to_message.text ?? ""}} > {UPDATE_TXT}
     $ for f in photo.jpg report.pdf; do if cmp -s "$AFKD_SCRATCH_DIR/task/$f" "{expected}/$f"; then echo "$f identical" >> {CHECKS}; else echo "$f differs" >> {CHECKS}; fi; done
     $ if grep -qF '![photo.jpg](<photo.jpg>)' "$AFKD_SCRATCH_DIR/task/README.md"; then echo readme-image >> {CHECKS}; else echo readme-image-missing >> {CHECKS}; fi
     $ if grep -qF '[report.pdf](<report.pdf>)' "$AFKD_SCRATCH_DIR/task/README.md"; then echo readme-pdf >> {CHECKS}; else echo readme-pdf-missing >> {CHECKS}; fi
@@ -724,6 +787,11 @@ fn files_leg_a_claimed_message_runs_with_the_image_and_pdf_it_carries_in_task() 
         "photo.jpg identical\nreport.pdf identical\nreadme-image\nreadme-pdf\n",
         "{}",
         dump(home, &fake, &daemon)
+    );
+    assert_eq!(
+        read(&home.join(UPDATE_TXT)),
+        update_txt(),
+        "the run read update.message.chat.id and update.message.reply_to_message.text"
     );
     let listing = read(&home.join(LISTING));
     let held: Vec<&str> = listing.lines().collect();
@@ -863,10 +931,11 @@ ops :: service(telegram) {{
   }}
 
   on_run proc(run: afkd.Run, update: telegram.Update) {{
+    reply := update.message.reply_to_message.text ?? ""
     message := update.message
     if message != nil {{
-      chat := "#{{message.chat.id}}"
-      $ echo #{{update.id}} #{{update.key}} #{{chat}} #{{message.message_id}}
+      chat := "#{{update.message.chat.id}}"
+      $ echo #{{update.id}} #{{update.key}} #{{chat}} #{{message.message_id}} #{{reply}}
       photos := message.photo
       if photos != nil {{
         for size in photos {{
@@ -1189,6 +1258,7 @@ ops :: service(telegram) {{
   work_dir "{home}"
 
   on_run proc(run: afkd.Run, update: telegram.Update) {{
+    $ echo #{{update.message.chat.id}} #{{update.message.reply_to_message.text ?? ""}} > {UPDATE_TXT}
     $ python3 {skill}/reply.py #{{NOTE}} > replied.txt
   }}
 }}
@@ -1245,6 +1315,7 @@ fn skill_leg_a_run_replies_through_the_installed_skill() {
         .and_then(|rest| rest.strip_suffix(&format!(" to chat {GROUP}\n")))
         .and_then(|id| id.parse().ok())
         .unwrap_or_else(|| panic!("reply.py names the message it sent: {replied:?}"));
+    assert_eq!(read(&home.join(UPDATE_TXT)), update_txt());
     let reply = fake.message(GROUP, id).expect("the reply");
     assert_eq!(reply["text"], NOTE);
     assert_eq!(reply["reply_to_message"]["message_id"], MESSAGE);
