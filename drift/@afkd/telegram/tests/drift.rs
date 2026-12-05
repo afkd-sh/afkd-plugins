@@ -1267,6 +1267,7 @@ fn skill_service(home: &Path, base_url: &str, skill: &Path) -> String {
     format!(
         r#"import "afkd"
 import "@afkd/telegram"
+import "std:int"
 
 NOTE :: "{note}"
 
