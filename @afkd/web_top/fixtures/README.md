@@ -28,7 +28,7 @@ member of a service entry — a snapshot's, a `reloaded` verdict's `added` and `
 `spawned` service — was deleted from all fourteen captures, 78 in all, and each edited line
 parses to its recorded self with that key gone.
 
-They ride into every operator's plugin directory on `afkd install`, so they stay small —
+They ride into every operator's plugin directory on `afk install`, so they stay small —
 about 100 KB for all of them.
 
 ## How they were recorded
@@ -283,7 +283,7 @@ blocker :: service(manual) {
 
 The session, in order:
 
-1. `afkd run holder`, and once it is busy, `afkd run blocker`, whose `with queue(heavy)` block
+1. `afk run holder`, and once it is busy, `afk run blocker`, whose `with queue(heavy)` block
    waits behind holder's run (`service blocker: queued (heavy)` in the daemon's log);
 2. attach — the snapshot carries `lanes` `gpu` 1/0/0 and `heavy` 1/1/1, holder `busy` on `heavy`,
    and blocker `queued`, on no lane, `waiting_on` `heavy`;
@@ -353,7 +353,7 @@ blocker :: service(manual) {
 
 The session, in order:
 
-1. `afkd run holder`, and once `afkd status` shows it busy, `afkd run blocker`, whose
+1. `afk run holder`, and once `afk status` shows it busy, `afk run blocker`, whose
    `with queue(heavy)` block waits behind holder's run (`service blocker: queued (heavy)` in the
    daemon's log);
 2. 1.5s later, `touch release.marker`: holder's run ends, the block is admitted, then the `gpu`
@@ -404,8 +404,8 @@ flaky :: service(manual) {
 
 The session, in order:
 
-1. `afkd run fine`, `afkd run broken` and `afkd run ops.flaky`, and once `afkd status` shows
-   all three idle, `afkd stop ops.flaky` and `afkd start ops.flaky`;
+1. `afk run fine`, `afk run broken` and `afk run ops.flaky`, and once `afk status` shows
+   all three idle, `afk stop ops.flaky` and `afk start ops.flaky`;
 2. attach — the snapshot carries `broken` with `faulted_since_arm` `true`, `fine` with `false`
    and no failure, and `ops.flaky` with `false` over `run_failures_total` 1, the re-arm having
    cleared its mark and kept its count;

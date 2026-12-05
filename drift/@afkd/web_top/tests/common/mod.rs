@@ -1,7 +1,8 @@
-//! The harness the drift gate drives afkd through. Every spawn runs the `afkd` first on
-//! `PATH` ([`bin_path`]) with `$HOME` pinned to a temp dir that holds a seeded `afkd.conf`,
+//! The harness the drift gate drives afkd through. Every command (`install`, `top`, …) runs
+//! the `afk` first on `PATH` ([`afk_path`]) and the daemon runs the `afkd` first on `PATH`
+//! ([`afkd_path`]), each with `$HOME` pinned to a temp dir that holds a seeded `afkd.conf`,
 //! and `$TMPDIR` pinned under it ([`temp_root`]), so nothing here builds afkd or reaches the
-//! operator's own daemon or its runs in flight, and a daemon and an `afkd top` beside it share
+//! operator's own daemon or its runs in flight, and a daemon and an `afk top` beside it share
 //! one live run root.
 //!
 //! ## Two ways to run a daemon
@@ -9,7 +10,7 @@
 //! - **Headless** ([`spawn_headless_streaming`]): a bare `afkd` with stdin on `/dev/null`,
 //!   its stderr streamed so a test can wait on an emitted line instead of sleeping, and its
 //!   shutdown signal-driven — a `SIGINT` drains, a second forces.
-//! - **Captured** ([`spawn_captured_sized`]): `afkd top` on a PTY of a given size, every byte
+//! - **Captured** ([`spawn_captured_sized`]): `afk top` on a PTY of a given size, every byte
 //!   it paints fed through a `vt100::Parser`, so a test reads the screen a terminal would show.
 //!
 //! ## No hangs on failure
@@ -29,21 +30,33 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// The `afkd` this gate holds the plugin to: the first one on `PATH`, the install the
-/// operator's own daemon runs. It is never built here — a plugin is checked against the afkd
-/// it will meet — so a host without one fails every leg that needs it, and says why.
-pub(crate) fn bin_path() -> PathBuf {
+/// The first executable `name` on `PATH`, the install the operator's own afkd runs. It is
+/// never built here — a plugin is checked against the afkd it will meet — so a host without
+/// one fails every leg that needs it, and says which binary is missing.
+fn on_path(name: &str) -> PathBuf {
     std::env::var_os("PATH")
         .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
         .unwrap_or_default()
         .into_iter()
-        .map(|dir| dir.join("afkd"))
+        .map(|dir| dir.join(name))
         .find(|candidate| {
             candidate
                 .metadata()
                 .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
         })
-        .expect("no `afkd` on PATH: this gate runs the installed afkd and never builds one")
+        .unwrap_or_else(|| {
+            panic!("no `{name}` on PATH: this gate runs the installed afkd and never builds one")
+        })
+}
+
+/// The `afk` this gate runs every command through: the first one on `PATH`.
+pub(crate) fn afk_path() -> PathBuf {
+    on_path("afk")
+}
+
+/// The `afkd` this gate runs the daemon from: the first one on `PATH`. It takes no command.
+pub(crate) fn afkd_path() -> PathBuf {
+    on_path("afkd")
 }
 
 /// The afkd checkout `AFKD_SRC` names, for the legs that read afkd's own source rather than
@@ -306,7 +319,7 @@ fn open_pty(winsize: Option<libc::winsize>) -> (OwnedFd, OwnedFd) {
     (master, slave)
 }
 
-/// A **frame-capturing** TUI session (the `afkd top` client): unlike the headless
+/// A **frame-capturing** TUI session (the `afk top` client): unlike the headless
 /// sentinel harness (which discards any render and asserts on disk), this wires the
 /// child's dashboard **stdout onto the PTY slave**
 /// too, so the alternate-screen paint flows back to the master, and a dedicated reader
@@ -315,7 +328,7 @@ fn open_pty(winsize: Option<libc::winsize>) -> (OwnedFd, OwnedFd) {
 /// [`wait_until`](Self::wait_until) the *rendered* screen satisfies a predicate — a
 /// redraw signal, never a fixed settle sleep.
 pub(crate) struct CapturedTui {
-    /// The `afkd top` client, guarded so a panicking capture test does not leak it (and
+    /// The `afk top` client, guarded so a panicking capture test does not leak it (and
     /// its blocked reader thread). Its `Drop` kills+reaps the client, which closes the
     /// slave fds so the master read hits `EIO` and the `_reader` thread ends.
     _child: Daemon,
@@ -417,7 +430,7 @@ impl CapturedTui {
     }
 }
 
-/// The background query afkd opens `afkd top` with (OSC 11), and the reply of a dark terminal
+/// The background query afkd opens `afk top` with (OSC 11), and the reply of a dark terminal
 /// painting the page's own ground `#0d1117`.
 const BACKGROUND_QUERY: &[u8] = b"\x1b]11;?";
 const DARK_BACKGROUND_REPLY: &[u8] = b"\x1b]11;rgb:0d0d/1111/1717\x1b\\";
@@ -456,11 +469,11 @@ fn answer_terminal_queries(unanswered: &mut Vec<u8>, master: &PtyMaster) {
     unanswered.drain(..drop_to);
 }
 
-/// `afkd <args>` on a `cols`×`rows` PTY under the pinned `HOME`, with each `(name, value)`
-/// in `extra_env` set on it too. The `vt100::Parser` is sized to match, so `screen()` reconstructs the
-/// same geometry the child laid its frame out against — which is what lets a test observe
-/// a *width-dependent* layout (the list hides its `Runs`/`Errors` columns on a narrow
-/// terminal) end-to-end rather than only through a `TestBackend`.
+/// `afk <args>` (always `top`, a command) on a `cols`×`rows` PTY under the pinned `HOME`, with
+/// each `(name, value)` in `extra_env` set on it too. The `vt100::Parser` is sized to match, so
+/// `screen()` reconstructs the same geometry the child laid its frame out against — which is
+/// what lets a test observe a *width-dependent* layout (the list hides its `Runs`/`Errors`
+/// columns on a narrow terminal) end-to-end rather than only through a `TestBackend`.
 pub(crate) fn spawn_captured_sized(
     dir: &Path,
     args: &[&str],
@@ -478,7 +491,7 @@ pub(crate) fn spawn_captured_sized(
     // The child's stdout is a *second* handle onto the same slave, so its
     // alternate-screen paint flows to the master (stdin is the slave itself).
     let slave_out = slave.try_clone().expect("dup pty slave for stdout");
-    let mut cmd = Command::new(bin_path());
+    let mut cmd = Command::new(afk_path());
     clear_layout_env(&mut cmd)
         .current_dir(dir)
         .env("HOME", dir)
@@ -489,7 +502,7 @@ pub(crate) fn spawn_captured_sized(
         .stdout(Stdio::from(slave_out))
         .stderr(Stdio::piped());
     arm_pdeathsig(&mut cmd);
-    let child = cmd.spawn().expect("spawn afkd");
+    let child = cmd.spawn().expect("spawn afk");
     // Both slave handles were moved into the child; the parent now holds neither, so the
     // child is the sole slave owner and the master reads `EIO` once it exits.
 
@@ -534,13 +547,13 @@ pub(crate) fn spawn_captured_sized(
     }
 }
 
-/// One afkd subcommand, `args` whole (`install <path>`), run to completion under the
+/// One `afk` command, `args` whole (`install <path>`), run to completion under the
 /// pinned `$HOME`: [`run_subcommand_args_with_env`] with nothing added to the environment.
 pub(crate) fn run_subcommand_args(dir: &Path, args: &[&str]) -> Output {
     run_subcommand_args_with_env(dir, args, &[])
 }
 
-/// The one spawn every one-shot subcommand routes through: `$HOME` pinned to `dir`, every
+/// The one spawn every one-shot `afk` command routes through: `$HOME` pinned to `dir`, every
 /// other anchor cleared, `extra_env` applied on top — for a verb that needs a test-only
 /// override as well, like the loopback index `AFKD_PLUGIN_INDEX_URL` points it at.
 pub(crate) fn run_subcommand_args_with_env(
@@ -548,7 +561,7 @@ pub(crate) fn run_subcommand_args_with_env(
     args: &[&str],
     extra_env: &[(&str, &str)],
 ) -> Output {
-    let mut cmd = Command::new(bin_path());
+    let mut cmd = Command::new(afk_path());
     clear_layout_env(&mut cmd)
         .current_dir(dir)
         .env("HOME", dir)
@@ -556,7 +569,7 @@ pub(crate) fn run_subcommand_args_with_env(
         .envs(extra_env.iter().copied())
         .args(args)
         .output()
-        .expect("run afkd subcommand")
+        .expect("run afk command")
 }
 
 /// Send `signum` to `child` — a best-effort `kill(2)`. Used to drive the **headless**
@@ -570,15 +583,15 @@ pub(crate) fn signal_child(child: &Child, signum: libc::c_int) {
     }
 }
 
-/// A bare, headless `afkd <args>` under the pinned `HOME`, with each `(name, value)` in
-/// `extra_env` set on it too: stdin on `/dev/null`, both output streams piped, and the child
-/// held in a [`Daemon`] so it dies with the test.
+/// A bare, headless `afkd` (the daemon, never a command) under the pinned `HOME`, with each
+/// `(name, value)` in `extra_env` set on it too: stdin on `/dev/null`, both output streams
+/// piped, and the child held in a [`Daemon`] so it dies with the test.
 pub(crate) fn spawn_headless_with_env(
     dir: &Path,
     args: &[&str],
     extra_env: &[(&str, &str)],
 ) -> Daemon {
-    let mut cmd = Command::new(bin_path());
+    let mut cmd = Command::new(afkd_path());
     clear_layout_env(&mut cmd)
         .current_dir(dir)
         .env("HOME", dir)
@@ -646,7 +659,7 @@ impl StreamingDaemon {
     }
 }
 
-/// A headless `afkd <args>` whose stderr streams into a [`StreamingDaemon`], so a test
+/// A headless `afkd` (the daemon, never a command) whose stderr streams into a [`StreamingDaemon`], so a test
 /// can block on an emitted line (the graceful-stop notice / the supervising banner)
 /// as an ordering barrier instead of a fixed sleep.
 pub(crate) fn spawn_headless_streaming(dir: &Path, args: &[&str]) -> StreamingDaemon {

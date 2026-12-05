@@ -1,10 +1,12 @@
 //! The gate that holds the **shipped `@afkd/telegram` plugin** — a manifest v2 provider whose
 //! main kind is `service(telegram)`, shipped as a finished binary — to a real afkd: the
-//! `afkd` first on `PATH`, never a build, since a plugin is checked against the afkd it will
-//! meet ([`bin_path`]).
+//! `afk` and `afkd` first on `PATH`, never a build, since a plugin is checked against the afkd
+//! it will meet ([`afk_path`], [`afkd_path`]).
 //!
-//! - The **version** leg holds the `afkd` on `PATH` to 0.2.869 or later, the first that lets
-//!   the plugin's handle and structs hold structs, and fails with the version it found.
+//! - The **version** leg holds the `afk` and the `afkd` on `PATH` to 0.2.869 or later, the
+//!   first that lets the plugin's handle and structs hold structs (`afk` installs and
+//!   validates the manifest, `afkd` loads it), and fails naming the binary that is too old
+//!   and the version it found.
 //! - The **install** leg installs the tree the release holds and runs one message through it
 //!   on a real daemon: its `on_claim` reacts, its run reads the fields of the `Update` it
 //!   claims, the `Message` in it and the `Message` in that, and the env the plugin hands it,
@@ -17,7 +19,7 @@
 //!   gone once the message is done, and the daemon drains clean.
 //! - The **per-call** leg runs an interval service that sends a text and edits the message it
 //!   got back, as the bot the plugin's settings file names.
-//! - The **validate** legs hold `afkd validate` to a `service(telegram)` that writes every
+//! - The **validate** legs hold `afk validate` to a `service(telegram)` that writes every
 //!   setting and whose slots call every action with every named parameter, to refusing one
 //!   without `token` or `chats`, to refusing a call of an action the plugin does not declare,
 //!   and to refusing a returning action's result read as an error, which only an afkd that
@@ -51,7 +53,7 @@ use tempfile::TempDir;
 /// The plugin's name, as the manifest spells it and afkd places it.
 const NAME: &str = "@afkd/telegram";
 
-/// The plugin's root — the directory `afkd install` takes, whose path this crate's own
+/// The plugin's root — the directory `afk install` takes, whose path this crate's own
 /// mirrors under `drift/`. Canonicalized, so a staged copy and a report both name one path.
 fn plugin_root() -> PathBuf {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../@afkd/telegram");
@@ -138,13 +140,13 @@ fn tree_of(dir: &Path) -> Vec<String> {
     out
 }
 
-/// `afkd install <root>` into `home`, failing the leg with the full report unless the
+/// `afk install <root>` into `home`, failing the leg with the full report unless the
 /// plugin is placed.
 fn install(home: &Path, root: &Path) {
     let out = run_subcommand_args(home, &["install", &root.display().to_string()]);
     assert!(
         out.status.success(),
-        "`afkd install {}` failed ({:?}):\n{}{}",
+        "`afk install {}` failed ({:?}):\n{}{}",
         root.display(),
         out.status.code(),
         String::from_utf8_lossy(&out.stdout),
@@ -357,7 +359,7 @@ fn write_settings(home: &Path, settings: &str) {
 /// (`env.get("TELEGRAM_BOT_TOKEN")`), as the README's examples do.
 const CONFIG_ENV: &[(&str, &str)] = &[("TELEGRAM_BOT_TOKEN", TOKEN)];
 
-/// `afkd validate` over `home`'s config, with [`CONFIG_ENV`] set: the exit code and the
+/// `afk validate` over `home`'s config, with [`CONFIG_ENV`] set: the exit code and the
 /// report.
 fn validate(home: &Path) -> (Option<i32>, String) {
     let out = run_subcommand_env(home, &["validate"], CONFIG_ENV);
@@ -456,7 +458,8 @@ fn drain(daemon: StreamingDaemon, fake: &FakeTelegram) -> String {
 /// (AFK-2178), which the Bot API's `Update` and `Message` are made of.
 const MIN_AFKD: (u64, u64, u64) = (0, 2, 869);
 
-/// The version `afkd --version` says: the first `major.minor.patch` of its output.
+/// The version `afk --version` or `afkd --version` says: the first `major.minor.patch` of its
+/// output.
 fn afkd_version(said: &str) -> Option<(u64, u64, u64)> {
     said.split_whitespace().find_map(|word| {
         let mut parts = word.trim_start_matches('v').split('.');
@@ -469,27 +472,30 @@ fn afkd_version(said: &str) -> Option<(u64, u64, u64)> {
     })
 }
 
-/// The afkd on `PATH` is 0.2.869 or later, so the plugin's structs load at all.
+/// The `afk` and the `afkd` on `PATH` are both 0.2.869 or later, so the plugin's structs
+/// install and validate (`afk`) and load (`afkd`) at all.
 #[test]
 fn afkd_is_0_2_869_or_later() {
-    let out = Command::new(bin_path())
-        .arg("--version")
-        .output()
-        .expect("run afkd --version");
-    let said = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let found = afkd_version(&said)
-        .unwrap_or_else(|| panic!("`afkd --version` names no version: {said:?}"));
-    assert!(
-        found >= MIN_AFKD,
-        "@afkd/telegram needs afkd 0.2.869 or later, found {}.{}.{} ({said:?})",
-        found.0,
-        found.1,
-        found.2
-    );
+    for (name, path) in [("afk", afk_path()), ("afkd", afkd_path())] {
+        let out = Command::new(path)
+            .arg("--version")
+            .output()
+            .unwrap_or_else(|err| panic!("run {name} --version: {err}"));
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let found = afkd_version(&said)
+            .unwrap_or_else(|| panic!("`{name} --version` names no version: {said:?}"));
+        assert!(
+            found >= MIN_AFKD,
+            "@afkd/telegram needs {name} 0.2.869 or later, found {}.{}.{} ({said:?})",
+            found.0,
+            found.1,
+            found.2
+        );
+    }
 }
 
 #[test]
@@ -871,7 +877,7 @@ fn per_call_leg_an_interval_service_sends_and_edits_as_the_settings_file_s_bot()
         }
         assert!(
             Instant::now() < deadline,
-            "`afkd run nightly` within {BUDGET:?}: {}\n{}",
+            "`afk run nightly` within {BUDGET:?}: {}\n{}",
             String::from_utf8_lossy(&out.stderr),
             dump(home, &fake, &daemon)
         );
@@ -1273,7 +1279,7 @@ ops :: service(telegram) {{
 }
 
 /// A run replies to its message through the installed skill on a real daemon: the reply lands
-/// in the message's chat as a reply to it, as the bot, verbatim. `afkd plugins` lists the
+/// in the message's chat as a reply to it, as the bot, verbatim. `afk plugins` lists the
 /// skill, and every request conforms.
 #[test]
 fn skill_leg_a_run_replies_through_the_installed_skill() {
@@ -1285,7 +1291,7 @@ fn skill_leg_a_run_replies_through_the_installed_skill() {
     let line = listed
         .lines()
         .find(|l| l.starts_with(NAME))
-        .unwrap_or_else(|| panic!("afkd plugins lists {NAME}:\n{listed}"));
+        .unwrap_or_else(|| panic!("afk plugins lists {NAME}:\n{listed}"));
     assert!(
         line.contains("skill telegram"),
         "the skill is supplied:\n{listed}"

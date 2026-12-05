@@ -20,7 +20,7 @@ It is a Rust program, released as a finished binary.
 ## Install it
 
 ```console
-$ afkd install @afkd/telegram
+$ afk install @afkd/telegram
 ```
 
 afkd downloads the release built for this host's platform — `x86_64-linux` or
@@ -29,7 +29,7 @@ is: the manifest, the `afkd-telegram` binary, its `skills/` and the `LICENSE-MIT
 `LICENSE-APACHE` texts, nothing else. Nothing is compiled on your host, and no Rust
 toolchain is needed there. It needs **afkd 0.2.869 or newer**, the afkd its Bot API structs
 and enums, which nest and refer to themselves, were checked against; Ada_Case enum words
-(`Document`, `Photo`) came with 0.2.755. `afkd update @afkd/telegram` moves an installed
+(`Document`, `Photo`) came with 0.2.755. `afk update @afkd/telegram` moves an installed
 copy onto the next release.
 
 From a checkout of this repository, build and pack it the way the release does, then name
@@ -38,7 +38,7 @@ the packed directory:
 ```console
 $ cargo build --release --locked --manifest-path @afkd/telegram/Cargo.toml
 $ tools/pack-release telegram /tmp/afkd-release @afkd/telegram/target/release/afkd-telegram
-$ afkd install /tmp/afkd-release/afkd-telegram
+$ afk install /tmp/afkd-release/afkd-telegram
 ```
 
 The configs below are written in the afk language of **afkd 0.2.704 or newer**, the
@@ -442,5 +442,5 @@ with no text, a file too big to fetch. The skill suite also sends the same texts
 plugin's `send` and through `send.py`, and holds the messages each left in the chat to be the
 same.
 
-The drift gate under `drift/@afkd/telegram` installs the packed release into a real afkd,
-the `afkd` first on `PATH`, and runs a daemon against the same fake.
+The drift gate under `drift/@afkd/telegram` installs the packed release through
+the `afk` first on `PATH` and runs the daemon `afkd` against the same fake.

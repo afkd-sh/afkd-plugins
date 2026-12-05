@@ -1,5 +1,6 @@
-//! The harness the drift gate drives afkd through. Every spawn runs the `afkd` first on
-//! `PATH` ([`bin_path`]) with `$HOME` pinned to a temp dir and `$TMPDIR` pinned under it
+//! The harness the drift gate drives afkd through. Every command (`install`, `run`, …) runs
+//! the `afk` first on `PATH` ([`afk_path`]) and the daemon runs the `afkd` first on `PATH`
+//! ([`afkd_path`]), each with `$HOME` pinned to a temp dir and `$TMPDIR` pinned under it
 //! ([`temp_root`]), so nothing here builds afkd or reaches the operator's own daemon, its runs
 //! in flight or another crate's. It is the headless half of `@afkd/web_top`'s harness,
 //! copied rather than shared: this gate paints no screen, so it carries none of the PTY.
@@ -28,21 +29,33 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-/// The `afkd` this gate holds the plugin to: the first one on `PATH`, the install the
-/// operator's own daemon runs. It is never built here — a plugin is checked against the afkd
-/// it will meet — so a host without one fails every leg that needs it, and says why.
-pub(crate) fn bin_path() -> PathBuf {
+/// The first executable `name` on `PATH`, the install the operator's own afkd runs. It is
+/// never built here — a plugin is checked against the afkd it will meet — so a host without
+/// one fails every leg that needs it, and says which binary is missing.
+fn on_path(name: &str) -> PathBuf {
     std::env::var_os("PATH")
         .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
         .unwrap_or_default()
         .into_iter()
-        .map(|dir| dir.join("afkd"))
+        .map(|dir| dir.join(name))
         .find(|candidate| {
             candidate
                 .metadata()
                 .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
         })
-        .expect("no `afkd` on PATH: this gate runs the installed afkd and never builds one")
+        .unwrap_or_else(|| {
+            panic!("no `{name}` on PATH: this gate runs the installed afkd and never builds one")
+        })
+}
+
+/// The `afk` this gate runs every command through: the first one on `PATH`.
+pub(crate) fn afk_path() -> PathBuf {
+    on_path("afk")
+}
+
+/// The `afkd` this gate runs the daemon from: the first one on `PATH`. It takes no command.
+pub(crate) fn afkd_path() -> PathBuf {
+    on_path("afkd")
 }
 
 /// afkd's config directory under a temp `$HOME` (ADR-0075). Every fixture that plants a
@@ -224,7 +237,7 @@ fn reap_within(child: &mut Child, budget: Duration) -> bool {
     }
 }
 
-/// One afkd subcommand, `args` whole (`install <path>`), run to completion with `$HOME` and
+/// One `afk` command, `args` whole (`install <path>`), run to completion with `$HOME` and
 /// `$TMPDIR` pinned under `dir` and every other anchor cleared.
 pub(crate) fn run_subcommand_args(dir: &Path, args: &[&str]) -> Output {
     run_subcommand_env(dir, args, &[])
@@ -233,7 +246,7 @@ pub(crate) fn run_subcommand_args(dir: &Path, args: &[&str]) -> Output {
 /// [`run_subcommand_args`] with `vars` set in its environment too: what a config's
 /// `env.get(…)` reads at load.
 pub(crate) fn run_subcommand_env(dir: &Path, args: &[&str], vars: &[(&str, &str)]) -> Output {
-    let mut cmd = Command::new(bin_path());
+    let mut cmd = Command::new(afk_path());
     clear_layout_env(&mut cmd)
         .current_dir(dir)
         .env("HOME", dir)
@@ -241,7 +254,7 @@ pub(crate) fn run_subcommand_env(dir: &Path, args: &[&str], vars: &[(&str, &str)
         .envs(vars.iter().copied())
         .args(args)
         .output()
-        .expect("run afkd subcommand")
+        .expect("run afk command")
 }
 
 /// A headless daemon whose **stderr is streamed** into a shared buffer while it runs, and
@@ -294,11 +307,11 @@ impl StreamingDaemon {
     }
 }
 
-/// A bare, headless `afkd <args>` under the pinned `$HOME` and `$TMPDIR`: stdin on
-/// `/dev/null`, stdout piped, stderr streamed into a [`StreamingDaemon`], and the child held in
-/// a [`Daemon`] so it dies with the test.
+/// A bare, headless `afkd` (the daemon, never a command) under the pinned `$HOME` and
+/// `$TMPDIR`: stdin on `/dev/null`, stdout piped, stderr streamed into a [`StreamingDaemon`],
+/// and the child held in a [`Daemon`] so it dies with the test.
 pub(crate) fn spawn_headless_streaming(dir: &Path, args: &[&str]) -> StreamingDaemon {
-    let mut cmd = Command::new(bin_path());
+    let mut cmd = Command::new(afkd_path());
     clear_layout_env(&mut cmd)
         .current_dir(dir)
         .env("HOME", dir)
