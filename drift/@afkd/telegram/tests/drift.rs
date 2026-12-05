@@ -252,14 +252,14 @@ ops :: service(telegram) {{
   on_run proc(run: afkd.Run, update: telegram.Update) {{
     $ echo id #{{update.id}} >> {FIELDS}
     $ echo key #{{update.key}} >> {FIELDS}
-    $ echo update_id #{{update.update_id}} >> {FIELDS}
+    $ echo update_id #{{int.to_str(update.update_id)}} >> {FIELDS}
     message := update.message
     if message != nil {{
-      $ echo message_id #{{message.message_id}} >> {FIELDS}
-      $ echo chat #{{update.message.chat.id}} >> {FIELDS}
+      $ echo message_id #{{int.to_str(message.message_id)}} >> {FIELDS}
+      $ echo chat #{{int.to_str(message.chat.id)}} >> {FIELDS}
       sender := message.from
       if sender != nil {{
-        $ echo sender #{{sender.id}} #{{sender.first_name}} >> {FIELDS}
+        $ echo sender #{{int.to_str(sender.id)}} #{{sender.first_name}} >> {FIELDS}
       }}
       caption := message.caption
       if caption != nil {{
@@ -267,9 +267,9 @@ ops :: service(telegram) {{
       }}
       earlier := message.reply_to_message
       if earlier != nil {{
-        $ echo reply_to #{{earlier.message_id}} >> {FIELDS}
+        $ echo reply_to #{{int.to_str(earlier.message_id)}} >> {FIELDS}
+        $ echo reply_text #{{earlier.text ?? ""}} >> {FIELDS}
       }}
-      $ echo reply_text #{{update.message.reply_to_message.text ?? ""}} >> {FIELDS}
       photos := message.photo
       if photos != nil {{
         for size in photos {{
@@ -281,13 +281,13 @@ ops :: service(telegram) {{
         Ok(sent) => {{
           quoted := sent.reply_to_message
           if quoted != nil {{
-            $ echo sent #{{sent.message_id}} #{{quoted.message_id}} >> {FIELDS}
+            $ echo sent #{{int.to_str(sent.message_id)}} #{{int.to_str(quoted.message_id)}} >> {FIELDS}
           }}
           match telegram.edit(sent, "{EDITED}") {{
             Ok() => {{ }}
             Err(e) => fail("telegram.edit: #{{e.message}}")
           }}
-          match telegram.send_file("#{{message.chat.id}}", "{home}/{SHOT}", kind=Photo, caption="監視 ✓") {{
+          match telegram.send_file("#{{int.to_str(message.chat.id)}}", "{home}/{SHOT}", kind=Photo, caption="監視 ✓") {{
             Ok(shot) => {{
               sizes := shot.photo
               if sizes != nil {{
@@ -716,7 +716,13 @@ ops :: service(telegram) {{
   work_dir  "{home}"
 
   on_run proc(run: afkd.Run, update: telegram.Update) {{
-    $ echo #{{update.message.chat.id}} #{{update.message.reply_to_message.text ?? ""}} > {UPDATE_TXT}
+    m := update.message
+    if m != nil {{
+      earlier := m.reply_to_message
+      if earlier != nil {{
+        $ echo #{{int.to_str(m.chat.id)}} #{{earlier.text ?? ""}} > {UPDATE_TXT}
+      }}
+    }}
     $ for f in photo.jpg report.pdf; do if cmp -s "$AFKD_SCRATCH_DIR/task/$f" "{expected}/$f"; then echo "$f identical" >> {CHECKS}; else echo "$f differs" >> {CHECKS}; fi; done
     $ if grep -qF '![photo.jpg](<photo.jpg>)' "$AFKD_SCRATCH_DIR/task/README.md"; then echo readme-image >> {CHECKS}; else echo readme-image-missing >> {CHECKS}; fi
     $ if grep -qF '[report.pdf](<report.pdf>)' "$AFKD_SCRATCH_DIR/task/README.md"; then echo readme-pdf >> {CHECKS}; else echo readme-pdf-missing >> {CHECKS}; fi
@@ -842,7 +848,7 @@ nightly :: service(interval) {{
           Ok() => {{ }}
           Err(e) => fail("telegram.edit: #{{e.message}}")
         }}
-        $ echo #{{sent.message_id}} #{{sent.chat.id}} > sent.txt
+        $ echo #{{int.to_str(sent.message_id)}} #{{int.to_str(sent.chat.id)}} > sent.txt
       }}
       Err(e) => fail("telegram.send: #{{e.message}}")
     }}
@@ -937,11 +943,13 @@ ops :: service(telegram) {{
   }}
 
   on_run proc(run: afkd.Run, update: telegram.Update) {{
-    reply := update.message.reply_to_message.text ?? ""
     message := update.message
     if message != nil {{
-      chat := "#{{update.message.chat.id}}"
-      $ echo #{{update.id}} #{{update.key}} #{{chat}} #{{message.message_id}} #{{reply}}
+      chat := "#{{int.to_str(message.chat.id)}}"
+      earlier := message.reply_to_message
+      if earlier != nil {{
+        $ echo #{{update.id}} #{{update.key}} #{{chat}} #{{int.to_str(message.message_id)}} #{{earlier.text ?? ""}}
+      }}
       photos := message.photo
       if photos != nil {{
         for size in photos {{
@@ -1031,11 +1039,11 @@ ops :: service(telegram) {{
     message := update.message
     if message != nil {{
       match telegram.send(
-        "#{{message.chat.id}}",
+        "#{{int.to_str(message.chat.id)}}",
         "that failed after #{{duration.to_str(outcome.duration)}}",
       ) {{
         Ok(sent) => {{
-          $ echo #{{sent.message_id}} #{{sent.chat.id}}
+          $ echo #{{int.to_str(sent.message_id)}} #{{int.to_str(sent.chat.id)}}
         }}
         Err(e) => fail("telegram.send: #{{e.message}}")
       }}
@@ -1264,7 +1272,13 @@ ops :: service(telegram) {{
   work_dir "{home}"
 
   on_run proc(run: afkd.Run, update: telegram.Update) {{
-    $ echo #{{update.message.chat.id}} #{{update.message.reply_to_message.text ?? ""}} > {UPDATE_TXT}
+    m := update.message
+    if m != nil {{
+      earlier := m.reply_to_message
+      if earlier != nil {{
+        $ echo #{{int.to_str(m.chat.id)}} #{{earlier.text ?? ""}} > {UPDATE_TXT}
+      }}
+    }}
     $ python3 {skill}/reply.py #{{NOTE}} > replied.txt
   }}
 }}

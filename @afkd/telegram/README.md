@@ -80,7 +80,14 @@ ops :: service(telegram) {
   }
 
   on_run proc(run: afkd.Run, update: telegram.Update) {
-    quoted := update.message.reply_to_message.text ?? ""
+    mut quoted := ""
+    message := update.message
+    if message != nil {
+      earlier := message.reply_to_message
+      if earlier != nil {
+        quoted = earlier.text ?? ""
+      }
+    }
     match ask helper(
       "Do what the message asks in #{run.scratch_dir}/task/README.md, and answer it with the telegram skill's reply.py. It replies to: #{quoted}",
     ) {
@@ -195,7 +202,9 @@ before its `:`. The rest is the update as Telegram sends it, `telegram.Update` o
 10.5: `update.update_id`, and one optional field for each kind of update, of which a
 `service(telegram)` claims the ones with a `message`. So `update.message` is a
 `telegram.Message?`. A run reads the chat and the text of the message it replies to straight
-off the update, `update.message.chat.id` and `update.message.reply_to_message.text ?? ""`:
+off the update, `message.chat.id` and `earlier.text ?? ""`. `update.message` and a message's
+`reply_to_message` are `Message?`, and an integer is written to a string with `int.to_str`,
+so a slot copies each into a local and checks it for `nil`:
 
 ```conf
 import "afkd"
@@ -207,9 +216,14 @@ ops :: service(telegram) {
   work_dir "/srv/acme/widgets"
 
   on_run proc(run: afkd.Run, update: telegram.Update) {
-    chat := "#{update.message.chat.id}"
-    quoted := update.message.reply_to_message.text ?? ""
-    $ echo #{chat} #{update.key} #{quoted}
+    message := update.message
+    if message != nil {
+      chat := "#{int.to_str(message.chat.id)}"
+      earlier := message.reply_to_message
+      if earlier != nil {
+        $ echo #{chat} #{update.key} #{earlier.text ?? ""}
+      }
+    }
   }
 }
 ```
@@ -266,7 +280,7 @@ every release that completes it:
 - **Methods.** Every Bot API method is an action named the method in lower_snake
   (`sendMessage` is `telegram.send_message`, `getChatMember` is `telegram.get_chat_member`).
   After `bot`, every parameter is Telegram's, by Telegram's name, named-only, the ones
-  Telegram requires required: `telegram.send_message(bot, chat_id="#{update.message.chat.id}",
+  Telegram requires required: `telegram.send_message(bot, chat_id="#{int.to_str(message.chat.id)}",
   text="klart")`. The action returns what Telegram's `result` is: an object its type, `Array
   of X` a `list[X]`, `True` nothing, and a result that is an object or `True` the object's
   `T?`.
