@@ -712,8 +712,10 @@ fn fail_one_card_through_an_outage(home: &Path) {
     assert_eq!(code, Some(0), "the service validates:\n{report}");
 
     let daemon = spawn_headless_streaming(home, &[]);
+    // `on_claim` writes the card, then reads it back: the outage waits for the run to exist,
+    // which is after that read-back, or it could cut in between and fail the claim itself.
     wait_for(home, &fake, &card, &daemon, "the card is claimed", || {
-        claimed(&fake, &card) && fake.list_of(&card) == "In Progress"
+        claimed(&fake, &card) && fake.list_of(&card) == "In Progress" && !run_dirs(home).is_empty()
     });
 
     fake.outage();
