@@ -1,7 +1,7 @@
 //! The gate that holds the **shipped `@afkd/github` plugin** — a manifest v2 provider whose
 //! kinds are `service(github)` and `service(github.pr)`, shipped as a finished binary —
-//! to a real afkd: the `afkd` first on `PATH`, the installed one and never a build, since a
-//! plugin is checked against the afkd it will meet ([`bin_path`]).
+//! to a real afkd: the `afk` and `afkd` first on `PATH`, the installed ones and never a build,
+//! since a plugin is checked against the afkd it will meet ([`afk_path`], [`afkd_path`]).
 //!
 //! - The **install** leg installs the tree the release tarball holds and runs one issue
 //!   through it on a real daemon, its slots' actions crossing as `call`s on the issue each
@@ -11,15 +11,15 @@
 //!   reach, its `on_fail` checking every action's result, and holds the issue to its failed
 //!   state once GitHub is back: the slot's labels and comment on it, the bot unassigned, its
 //!   claim released.
-//! - The **both kinds** leg `afkd validate`s one file with a service of each kind, whose
+//! - The **both kinds** leg `afk validate`s one file with a service of each kind, whose
 //!   slots call every action the plugin provides on the item each is passed and name the
 //!   bot by the config's own constant `BOT`, and refuses the same file spelling the label
 //!   actions noun-first, as they were before they were named Odin-style. The **handle**
-//!   leg holds `afkd validate` to refusing an action passed the other kind's item.
-//! - The **cadence** leg holds `afkd validate` to refusing a service of either kind that
+//!   leg holds `afk validate` to refusing an action passed the other kind's item.
+//! - The **cadence** leg holds `afk validate` to refusing a service of either kind that
 //!   writes the claim key afkd renamed to `every`, pointing it at `every`, and to taking
 //!   the same services with `every`.
-//! - The **README** leg `afkd validate`s every `conf` fence the plugin's README carries,
+//! - The **README** leg `afk validate`s every `conf` fence the plugin's README carries,
 //!   each a whole entry file, against the installed plugin, with every variable the fences
 //!   read set by [`CONFIG_ENV`].
 //!
@@ -45,7 +45,7 @@ use tempfile::TempDir;
 /// The plugin's name, as the manifest spells it and afkd places it.
 const NAME: &str = "@afkd/github";
 
-/// The plugin's root — the directory `afkd install` takes, whose path this crate's own
+/// The plugin's root — the directory `afk install` takes, whose path this crate's own
 /// mirrors under `drift/`. Canonicalized, so a staged copy and a report both name one path.
 fn plugin_root() -> PathBuf {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../@afkd/github");
@@ -126,13 +126,13 @@ fn tree_of(dir: &Path) -> Vec<String> {
     out
 }
 
-/// `afkd install <root>` into `home`, failing the leg with the full report unless the
+/// `afk install <root>` into `home`, failing the leg with the full report unless the
 /// plugin is placed.
 fn install(home: &Path, root: &Path) {
     let out = run_subcommand_args(home, &["install", &root.display().to_string()]);
     assert!(
         out.status.success(),
-        "`afkd install {}` failed ({:?}):\n{}{}",
+        "`afk install {}` failed ({:?}):\n{}{}",
         root.display(),
         out.status.code(),
         String::from_utf8_lossy(&out.stdout),
@@ -227,7 +227,7 @@ fn write_config(home: &Path, config: &str) {
 /// (`env.get("GITHUB_TOKEN")`), as the README's lead example does.
 const CONFIG_ENV: &[(&str, &str)] = &[("GITHUB_TOKEN", TOKEN)];
 
-/// `afkd validate` over `home`'s config, with [`CONFIG_ENV`] set: the exit code and the
+/// `afk validate` over `home`'s config, with [`CONFIG_ENV`] set: the exit code and the
 /// report.
 fn validate(home: &Path) -> (Option<i32>, String) {
     let out = run_subcommand_env(home, &["validate"], CONFIG_ENV);

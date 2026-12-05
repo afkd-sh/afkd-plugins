@@ -1,4 +1,4 @@
-//! The release notes against the README: an operator's `afkd update` lands a release on
+//! The release notes against the README: an operator's `afk update` lands a release on
 //! whatever afkd they run, so the notes the release workflow writes must name the same afkd
 //! floor the README's "Install it" section states, and the comment above the notes' `printf`
 //! must give that floor's reason. The release workflow's `afkd_floor` job holds the release back
@@ -242,7 +242,7 @@ fn the_release_waits_for_the_afkd_floor() {
 #[test]
 fn a_floor_is_read_where_its_phrase_puts_it() {
     let readme = "# @afkd_cloud/board\n\n## Install it\n\n```console\n\
-        $ afkd install @afkd_cloud/board\n```\n\n\
+        $ afk install @afkd_cloud/board\n```\n\n\
         Nothing is compiled on your host. Installing it needs **afkd\n0.2.693 or newer**, the \
         first whose manifests declare a `list[str]` an action returns.\n\nThe configs below are \
         written in the afk language of **afkd 0.2.704 or newer**.\n\n## Configure it\n\n\
@@ -250,10 +250,10 @@ fn a_floor_is_read_where_its_phrase_puts_it() {
     assert_eq!(install_floor(readme), Ok("0.2.693".to_string()), "{readme}");
 
     let workflow =
-        "        run: |\n          ls -l $assets\n          # An operator's `afkd update` \
+        "        run: |\n          ls -l $assets\n          # An operator's `afk update` \
         lands the new manifest on whatever afkd they run, so\n          # the notes name the \
         afkd it needs: 0.2.693 is the first whose manifests\n          # declare a `list[str]` \
-        an action returns.\n          printf '`afkd install @afkd_cloud/board`.\\n\\nNeeds afkd \
+        an action returns.\n          printf '`afk install @afkd_cloud/board`.\\n\\nNeeds afkd \
         0.2.693 or newer, the first whose manifests declare a `list[str]` an action \
         returns.\\n\\nCut from %s.\\n' \"$GITHUB_SHA\" > notes.md\n          gh release delete \
         board --yes --cleanup-tag || true\n";
@@ -261,7 +261,7 @@ fn a_floor_is_read_where_its_phrase_puts_it() {
         notes_floor(workflow),
         Ok((
             "0.2.693".to_string(),
-            "An operator's `afkd update` lands the new manifest on whatever afkd they run, so \
+            "An operator's `afk update` lands the new manifest on whatever afkd they run, so \
              the notes name the afkd it needs: 0.2.693 is the first whose manifests declare a \
              `list[str]` an action returns."
                 .to_string()

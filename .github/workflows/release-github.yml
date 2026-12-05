@@ -1,4 +1,4 @@
-# Cut the release `afkd install @afkd/github` fetches.
+# Cut the release `afk install @afkd/github` fetches.
 #
 # afkd resolves a bare plugin name through https://afkd.sh/plugins.json, whose `@afkd/github`
 # entry names this repository's `releases/download/github/afkd-github-{platform}.tar.gz`, and
@@ -11,7 +11,7 @@
 # manifest at the clone root, and its tarball leg steps through exactly one wrapper
 # directory — so each archive's single top-level directory is the plugin.
 #
-# The tag is FIXED and moves onto each new release on purpose: `afkd update` re-fetches the
+# The tag is FIXED and moves onto each new release on purpose: `afk update` re-fetches the
 # `{platform}` URL it recorded at install time and never re-reads the index, so the fixed tag
 # behind that one template is how an already-installed operator reaches the next version.
 #
@@ -127,7 +127,7 @@ jobs:
 
       # Delete-then-create, because a tag is unique and the replacement cannot be made
       # first. The brief 404 window on the download URL is a loud, retryable failure for an
-      # `afkd update` that races it. Both platforms go up in one create, so the tag never
+      # `afk update` that races it. Both platforms go up in one create, so the tag never
       # holds one without the other.
       - name: Release
         env:
@@ -137,11 +137,11 @@ jobs:
           test -n "$version"
           assets="assets/afkd-github-x86_64-linux.tar.gz assets/afkd-github-aarch64-linux.tar.gz"
           ls -l $assets
-          # An operator's `afkd update` lands the new manifest on whatever afkd they run, so
+          # An operator's `afk update` lands the new manifest on whatever afkd they run, so
           # the notes name the afkd it needs: 0.2.714 is the first whose unit brief is the
           # folder `task/`, where this plugin's brief, `task/README.md`, is framed (0.2.414
           # filled in `{platform}` and refused a `build` line, and 0.2.241 brought the handle
           # fields a claim carries).
-          printf '`afkd install @afkd/github`, or `afkd update @afkd/github` if you already have it.\n\nA finished static binary for x86_64 and aarch64 Linux: nothing is built on your host.\n\nNeeds afkd 0.2.714 or newer (the unit brief as the folder task/, with its task/README.md; the platform archive, no build step; the handle fields a claim carries, handle types and slot signatures, plugin protocol 2).\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
+          printf '`afk install @afkd/github`, or `afk update @afkd/github` if you already have it.\n\nA finished static binary for x86_64 and aarch64 Linux: nothing is built on your host.\n\nNeeds afkd 0.2.714 or newer (the unit brief as the folder task/, with its task/README.md; the platform archive, no build step; the handle fields a claim carries, handle types and slot signatures, plugin protocol 2).\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
           gh release delete github --yes --cleanup-tag || true
           gh release create github --target "$GITHUB_SHA" --title "@afkd/github $version" --notes-file notes.md $assets

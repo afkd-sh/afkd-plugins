@@ -25,7 +25,7 @@ it on loopback and reach it through an SSH tunnel.
 ## Install it, then configure it
 
 ```console
-$ afkd install @afkd/web_top
+$ afk install @afkd/web_top
 Installed @afkd/web_top 0.15.1 (companion)
   name it in a `plugin` block and the daemon will run it
 ```
@@ -53,7 +53,7 @@ companion @afkd/web_top: out (serving http://127.0.0.1:8771)
 ```
 
 An empty file or block is legal and comes up on the defaults; a key the manifest does not
-declare, or a value of the wrong type, fails `afkd validate` rather than being quietly
+declare, or a value of the wrong type, fails `afk validate` rather than being quietly
 ignored. A changed file restarts the relay on the next reload, with the new settings.
 
 ## Settings

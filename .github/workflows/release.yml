@@ -1,4 +1,4 @@
-# Cut the release `afkd install @afkd/web_top` fetches.
+# Cut the release `afk install @afkd/web_top` fetches.
 #
 # afkd resolves a bare plugin name through https://afkd.sh/plugins.json, which lists
 # `@afkd/web_top` at this repository's `releases/download/web_top/afkd-web_top.tar.gz`.
@@ -10,7 +10,7 @@
 # `LICENSE-MIT` and `LICENSE-APACHE`, and none of the suites, fixtures, goldens or README:
 # afkd places what the archive holds, as it is, and builds nothing.
 #
-# The tag is FIXED and moves onto each new release on purpose: `afkd update` re-fetches the
+# The tag is FIXED and moves onto each new release on purpose: `afk update` re-fetches the
 # source URL it recorded at install time and never re-reads the index, so one unchanging
 # address is the only way an already-installed operator reaches the next version.
 #
@@ -92,17 +92,17 @@ jobs:
 
       # Delete-then-create, because a tag is unique and the replacement cannot be made
       # first. The brief 404 window on the download URL is a loud, retryable failure for an
-      # `afkd update` that races it.
+      # `afk update` that races it.
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' '@afkd/web_top/afkd-plugin.toml')
           test -n "$version"
-          # An operator's `afkd update` lands the new manifest on whatever afkd they run, so
+          # An operator's `afk update` lands the new manifest on whatever afkd they run, so
           # the notes name the afkd it needs: 0.2.188 is the first whose v2 config runs an
           # installed companion, over plugin protocol 2, and 0.2.644 the first that reads its
           # settings from `plugins/@scope/name.afk`.
-          printf '`afkd install @afkd/web_top`, or `afkd update @afkd/web_top` if you already have it.\n\nNeeds afkd 0.2.188 or newer (a v2 config runs installed companions; plugin protocol 2). afkd 0.2.644 and newer read its settings from plugins/@afkd/web_top.afk.\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
+          printf '`afk install @afkd/web_top`, or `afk update @afkd/web_top` if you already have it.\n\nNeeds afkd 0.2.188 or newer (a v2 config runs installed companions; plugin protocol 2). afkd 0.2.644 and newer read its settings from plugins/@afkd/web_top.afk.\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
           gh release delete web_top --yes --cleanup-tag || true
           gh release create web_top --target "$GITHUB_SHA" --title "@afkd/web_top $version" --notes-file notes.md afkd-web_top.tar.gz

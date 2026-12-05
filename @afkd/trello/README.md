@@ -31,7 +31,7 @@ It is a Rust program, released as a finished binary.
 ## Install it
 
 ```console
-$ afkd install @afkd/trello
+$ afk install @afkd/trello
 ```
 
 afkd downloads the release built for this host's platform — `x86_64-linux` or
@@ -40,7 +40,7 @@ is: the manifest, the `afkd-trello` binary, its `skills/` and the `LICENSE-MIT` 
 `LICENSE-APACHE` texts, nothing else. Nothing is compiled on your host, and no Rust
 toolchain is needed there. Installing it needs **afkd 0.2.755 or newer**, the first that
 holds a plugin's enum words to Ada_Case, which this manifest writes (`Top`, `Bottom`); with
-it, `afkd update @afkd/trello` also moves a copy an older afkd built from source onto the
+it, `afk update @afkd/trello` also moves a copy an older afkd built from source onto the
 finished release.
 
 From a checkout of this repository, build and pack it the way the release does, then name
@@ -49,7 +49,7 @@ the packed directory:
 ```console
 $ cargo build --release --locked --manifest-path @afkd/trello/Cargo.toml
 $ tools/pack-release trello /tmp/afkd-release @afkd/trello/target/release/afkd-trello
-$ afkd install /tmp/afkd-release/afkd-trello
+$ afk install /tmp/afkd-release/afkd-trello
 ```
 
 Run it on **afkd 0.2.241 or newer**, the first that hands a slot the fields this plugin
@@ -1139,7 +1139,7 @@ develop :: service(trello) {
 
 0.18 finishes moving what a slot does to a card onto calls that take a `trello.Account`, and
 the plugin's own retry queue goes with the actions it served. A config written for 0.17 or
-earlier changes as follows; `afkd validate` refuses a call to an action that is gone and a
+earlier changes as follows; `afk validate` refuses a call to an action that is gone and a
 setting that was renamed.
 
 - **The ten actions are gone**, and a config calling one is refused when it loads. Each has a
@@ -1196,7 +1196,7 @@ few things. Each is deliberate, and none changes what a config means.
 - **`me`, not `self`.** The member the credentials authenticate as is `"me"` in a call or a
   setting — Trello's own alias for it — where the built-in reserved the word `self`; a
   member call left without one adds or removes that member.
-- **Some settings are refused when the service starts, not at `afkd validate`.** afkd types
+- **Some settings are refused when the service starts, not at `afk validate`.** afkd types
   the settings against the plugin's manifest before the plugin ever runs. What it cannot
   see — a list that names nothing, a `min_age` that is a range — the plugin refuses when it
   is greeted, in the built-in's own words, and the service ends there.
