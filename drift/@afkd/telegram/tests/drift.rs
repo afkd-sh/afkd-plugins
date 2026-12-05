@@ -227,6 +227,7 @@ fn seed() -> (FakeTelegram, i64) {
 fn service(home: &Path, base_url: &str) -> String {
     format!(
         r##"import "afkd"
+import "std:int"
 import "@afkd/telegram"
 
 ops :: service(telegram) {{
@@ -707,6 +708,7 @@ const PDF: &[u8] = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\r\n\0trailer\n%%EOF";
 fn files_service(home: &Path, expected: &Path, base_url: &str) -> String {
     format!(
         r#"import "afkd"
+import "std:int"
 import "@afkd/telegram"
 
 ops :: service(telegram) {{
@@ -834,6 +836,7 @@ fn files_leg_a_claimed_message_runs_with_the_image_and_pdf_it_carries_in_task() 
 fn nightly(home: &Path) -> String {
     format!(
         r#"import "afkd"
+import "std:int"
 import "svc:interval"
 import "@afkd/telegram"
 
@@ -922,6 +925,7 @@ fn every_setting_and_action_validates() {
         &format!(
             r##"import "afkd"
 import "std:duration"
+import "std:int"
 import "@afkd/telegram"
 
 ops :: service(telegram) {{
@@ -1110,6 +1114,7 @@ fn an_undeclared_action_or_a_result_read_as_an_error_is_a_load_error() {
     let config = |call: &str| {
         format!(
             r#"import "afkd"
+import "std:int"
 import "@afkd/telegram"
 
 ops :: service(telegram) {{

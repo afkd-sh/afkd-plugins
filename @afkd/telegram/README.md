@@ -208,6 +208,7 @@ so a slot copies each into a local and checks it for `nil`:
 
 ```conf
 import "afkd"
+import "std:int"
 import "@afkd/telegram"
 
 ops :: service(telegram) {
