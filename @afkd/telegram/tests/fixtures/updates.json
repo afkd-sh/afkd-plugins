@@ -37,14 +37,19 @@
           "from": {"id": 222222222, "is_bot": false, "first_name": "陳", "last_name": "大文", "language_code": "zh-hans"},
           "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
           "date": 1794218040,
-          "text": "what broke? 何が壊れた 🤔"
+          "text": "what broke? 何が壊れた 🤔",
+          "entities": [{"offset": 0, "length": 4, "type": "italic"}]
         },
         "photo": [
           {"file_id": "AgACAgQAAxkBAAISZ2cvPhoto_s", "file_unique_id": "AQADs8YxG3", "file_size": 1290, "width": 90, "height": 68},
           {"file_id": "AgACAgQAAxkBAAISZ2cvPhoto_m", "file_unique_id": "AQADs8YxG4", "file_size": 21734, "width": 320, "height": 240},
           {"file_id": "AgACAgQAAxkBAAISZ2cvPhoto_x", "file_unique_id": "AQADs8YxG5", "file_size": 102400, "width": 1280, "height": 960}
         ],
-        "caption": "デプロイ failed here — see the log ⬇"
+        "caption": "デプロイ failed here — see the log ⬇",
+        "caption_entities": [
+          {"offset": 0, "length": 4, "type": "bold"},
+          {"offset": 27, "length": 3, "type": "text_link", "url": "https://example.com/log"}
+        ]
       }
     },
     {

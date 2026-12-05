@@ -1,16 +1,19 @@
 # `@afkd/telegram`
 
-A **provider** plugin with one trigger kind, [`service(telegram)`](#servicetelegram-messages):
-it starts a run on each message a Telegram bot receives in the chats you list, a text, a
-file or both, and gives every config the calls that send a text or a file, reply, react,
-edit, delete and fetch a file a message carries. It also ships the `telegram` skill an agent
-does the same through.
+A **provider** plugin with one trigger kind, [`service(telegram)`](#servicetelegram-updates):
+it starts a run on each update a Telegram bot receives with a message from the chats you
+list, a text, a file or both, and gives every config the calls that send a text or a file,
+reply, react, edit, delete and fetch a file a message carries. It also ships the `telegram`
+skill an agent does the same through.
 
-A message the bot received and a message it sent are one type, `telegram.Message`, so
+It types **the whole Bot API 10.5**, in Telegram's own terms: every type the Bot API
+documents is a struct of the same name, with Telegram's field names, so a run reads
+`update.message.chat.id` as Telegram writes it. [The types](#the-types) says how. A message
+the bot received and a message it sent are one type, `telegram.Message`, so
 `telegram.edit(msg, …)` takes what `telegram.send` gave back as readily as `telegram.reply`
-takes what the service was passed. See [`docs/plugins.md`](https://afkd.sh/docs/plugins/)
-for the wire it speaks, and [the afk language](https://afkd.sh/docs/reference/) for the
-configs that use it.
+takes the message of the update the service was passed. See
+[`docs/plugins.md`](https://afkd.sh/docs/plugins/) for the wire it speaks, and
+[the afk language](https://afkd.sh/docs/reference/) for the configs that use it.
 
 It is a Rust program, released as a finished binary.
 
@@ -24,9 +27,10 @@ afkd downloads the release built for this host's platform — `x86_64-linux` or
 `aarch64-linux`, a static binary that runs on any Linux of that CPU — and places it as it
 is: the manifest, the `afkd-telegram` binary, its `skills/` and the `LICENSE-MIT` and
 `LICENSE-APACHE` texts, nothing else. Nothing is compiled on your host, and no Rust
-toolchain is needed there. It needs **afkd 0.2.755 or newer**, the first that holds a
-plugin's enum words to Ada_Case, which this manifest writes (`Document`, `Photo`); `afkd
-update @afkd/telegram` moves an installed copy onto the next release.
+toolchain is needed there. It needs **afkd 0.2.869 or newer**, the afkd its Bot API structs
+and enums, which nest and refer to themselves, were checked against; Ada_Case enum words
+(`Document`, `Photo`) came with 0.2.755. `afkd update @afkd/telegram` moves an installed
+copy onto the next release.
 
 From a checkout of this repository, build and pack it the way the release does, then name
 the packed directory:
@@ -42,7 +46,8 @@ first that writes a top-level agent as a block, `agent(claude) { … }`; an olde
 runs the plugin, but refuses the examples when they load.
 
 A config file uses the plugin by importing it, and then names it by its leaf, `telegram`.
-This service hands every message in two chats to an agent, which answers through the skill:
+This service hands every update with a message in two chats to an agent, which answers
+through the skill:
 
 ```conf
 import "afkd"
@@ -64,33 +69,42 @@ ops :: service(telegram) {
   jail     unconfined
   work_dir "/srv/acme/widgets"
 
-  on_claim proc(message: telegram.Message) {
-    match telegram.react(message, "👀") {
-      Ok() => { }
-      Err(e) => fail("telegram.react: #{e.message}")
+  on_claim proc(update: telegram.Update) {
+    message := update.message
+    if message != nil {
+      match telegram.react(message, "👀") {
+        Ok() => { }
+        Err(e) => fail("telegram.react: #{e.message}")
+      }
     }
   }
 
-  on_run proc(run: afkd.Run, message: telegram.Message) {
+  on_run proc(run: afkd.Run, update: telegram.Update) {
     match ask helper(
-      "Do what #{message.sender_name} asks in #{run.scratch_dir}/task/README.md, and answer them with the telegram skill's reply.py.",
+      "Do what the message asks in #{run.scratch_dir}/task/README.md, and answer it with the telegram skill's reply.py.",
     ) {
       Ok(_) => { }
       Err(e) => fail("helper: #{e.message}")
     }
   }
 
-  on_done proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {
-    match telegram.react(message, "👍") {
-      Ok() => { }
-      Err(e) => fail("telegram.react: #{e.message}")
+  on_done proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {
+    message := update.message
+    if message != nil {
+      match telegram.react(message, "👍") {
+        Ok() => { }
+        Err(e) => fail("telegram.react: #{e.message}")
+      }
     }
   }
 
-  on_fail proc(run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome) {
-    match telegram.reply(message, "That failed after #{duration.to_str(outcome.duration)}; the run log says why.") {
-      Ok(_) => { }
-      Err(e) => fail("telegram.reply: #{e.message}")
+  on_fail proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {
+    message := update.message
+    if message != nil {
+      match telegram.reply(message, "That failed after #{duration.to_str(outcome.duration)}; the run log says why.") {
+        Ok(_) => { }
+        Err(e) => fail("telegram.reply: #{e.message}")
+      }
     }
   }
 }
@@ -135,13 +149,13 @@ nightly :: service(interval) {
 }
 ```
 
-## `service(telegram)` (messages)
+## `service(telegram)` (updates)
 
-A `service(telegram)` reads its bot's messages and starts one run per message, in the order
-they arrived. A bot token's messages have one reader — Telegram answers a second reader with
-a 409 — so the service is the only thing that reads them: run **one service per token**, set
-no webhook beside it, and let the skill read the message from the run's brief, never from
-Telegram.
+A `service(telegram)` reads its bot's updates and starts one run per update that carries a
+message, in the order they arrived. A bot token's updates have one reader — Telegram answers
+a second reader with a 409 — so the service is the only thing that reads them: run **one
+service per token**, set no webhook beside it, and let the skill read the message from the
+run's brief, never from Telegram.
 
 | Setting    | Type        | Default                    |                                                |
 |------------|-------------|----------------------------|------------------------------------------------|
@@ -163,29 +177,36 @@ daemon restart never starts a second run for it. If afkd dies between the confir
 run, that message is missed: a missed message costs less than an agent acting twice in a
 chat.
 
-**The slots.** Each is passed the message as a `telegram.Message`:
+**The slots.** Each is passed the update as a `telegram.Update`:
 
-| Slot       | When                    | Parameters                                                        |
-|------------|-------------------------|-------------------------------------------------------------------|
-| `on_claim` | before the run          | `message: telegram.Message`                                       |
-| `on_run`   | the run                 | `run: afkd.Run, message: telegram.Message`                        |
-| `on_done`  | after a run that passed | `run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome` |
-| `on_fail`  | after a run that failed | `run: afkd.Run, message: telegram.Message, outcome: afkd.Outcome` |
+| Slot       | When                    | Parameters                                                       |
+|------------|-------------------------|------------------------------------------------------------------|
+| `on_claim` | before the run          | `update: telegram.Update`                                        |
+| `on_run`   | the run                 | `run: afkd.Run, update: telegram.Update`                         |
+| `on_done`  | after a run that passed | `run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome`  |
+| `on_fail`  | after a run that failed | `run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome`  |
 
-There is no `on_park`: nothing parks a message.
+There is no `on_park`: nothing parks an update.
 
-**The message.** `message.id` is Telegram's own message id (`4711`) and `message.key` is
-`telegram:<chat>/<id>`. Its fields are always there, `""` or an empty list for what the
-message does not carry:
+**The update.** `update.id` is Telegram's own `update_id` as a string (`870000003`) and
+`update.key` is `telegram:<bot id>/<update_id>`, the bot id being the digits of the token
+before its `:`. The rest is the update as Telegram sends it, `telegram.Update` of Bot API
+10.5: `update.update_id`, and one optional field for each kind of update, of which a
+`service(telegram)` claims the ones with a `message`. So `update.message` is a
+`telegram.Message?`, and a slot reads it through a `nil` check:
 
-| Field         | Type        |                                                                               |
-|---------------|-------------|-------------------------------------------------------------------------------|
-| `chat`        | `str`       | the chat's id                                                                 |
-| `sender`      | `str`       | the sender's user id, `""` for a message sent on behalf of a chat             |
-| `sender_name` | `str`       | their first and last name, or `@username` when they have none                 |
-| `text`        | `str`       | the text, or a file's caption                                                 |
-| `reply_to`    | `str`       | the id of the message it replies to                                           |
-| `files`       | `list[str]` | the file ids of its document, photo (the largest size), video, audio or voice |
+```text
+on_run proc(run: afkd.Run, update: telegram.Update) {
+  message := update.message
+  if message != nil {
+    $ echo #{message.message_id} in #{message.chat.id}
+  }
+}
+```
+
+A field Telegram leaves out of a message is `nil`, so `message.text` is `str?` and
+`message.photo` a `list[telegram.PhotoSize]?`. A message with a photo lists its sizes there,
+and the last is the largest: `telegram.fetch_file(size.file_id, to)` fetches one.
 
 **What a run gets.** The run's thread is `telegram:<chat>`, so an agent with
 `session=.per_item` carries a chat's conversation on. Its brief, `task/README.md`, holds who sent
@@ -213,6 +234,51 @@ Its env holds what the skill reads:
 | `TELEGRAM_CHAT_ID`    | the message's chat    |
 | `TELEGRAM_MESSAGE_ID` | the message's id      |
 
+## The types
+
+Every type of Bot API 10.5 is declared in the manifest, and the plugin's code does not name
+one: `afkd-plugin.toml` holds, between `# @bot-api begin` and `# @bot-api end`, a struct or
+enum for each type, written by `tools/@afkd/telegram/gen-bot-api.py` from the page it keeps at
+`@afkd/telegram/bot-api/bot-api-10.5.html`, and `src/bot_api.json`, which the binary shapes
+Telegram's JSON by, is written beside it. A later Bot API is a new page, a run of the
+generator and a diff:
+
+```console
+$ python3 -I tools/@afkd/telegram/gen-bot-api.py [--check | --methods]
+```
+
+The rules, which the generator holds to:
+
+- **Names are Telegram's.** A struct is the type's name and a field the field's, as the
+  Bot API writes them. A field named for one of afkd's keywords, or not lower_snake, fails the
+  generator, naming it.
+- **Scalars.** `Integer` is `int`, `Float` `float`, `Boolean` and `True` `bool`, `String`
+  `str`. `Integer or String` and `InputFile or String` are `str`, and so is a plain
+  `InputFile`, which is no struct. `Array of X` is `list[X]`.
+- **Optional is `T?`.** A field whose description starts "Optional." is `T?`, `nil` when
+  Telegram leaves it out.
+- **A type with no fields** is no struct, and a field of it is `bool?`: `true` when Telegram
+  sent it, `nil` otherwise.
+- **A type that is one of several kinds** (`ChatMember`, `MessageOrigin`) is one struct of
+  its name that holds every kind's fields, optional where not every kind has them, and each
+  kind keeps its struct too. The field Telegram tells kinds apart by (`type`, `status`,
+  `source`) is an enum of the words the kinds give it.
+- **Enums.** A `String` whose description quotes two or more words, each of which makes its
+  own Ada_Case member, is an enum of them (`Supergroup`, `Text_Link`). A word Telegram sends
+  that the enum lacks reads as `Unknown`, so a newer Bot API never fails a run.
+- **`RichText`** is sent as a string, an array of itself or an object: the struct holds the
+  object's fields and its `plain` field, the text of a string.
+
+A reply that cannot be read as its type — a field Telegram marks required and leaves out —
+is refused naming its path (`message.chat.id is missing`), not passed on half read.
+
+`tests/bot-api-complete.rs` holds the plugin to the page: every type with fields or kinds is a
+struct of the manifest, the generator's two outputs are as the page gives them, and
+`@afkd/telegram/bot-api/bot-api-pending.txt` lists exactly the page's methods no action calls
+yet, in the page's order, so a method is covered or owed and never lost. The page is a test
+input and does not ship: `tools/pack-release` packs the manifest, the binary, the skill and the
+licences, and nothing else.
+
 **When Telegram refuses.** A token Telegram refuses (401), and a second reader or a webhook
 (409), end the service, saying why in its log: no later beat can fix either. A rate limit or
 a Telegram out of reach is a quiet beat, said in the log, and the next beat tries again.
@@ -220,9 +286,9 @@ a Telegram out of reach is a quiet beat, said in the log, and the next beat trie
 ## The actions
 
 Every action is one call any service makes from any slot. A chat is its id as a string, or
-`@channel` for a public channel; a file is a Telegram file id, as `message.files` lists it;
-a message is a `telegram.Message`, one a `service(telegram)` was passed or one an action gave
-back.
+`@channel` for a public channel; a file is a Telegram file id, a `file_id` of a photo size, a
+document, a video, an audio or a voice of a message; a message is a `telegram.Message`, the
+`message` of an update a `service(telegram)` was passed or one an action gave back.
 
 | Action                                                     | Gives back               |
 |------------------------------------------------------------|--------------------------|
@@ -241,8 +307,8 @@ back.
 - **`send_file`** sends the file at the absolute `path`, its bytes as they are under its own
   name, as `~kind`: `Document` (any file), `Photo`, `Video`, `Audio` or `Voice`. A
   `~caption` over 1024 is refused, not cut, and so is a file over 50 MB, or a photo over
-  10 MB, before anything is sent. The message given back lists the file's new file id in
-  `files`.
+  10 MB, before anything is sent. The message given back holds the file's new file id, in
+  the field of its kind (`document`, `photo`, `video`, `audio` or `voice`).
 - **`reply`** sends a text to the message's chat as a reply to it, split as `send` splits;
   only the first part replies, and the last is given back.
 - **`react`** sets the bot's reaction to the message to `emoji`, or takes it off with `""`.

@@ -29,11 +29,14 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use serde_json::Value;
+
 use crate::botapi::{ApiError, BotApi, TgMessage};
 use crate::common::{Diag, ENV_API_URL, ENV_CHAT_ID, ENV_MESSAGE_ID, ENV_TOKEN};
 use crate::file::{fetch_files, task_files_dir, FetchedFile};
-use crate::message::{brief, files_of, handle, has_content, key, thread};
+use crate::message::{brief, files_of, has_content, key, thread, Handle};
 use crate::settings::MessageConfig;
+use crate::shape::shape;
 use crate::wire::{fire_line, WireFile, WireUnit};
 
 /// The one kind this plugin provides, its main one: `service(telegram)` in a config.
@@ -138,6 +141,18 @@ impl Trigger {
                 ));
                 continue;
             }
+            // The `Update` a config reads, made before the confirm: an update that does not
+            // read is skipped, and said with the path that does not.
+            let fields = match shape("Update", &update.raw) {
+                Ok(fields) => fields,
+                Err(problem) => {
+                    diag.err(&format_args!(
+                        "skipped update {}: it does not read as the Bot API's Update: {problem}",
+                        update.update_id
+                    ));
+                    continue;
+                }
+            };
             // Confirm it, and every update before it, before afkd hears of it.
             let next = update.update_id + 1;
             if let Err(e) = api.get_updates(Some(next), 1) {
@@ -149,7 +164,7 @@ impl Trigger {
                 return Polled::Idle;
             }
             self.offset = Some(next);
-            let unit_key = key(&chat, message.message_id);
+            let unit_key = key(&self.cfg.bot_id, update.update_id);
             let fetched = match &self.state_dir {
                 Some(state_dir) => {
                     fetch_files(api, message, &task_files_dir(state_dir, &unit_key), diag)
@@ -166,14 +181,21 @@ impl Trigger {
                     Vec::new()
                 }
             };
-            return match fire_line(&self.unit(message, &fetched)) {
+            let unit = self.unit(
+                update.update_id,
+                unit_key.clone(),
+                fields,
+                message,
+                &fetched,
+            );
+            return match fire_line(&unit) {
                 Some(line) => Polled::Fire(line),
                 None => {
                     self.remove_task_files(&unit_key, diag);
                     diag.err(&format_args!(
-                        "message {} in chat {chat} is over afkd's 64 KiB plugin line and was \
-                         dropped",
-                        message.message_id
+                        "update {} (message {} in chat {chat}) is over afkd's 64 KiB plugin line \
+                         and was dropped",
+                        update.update_id, message.message_id
                     ));
                     Polled::Idle
                 }
@@ -185,11 +207,19 @@ impl Trigger {
         Polled::Idle
     }
 
-    /// The unit handing `message` over: its handle, the chat's thread, the env a run reaches
-    /// Telegram and the message with, the brief, and each file of `fetched`, copied into
-    /// `task/` from where it was downloaded.
-    fn unit(&self, message: &TgMessage, fetched: &[FetchedFile]) -> WireUnit {
-        let handle = handle(message);
+    /// The unit handing update `update_id`, whose `Update` is `fields`, over: its handle, the
+    /// chat's thread, the env a run reaches Telegram and the message with, the brief of
+    /// `message`, and each file of `fetched`, copied into `task/` from where it was
+    /// downloaded.
+    fn unit(
+        &self,
+        update_id: i64,
+        key: String,
+        fields: Value,
+        message: &TgMessage,
+        fetched: &[FetchedFile],
+    ) -> WireUnit {
+        let chat = message.chat.id.to_string();
         let creds = &self.cfg.credentials;
         let mut files = vec![WireFile::text(crate::TASK_FILE, brief(message, fetched))];
         files.extend(fetched.iter().map(|file| {
@@ -199,15 +229,19 @@ impl Trigger {
             )
         }));
         WireUnit {
-            thread: thread(&handle.fields.chat),
+            thread: thread(&chat),
             env: BTreeMap::from([
                 (ENV_TOKEN.to_string(), creds.token.clone()),
                 (ENV_API_URL.to_string(), creds.base_url.clone()),
-                (ENV_CHAT_ID.to_string(), handle.fields.chat.clone()),
-                (ENV_MESSAGE_ID.to_string(), handle.id.clone()),
+                (ENV_CHAT_ID.to_string(), chat),
+                (ENV_MESSAGE_ID.to_string(), message.message_id.to_string()),
             ]),
             files,
-            handle,
+            handle: Handle {
+                id: update_id.to_string(),
+                key,
+                fields,
+            },
         }
     }
 }
