@@ -1,7 +1,7 @@
 //! The gate that holds the **shipped `@afkd/linear` plugin** — a manifest v2 provider whose
 //! one kind, `issue`, is its main one, written `service(linear)` (afkd refuses
-//! `service(linear.issue)`, which a leg pins), shipped as a finished binary — to a real afkd: the `afkd` first on `PATH`, never a build,
-//! since a plugin is checked against the afkd it will meet ([`bin_path`]).
+//! `service(linear.issue)`, which a leg pins), shipped as a finished binary — to a real afkd: the `afk` and `afkd` first on `PATH`, never a
+//! build, since a plugin is checked against the afkd it will meet ([`afk_path`], [`afkd_path`]).
 //!
 //! - The **install** leg installs the tree the release holds and runs one issue through it
 //!   on a real daemon with an API key, every slot passed the `linear.Workspace` the service's
@@ -29,7 +29,7 @@
 //! - The **files** leg runs one issue whose run puts a PNG into its description and into a
 //!   comment through `files=`, and downloads both back through `files` and `download_file`,
 //!   byte for byte.
-//! - The **validate** legs hold `afkd validate` to a `service(linear)` that writes every
+//! - The **validate** legs hold `afk validate` to a `service(linear)` that writes every
 //!   setting in both credential forms, to one whose every slot reads and writes through the
 //!   workspace it is passed, to services calling every read and every write with every
 //!   parameter, to refusing one without `team` or `claim_from`, and to refusing a call of an
@@ -64,7 +64,7 @@ use tempfile::TempDir;
 /// The plugin's name, as the manifest spells it and afkd places it.
 const NAME: &str = "@afkd/linear";
 
-/// The plugin's root — the directory `afkd install` takes, whose path this crate's own
+/// The plugin's root — the directory `afk install` takes, whose path this crate's own
 /// mirrors under `drift/`. Canonicalized, so a staged copy and a report both name one path.
 fn plugin_root() -> PathBuf {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../@afkd/linear");
@@ -151,13 +151,13 @@ fn tree_of(dir: &Path) -> Vec<String> {
     out
 }
 
-/// `afkd install <root>` into `home`, failing the leg with the full report unless the
+/// `afk install <root>` into `home`, failing the leg with the full report unless the
 /// plugin is placed.
 fn install(home: &Path, root: &Path) {
     let out = run_subcommand_args(home, &["install", &root.display().to_string()]);
     assert!(
         out.status.success(),
-        "`afkd install {}` failed ({:?}):\n{}{}",
+        "`afk install {}` failed ({:?}):\n{}{}",
         root.display(),
         out.status.code(),
         String::from_utf8_lossy(&out.stdout),
@@ -406,7 +406,7 @@ const CONFIG_ENV: &[(&str, &str)] = &[
     ("LINEAR_CLIENT_SECRET", CLIENT_SECRET),
 ];
 
-/// `afkd validate` over `home`'s config, with [`CONFIG_ENV`] set: the exit code and the
+/// `afk validate` over `home`'s config, with [`CONFIG_ENV`] set: the exit code and the
 /// report.
 fn validate(home: &Path) -> (Option<i32>, String) {
     let out = run_subcommand_env(home, &["validate"], CONFIG_ENV);
@@ -1730,7 +1730,7 @@ fn reads_leg_an_interval_service_reads_through_a_child_per_call() {
         }
         assert!(
             Instant::now() < deadline,
-            "`afkd run nightly` within {BUDGET:?}: {}\n{}",
+            "`afk run nightly` within {BUDGET:?}: {}\n{}",
             String::from_utf8_lossy(&out.stderr),
             dump(home, &fake, &issue, &daemon)
         );
@@ -1916,7 +1916,7 @@ fn writes_leg_an_interval_service_writes_through_a_child_per_call() {
         }
         assert!(
             Instant::now() < deadline,
-            "`afkd run nightly` within {BUDGET:?}: {}\n{}",
+            "`afk run nightly` within {BUDGET:?}: {}\n{}",
             String::from_utf8_lossy(&out.stderr),
             dump(home, &fake, &issue, &daemon)
         );
@@ -2140,7 +2140,7 @@ fn two_workspaces_leg_a_daily_service_works_each_and_keeps_them_apart() {
         }
         assert!(
             Instant::now() < deadline,
-            "`afkd run sweep` within {BUDGET:?}: {}\n{}",
+            "`afk run sweep` within {BUDGET:?}: {}\n{}",
             String::from_utf8_lossy(&out.stderr),
             dump(home, &acme, &blocker, &daemon)
         );
@@ -2608,7 +2608,7 @@ fn literal(text: &str) -> String {
 /// A run works its issue through the installed skill on a real daemon: its comment and its
 /// question land on the issue verbatim, and the question parks it as the plugin parks one —
 /// the `Needs Info` label on, an `[afkd-park]` marker naming the service, the claim
-/// released. `afkd plugins` lists the skill, and every request conforms.
+/// released. `afk plugins` lists the skill, and every request conforms.
 #[test]
 fn skill_leg_a_run_comments_and_parks_through_the_installed_skill() {
     let home = installed();
@@ -2619,7 +2619,7 @@ fn skill_leg_a_run_comments_and_parks_through_the_installed_skill() {
     let line = listed
         .lines()
         .find(|l| l.starts_with(NAME))
-        .unwrap_or_else(|| panic!("afkd plugins lists {NAME}:\n{listed}"));
+        .unwrap_or_else(|| panic!("afk plugins lists {NAME}:\n{listed}"));
     assert!(
         line.contains("skill linear"),
         "the skill is supplied:\n{listed}"

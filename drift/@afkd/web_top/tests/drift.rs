@@ -1,7 +1,7 @@
 //! The gate that holds the **shipped `@afkd/web_top` companion** — the relay that puts the
-//! daemon's control wire in front of a browser — to a real afkd: the `afkd` first on `PATH`,
-//! the installed one and never a build, since a plugin is checked against the afkd it will
-//! meet ([`bin_path`]). The legs that read afkd's own source as well want an afkd checkout
+//! daemon's control wire in front of a browser — to a real afkd: the `afk` and `afkd` first on
+//! `PATH`, the installed ones and never a build, since a plugin is checked against the afkd it
+//! will meet ([`afk_path`], [`afkd_path`]). The legs that read afkd's own source as well want an afkd checkout
 //! named by `AFKD_SRC` ([`afkd_src`]), and the leg that reads the plugin index wants an
 //! afkd.sh checkout named by `AFKD_SITE_SRC` ([`site_src`]); each skips loudly without one.
 //!
@@ -50,7 +50,7 @@ use tempfile::TempDir;
 /// The relay's name, as the manifest spells it and every verb reads it back.
 const NAME: &str = "@afkd/web_top";
 
-/// The relay's root — the directory `afkd install` takes, whose path this crate's own
+/// The relay's root — the directory `afk install` takes, whose path this crate's own
 /// mirrors under `drift/`. Canonicalized, because the install report echoes the resolved path
 /// and the test compares against it.
 fn plugin_root() -> PathBuf {
@@ -984,7 +984,7 @@ fn the_verbs_accept_the_shipped_manifest() {
     let row = listing
         .lines()
         .find(|line| line.split_whitespace().next() == Some(NAME))
-        .unwrap_or_else(|| panic!("`afkd plugins` never listed {NAME}:\n{listing}"));
+        .unwrap_or_else(|| panic!("`afk plugins` never listed {NAME}:\n{listing}"));
     let cells: Vec<&str> = row.split_whitespace().collect();
     assert_eq!(
         cells.get(1).copied(),
@@ -1406,7 +1406,7 @@ fn a_typed_v2_hello_is_accepted_and_answered_in_proto_2() {
 /// The URL afkd's index lists the relay at — the release this repository's workflow cuts
 /// onto the fixed `web_top` tag.
 ///
-/// The tag is fixed on purpose: `afkd update` re-fetches the source it **recorded** at
+/// The tag is fixed on purpose: `afk update` re-fetches the source it **recorded** at
 /// install time and never re-reads the index, so a moving tag behind one address is what
 /// lets an already-installed operator reach the next version at all.
 const RELEASE_URL: &str =
@@ -3167,7 +3167,7 @@ fn the_plugins_own_suites_run_under_node() {
 const DRIFT_COLS: u16 = 100;
 const DRIFT_ROWS: u16 = 30;
 
-/// The terminal every `afkd top` leg runs: `COLORTERM=truecolor`, so afkd top paints the 24-bit
+/// The terminal every `afk top` leg runs: `COLORTERM=truecolor`, so afkd top paints the 24-bit
 /// night look web_top pictures (`palette::detect`), whatever the launching shell advertises;
 /// `NO_COLOR` empty, which afkd reads as unset, so an ambient one cannot flatten it; and a
 /// `TERM`, `TERM_PROGRAM` and `WT_SESSION` that name no terminal drawing the Powerline caps
@@ -4533,7 +4533,7 @@ fn the_plugins_overview_matches_afkd_tops_own_screen() {
     let reloaded = run_subcommand_args(dir.path(), &["reload"]);
     assert!(
         reloaded.status.success(),
-        "`afkd reload` over the restaged package: {}{}",
+        "`afk reload` over the restaged package: {}{}",
         String::from_utf8_lossy(&reloaded.stdout),
         String::from_utf8_lossy(&reloaded.stderr)
     );

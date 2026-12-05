@@ -23,7 +23,7 @@ It is a Rust program, released as a finished binary.
 ## Install it
 
 ```console
-$ afkd install @afkd/gitea
+$ afk install @afkd/gitea
 ```
 
 afkd downloads the release built for this host's platform — `x86_64-linux` or
@@ -32,7 +32,7 @@ is: the manifest, the `afkd-gitea` binary, its `skills/` and the `LICENSE-MIT` a
 `LICENSE-APACHE` texts, nothing else. Nothing is compiled on your host, and no Rust
 toolchain is needed there. Installing by name needs **afkd 0.2.714 or newer**, the first
 whose unit brief is the folder `task/`, where this plugin's `task/README.md` is framed;
-with it, `afkd update @afkd/gitea` also moves a copy an older afkd built from source onto
+with it, `afk update @afkd/gitea` also moves a copy an older afkd built from source onto
 the finished release.
 
 From a checkout of this repository, build and pack it the way the release does, then name
@@ -41,7 +41,7 @@ the packed directory:
 ```console
 $ cargo build --release --locked --manifest-path @afkd/gitea/Cargo.toml
 $ tools/pack-release gitea /tmp/afkd-release @afkd/gitea/target/release/afkd-gitea
-$ afkd install /tmp/afkd-release/afkd-gitea
+$ afk install /tmp/afkd-release/afkd-gitea
 ```
 
 Run it on **afkd 0.2.241 or newer**, the first that hands a slot the fields this plugin
@@ -531,7 +531,7 @@ few things. Each is deliberate, and none changes what a config means.
   `gitea.remove_label(issue, "afkd/claimed")` that Gitea refuses, or that it could not be
   reached for within the hour the plugin retries it, leaves the re-pick gate on the issue
   for a human.
-- **Some settings are refused when the service starts, not at `afkd validate`.** afkd types
+- **Some settings are refused when the service starts, not at `afk validate`.** afkd types
   the settings against the plugin's manifest before the plugin ever runs. What it cannot
   see — both or neither of `repo`/`org`, a `discuss_with` that names nobody — the plugin
   refuses when it is greeted, in the built-in's own words, and the service ends there.

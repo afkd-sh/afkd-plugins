@@ -28,7 +28,7 @@ It is a Rust program, released as a finished binary.
 ## Install it
 
 ```console
-$ afkd install @afkd/linear
+$ afk install @afkd/linear
 ```
 
 afkd downloads the release built for this host's platform — `x86_64-linux` or
@@ -37,7 +37,7 @@ is: the manifest, the `afkd-linear` binary, its `skills/` and the `LICENSE-MIT` 
 `LICENSE-APACHE` texts, nothing else. Nothing is compiled on your host, and no Rust
 toolchain is needed there. Installing it needs **afkd 0.2.755 or newer**, the first that
 holds a plugin's enum words to Ada_Case, which this manifest writes (`Urgent`, `Top`,
-`Blocked_By`); `afkd update @afkd/linear` moves an installed copy onto the next release.
+`Blocked_By`); `afk update @afkd/linear` moves an installed copy onto the next release.
 
 From a checkout of this repository, build and pack it the way the release does, then name
 the packed directory:
@@ -45,7 +45,7 @@ the packed directory:
 ```console
 $ cargo build --release --locked --manifest-path @afkd/linear/Cargo.toml
 $ tools/pack-release linear /tmp/afkd-release @afkd/linear/target/release/afkd-linear
-$ afkd install /tmp/afkd-release/afkd-linear
+$ afk install /tmp/afkd-release/afkd-linear
 ```
 
 The configs below are written in the afk language of **afkd 0.2.704 or newer**, the

@@ -33,8 +33,9 @@ whole tree to the rules every plugin shares, so one command runs them all:
 $ AFKD_SRC=/path/to/afkd AFKD_SITE_SRC=/path/to/afkd.sh cargo test
 ```
 
-A gate runs the `afkd` first on `PATH`, the installed one, and never builds
-afkd. `AFKD_SRC` names an afkd checkout for the tests that read afkd's own
+A gate runs the `afk` and the `afkd` first on `PATH`, the installed ones, and
+never builds afkd: every command goes through `afk`, and only the daemon runs
+from `afkd`. `AFKD_SRC` names an afkd checkout for the tests that read afkd's own
 source, in a gate and in a plugin's own suites alike, and `AFKD_SITE_SRC` an
 afkd-sh/afkd.sh checkout for the one that reads the plugin index the site
 serves; without one those tests skip and say so. That is how `.github/workflows/release.yml` runs a plugin's
@@ -52,13 +53,13 @@ plugin, so no operator's host needs a toolchain. `tools/pack-release` is the one
 list of what each release ships.
 
 ```
-afkd install @afkd/web_top
+afk install @afkd/web_top
 ```
 
-`afkd update @afkd/web_top` picks up the next release, provided it raises the
+`afk update @afkd/web_top` picks up the next release, provided it raises the
 `version` in the plugin's `afkd-plugin.toml`: afkd decides that an install is
 already current on the version alone. Each plugin's release tag is fixed and
-moves onto the newest release, because `afkd update` re-fetches the source URL
+moves onto the newest release, because `afk update` re-fetches the source URL
 it recorded at install time.
 
 ## License
