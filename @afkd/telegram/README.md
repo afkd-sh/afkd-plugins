@@ -247,6 +247,10 @@ Its env holds what the skill reads:
 | `TELEGRAM_CHAT_ID`    | the message's chat    |
 | `TELEGRAM_MESSAGE_ID` | the message's id      |
 
+**When Telegram refuses.** A token Telegram refuses (401), and a second reader or a webhook
+(409), end the service, saying why in its log: no later beat can fix either. A rate limit or
+a Telegram out of reach is a quiet beat, said in the log, and the next beat tries again.
+
 ## How the Bot API maps
 
 The plugin covers the whole Telegram Bot API in Telegram's own terms. These rules hold for
@@ -345,8 +349,9 @@ The rules, which the generator holds to:
 - **Enums.** A `String` whose description quotes two or more words, each of which makes its
   own Ada_Case member, is an enum of them (`Supergroup`, `Text_Link`). A word Telegram sends
   that the enum lacks reads as `Unknown`, so a newer Bot API never fails a run.
-- **`RichText`** is sent as a string, an array of itself or an object: the struct holds the
-  object's fields and its `plain` field, the text of a string.
+- **`RichText`** is sent as a string, an array of itself or an object. The struct holds the
+  object's fields; a string or an array reads as that struct with `type` `Unknown` and every
+  other field `nil`, so its text is not kept.
 
 A reply that cannot be read as its type — a field Telegram marks required and leaves out —
 is refused naming its path (`message.chat.id is missing`), not passed on half read.
@@ -361,10 +366,6 @@ The test fails on a pending name the page lacks and on one the manifest already 
 method is done or owed and never lost. A second test runs the generator's `--check` against
 the kept page. The page is a test input and does not ship: `tools/pack-release` packs the
 manifest, the binary, the skill and the licences, and nothing else.
-
-**When Telegram refuses.** A token Telegram refuses (401), and a second reader or a webhook
-(409), end the service, saying why in its log: no later beat can fix either. A rate limit or
-a Telegram out of reach is a quiet beat, said in the log, and the next beat tries again.
 
 ## The actions
 

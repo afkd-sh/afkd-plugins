@@ -245,3 +245,169 @@ impl Trigger {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::botapi::{Chat, FileKind, TgFileInfo, TgUpdate, Upload};
+    use crate::settings::Credentials;
+    use serde_json::json;
+    use std::cell::RefCell;
+    use std::fmt::Display;
+    use std::time::Instant;
+
+    /// A Bot API that hands one batch over and records the offsets it was asked at.
+    struct Fake {
+        batch: RefCell<Vec<TgUpdate>>,
+        asked: RefCell<Vec<Option<i64>>>,
+    }
+
+    impl BotApi for Fake {
+        fn set_deadline(&self, _: Option<Instant>) {}
+
+        fn get_updates(&self, offset: Option<i64>, _: u32) -> Result<Vec<TgUpdate>, ApiError> {
+            self.asked.borrow_mut().push(offset);
+            Ok(std::mem::take(&mut *self.batch.borrow_mut()))
+        }
+
+        fn send_message(&self, _: Chat, _: &str, _: Option<i64>) -> Result<TgMessage, ApiError> {
+            unreachable!("a poll sends nothing")
+        }
+
+        fn send_file(
+            &self,
+            _: Chat,
+            _: FileKind,
+            _: &Upload,
+            _: &str,
+        ) -> Result<TgMessage, ApiError> {
+            unreachable!("a poll sends nothing")
+        }
+
+        fn set_reaction(&self, _: Chat, _: i64, _: Option<&str>) -> Result<(), ApiError> {
+            unreachable!("a poll reacts to nothing")
+        }
+
+        fn edit_text(&self, _: Chat, _: i64, _: &str) -> Result<(), ApiError> {
+            unreachable!("a poll edits nothing")
+        }
+
+        fn edit_caption(&self, _: Chat, _: i64, _: &str) -> Result<(), ApiError> {
+            unreachable!("a poll edits nothing")
+        }
+
+        fn delete(&self, _: Chat, _: i64) -> Result<(), ApiError> {
+            unreachable!("a poll deletes nothing")
+        }
+
+        fn get_file(&self, _: &str) -> Result<TgFileInfo, ApiError> {
+            unreachable!("a text message has no file")
+        }
+
+        fn download(&self, _: &str, _: u64) -> Result<Vec<u8>, ApiError> {
+            unreachable!("a text message has no file")
+        }
+    }
+
+    /// A diagnostic sink that keeps its lines.
+    #[derive(Default)]
+    struct Lines(RefCell<Vec<String>>);
+
+    impl Diag for Lines {
+        fn err(&self, err: &dyn Display) {
+            self.0.borrow_mut().push(err.to_string());
+        }
+    }
+
+    /// `n` entities of a text, each a link, as Telegram sends them.
+    fn entities(n: usize) -> Value {
+        (0..n)
+            .map(|i| {
+                json!({"type": "text_link", "offset": i, "length": 1,
+                       "url": format!("https://example.com/a/{i}")})
+            })
+            .collect()
+    }
+
+    /// An update of a text of `text`, replying to one of `text`, each with 20 entities.
+    fn update(text: &str) -> TgUpdate {
+        let chat = json!({"id": -1001234567890_i64, "title": "Drift", "type": "supergroup"});
+        TgUpdate::from_raw(json!({"update_id": 9001, "message": {
+            "message_id": 4711, "chat": chat, "date": 1794218280,
+            "from": {"id": 111111111, "is_bot": false, "first_name": "Anna"},
+            "text": text, "entities": entities(20),
+            "reply_to_message": {
+                "message_id": 4710, "chat": chat, "date": 1794218200,
+                "from": {"id": 222222222, "is_bot": false, "first_name": "Bo"},
+                "text": text, "entities": entities(20)}}}))
+        .unwrap()
+    }
+
+    fn trigger(state_dir: PathBuf) -> Trigger {
+        Trigger::new(
+            MessageConfig {
+                credentials: Credentials {
+                    token: "7712345678:secret".into(),
+                    base_url: "http://127.0.0.1:1".into(),
+                },
+                bot_id: "7712345678".into(),
+                chats: vec!["-1001234567890".into()],
+            },
+            Some(state_dir),
+        )
+    }
+
+    /// A unit past afkd's line is dropped, not written: the poll says so in one line, removes
+    /// the folder of the unit's files and reads on as an idle beat, its update confirmed.
+    #[test]
+    fn a_unit_past_the_cap_is_dropped_and_said() {
+        let state =
+            std::env::temp_dir().join(format!("afkd-telegram-trigger-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&state);
+        let files = task_files_dir(&state, &key("7712345678", 9001));
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::write(files.join("photo.jpg"), b"bytes").unwrap();
+
+        let api = Fake {
+            batch: RefCell::new(vec![update(&"\u{1}".repeat(4096))]),
+            asked: RefCell::default(),
+        };
+        let lines = Lines::default();
+        let polled = trigger(state.clone()).poll(&api, &lines);
+
+        assert_eq!(polled, Polled::Idle);
+        let said = lines.0.borrow();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].contains("update 9001") && said[0].contains("dropped"),
+            "{said:?}"
+        );
+        assert!(!files.exists(), "the unit's files are removed");
+        assert_eq!(
+            *api.asked.borrow(),
+            vec![None, Some(9002)],
+            "it was confirmed"
+        );
+        let _ = std::fs::remove_dir_all(&state);
+    }
+
+    /// The same update with a text that fits is handed over, and nothing is said.
+    #[test]
+    fn a_unit_within_the_cap_is_handed_over() {
+        let state =
+            std::env::temp_dir().join(format!("afkd-telegram-trigger-fit-{}", std::process::id()));
+        let api = Fake {
+            batch: RefCell::new(vec![update(&"監".repeat(4096))]),
+            asked: RefCell::default(),
+        };
+        let lines = Lines::default();
+        let polled = trigger(state.clone()).poll(&api, &lines);
+        let Polled::Fire(line) = polled else {
+            panic!("not handed over: {polled:?} {:?}", lines.0.borrow());
+        };
+        assert!(line.len() <= crate::wire::MAX_REPLY);
+        assert!(line.contains("telegram:7712345678/9001"));
+        assert!(lines.0.borrow().is_empty(), "{:?}", lines.0.borrow());
+        let _ = std::fs::remove_dir_all(&state);
+    }
+}
