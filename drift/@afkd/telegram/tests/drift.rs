@@ -1042,6 +1042,10 @@ nightly :: service(interval) {{
   work_dir "{home}"
 
   on_run proc(run: afkd.Run) {{
+    match telegram.send_chat_action(BOT, chat_id="{GROUP}", action="typing") {{
+      Ok() => {{ }}
+      Err(e) => fail("telegram.send_chat_action: #{{e.message}}")
+    }}
     match telegram.send_message(BOT, chat_id="{GROUP}", text="nightly build — ビルド started") {{
       Ok(sent) => {{
         match telegram.edit_message_text(BOT, chat_id="{GROUP}", message_id=sent.message_id, text="nightly build — ビルド done ✓") {{
@@ -1088,6 +1092,10 @@ fn per_call_leg_an_interval_service_sends_and_edits_as_the_bot_it_passes() {
     wait_for(home, &fake, &daemon, "the run sent and edited", || {
         home.join("sent.txt").exists()
     });
+    let typing = fake.calls("sendChatAction");
+    assert_eq!(typing.len(), 1, "the run said it was typing once");
+    assert_eq!(typing[0].params["action"], "typing");
+    assert_eq!(typing[0].params["chat_id"], GROUP);
     let sent = fake.calls("sendMessage");
     assert_eq!(sent.len(), 1);
     let id = fake.calls("editMessageText")[0].params["message_id"]
@@ -1268,6 +1276,513 @@ ops :: service(telegram) {{
       match telegram.send_voice(BOT, chat_id=chat, voice="/srv/acme/widgets/out.ogg", duration=5) {{
         Ok(_) => {{ }}
         Err(e) => fail("telegram.send_voice: #{{e.message}}")
+      }}
+      match telegram.forward_message(
+        BOT,
+        chat_id=chat,
+        from_chat_id="-1001234567890",
+        message_id=message.message_id,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        video_start_timestamp=3,
+        disable_notification=true,
+        protect_content=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.forward_message: #{{e.message}}")
+      }}
+      match telegram.forward_messages(
+        BOT,
+        chat_id=chat,
+        from_chat_id="-1001234567890",
+        message_ids=[ message.message_id, 4712 ],
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        disable_notification=true,
+        protect_content=false,
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.forward_messages: #{{e.message}}")
+      }}
+      match telegram.copy_message(
+        BOT,
+        chat_id=chat,
+        from_chat_id="-1001234567890",
+        message_id=message.message_id,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        video_start_timestamp=3,
+        caption="copied — コピー",
+        parse_mode=Html,
+        caption_entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 4 }} ],
+        show_caption_above_media=true,
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(copied) => {{
+          $ echo #{{int.to_str(copied.message_id)}}
+        }}
+        Err(e) => fail("telegram.copy_message: #{{e.message}}")
+      }}
+      match telegram.copy_messages(
+        BOT,
+        chat_id=chat,
+        from_chat_id="-1001234567890",
+        message_ids=[ message.message_id, 4712 ],
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        disable_notification=true,
+        protect_content=false,
+        remove_caption=true,
+      ) {{
+        Ok(copies) => {{
+          for copied in copies {{
+            $ echo #{{int.to_str(copied.message_id)}}
+          }}
+        }}
+        Err(e) => fail("telegram.copy_messages: #{{e.message}}")
+      }}
+      match telegram.send_live_photo(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        ephemeral_message_parameters=telegram.EphemeralMessageParameters{{ receiver_user_id: 111111111 }},
+        live_photo="/srv/acme/widgets/moment.mp4",
+        photo="/srv/acme/widgets/moment.jpg",
+        caption="監視 ✓",
+        parse_mode=Html,
+        caption_entities=[ telegram.MessageEntity{{ type: Italic, offset: 0, length: 2 }} ],
+        show_caption_above_media=true,
+        has_spoiler=true,
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_live_photo: #{{e.message}}")
+      }}
+      match telegram.send_animation(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        ephemeral_message_parameters=telegram.EphemeralMessageParameters{{ receiver_user_id: 111111111 }},
+        animation="/srv/acme/widgets/loop.mp4",
+        duration=3,
+        width=480,
+        height=270,
+        thumbnail="/srv/acme/widgets/thumb.jpg",
+        caption="the loop",
+        parse_mode=Html,
+        caption_entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 3 }} ],
+        show_caption_above_media=true,
+        has_spoiler=true,
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_animation: #{{e.message}}")
+      }}
+      match telegram.send_video_note(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        ephemeral_message_parameters=telegram.EphemeralMessageParameters{{ receiver_user_id: 111111111 }},
+        video_note="/srv/acme/widgets/note.mp4",
+        duration=5,
+        length=240,
+        thumbnail="/srv/acme/widgets/thumb.jpg",
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_video_note: #{{e.message}}")
+      }}
+      match telegram.send_widget(
+        BOT,
+        chat_id=chat,
+        message_thread_id=7,
+        html="<p>deploys</p>",
+        width=320,
+        height=200,
+        public_data="{{}}",
+        chat_data="{{}}",
+        caption="the widget",
+        parse_mode=Html,
+        caption_entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 3 }} ],
+        show_caption_above_media=true,
+        allow_queries=true,
+        is_shared=true,
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(widget) => {{
+          match telegram.send_shared_widget(
+            BOT,
+            chat_id=chat,
+            message_thread_id=7,
+            widget_id="shw-1",
+            chat_data="{{}}",
+            caption="again",
+            parse_mode=Html,
+            caption_entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 3 }} ],
+            show_caption_above_media=false,
+            disable_notification=true,
+            protect_content=false,
+            allow_paid_broadcast=false,
+            message_effect_id="5104841245755180586",
+            reply_parameters=telegram.ReplyParameters{{ message_id: widget.message_id }},
+            reply_markup=telegram.ReplyMarkup{{
+              inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+            }},
+          ) {{
+            Ok(_) => {{ }}
+            Err(e) => fail("telegram.send_shared_widget: #{{e.message}}")
+          }}
+        }}
+        Err(e) => fail("telegram.send_widget: #{{e.message}}")
+      }}
+      match telegram.send_paid_media(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        star_count=5,
+        media=[
+          telegram.InputPaidMedia{{ type: Photo, media: "/srv/acme/widgets/shot.png" }},
+          telegram.InputPaidMedia{{
+            type: Video,
+            media: "BAACAgQAAxkBAAISbmcvRun",
+            thumbnail: "/srv/acme/widgets/thumb.jpg",
+            cover: "AgACAgQAAxkBAAISZ2cvPhoto_x",
+            start_timestamp: 2,
+            width: 640,
+            height: 360,
+            duration: 4,
+            supports_streaming: true,
+          }},
+        ],
+        payload="order-7",
+        caption="paid ✓",
+        parse_mode=Html,
+        caption_entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 4 }} ],
+        show_caption_above_media=true,
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_paid_media: #{{e.message}}")
+      }}
+      match telegram.send_media_group(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        media=[
+          telegram.SendMediaGroupMedia{{
+            type: Photo,
+            media: "/srv/acme/widgets/shot.png",
+            caption: "監視 ✓",
+            parse_mode: Html,
+            caption_entities: [ telegram.MessageEntity{{ type: Italic, offset: 0, length: 2 }} ],
+            show_caption_above_media: true,
+            has_spoiler: true,
+          }},
+          telegram.SendMediaGroupMedia{{
+            type: Video,
+            media: "BAACAgQAAxkBAAISbmcvRun",
+            thumbnail: "/srv/acme/widgets/thumb.jpg",
+            cover: "AgACAgQAAxkBAAISZ2cvPhoto_x",
+            start_timestamp: 2,
+            width: 640,
+            height: 360,
+            duration: 4,
+            supports_streaming: true,
+          }},
+        ],
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+      ) {{
+        Ok(group) => {{
+          for sent in group {{
+            $ echo #{{int.to_str(sent.message_id)}}
+          }}
+        }}
+        Err(e) => fail("telegram.send_media_group: #{{e.message}}")
+      }}
+      match telegram.send_location(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        ephemeral_message_parameters=telegram.EphemeralMessageParameters{{ receiver_user_id: 111111111 }},
+        latitude=59.3293,
+        longitude=18.0686,
+        horizontal_accuracy=12.5,
+        live_period=900,
+        heading=90,
+        proximity_alert_radius=50,
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_location: #{{e.message}}")
+      }}
+      match telegram.send_venue(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        ephemeral_message_parameters=telegram.EphemeralMessageParameters{{ receiver_user_id: 111111111 }},
+        latitude=59.3275,
+        longitude=18.0541,
+        title="Stadshuset",
+        address="Hantverkargatan 1",
+        foursquare_id="4adcda7af964a520a62c21e3",
+        foursquare_type="arts_entertainment/default",
+        google_place_id="ChIJ",
+        google_place_type="town_hall",
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_venue: #{{e.message}}")
+      }}
+      match telegram.send_contact(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        ephemeral_message_parameters=telegram.EphemeralMessageParameters{{ receiver_user_id: 111111111 }},
+        phone_number="+46701234567",
+        first_name="Anna",
+        last_name="Lindqvist",
+        vcard="BEGIN:VCARD",
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_contact: #{{e.message}}")
+      }}
+      match telegram.send_poll(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        question="Ship it? 🚀",
+        question_parse_mode=Html,
+        question_entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 4 }} ],
+        options=[
+          telegram.InputPollOption{{
+            text: "yes",
+            text_parse_mode: Html,
+            text_entities: [ telegram.MessageEntity{{ type: Bold, offset: 0, length: 3 }} ],
+            media: telegram.InputPollOptionMedia{{ type: Photo, media: "/srv/acme/widgets/yes.png" }},
+          }},
+          telegram.InputPollOption{{ text: "no" }},
+        ],
+        is_anonymous=false,
+        type=Quiz,
+        allows_multiple_answers=false,
+        allows_revoting=true,
+        shuffle_options=true,
+        allow_adding_options=false,
+        hide_results_until_closes=true,
+        members_only=true,
+        country_codes=[ "SE", "NO" ],
+        correct_option_ids=[ 0 ],
+        explanation="because",
+        explanation_parse_mode=Html,
+        explanation_entities=[ telegram.MessageEntity{{ type: Italic, offset: 0, length: 3 }} ],
+        explanation_media=telegram.InputPollMedia{{ type: Photo, media: "/srv/acme/widgets/why.png" }},
+        open_period=60,
+        close_date=1794300000,
+        is_closed=false,
+        description="a quiz",
+        description_parse_mode=Html,
+        description_entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 1 }} ],
+        media=telegram.InputPollMedia{{ type: Photo, media: "/srv/acme/widgets/poll.png" }},
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_poll: #{{e.message}}")
+      }}
+      match telegram.send_checklist(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        checklist=telegram.InputChecklist{{
+          title: "Release",
+          parse_mode: Html,
+          title_entities: [ telegram.MessageEntity{{ type: Bold, offset: 0, length: 3 }} ],
+          tasks: [
+            telegram.InputChecklistTask{{ id: 1, text: "tag", parse_mode: Html }},
+            telegram.InputChecklistTask{{
+              id: 2,
+              text: "push",
+              text_entities: [ telegram.MessageEntity{{ type: Bold, offset: 0, length: 2 }} ],
+            }},
+          ],
+          others_can_add_tasks: true,
+          others_can_mark_tasks_as_done: false,
+        }},
+        disable_notification=true,
+        protect_content=false,
+        message_effect_id="5104841245755180586",
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_checklist: #{{e.message}}")
+      }}
+      match telegram.send_dice(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        emoji="🎯",
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_dice: #{{e.message}}")
+      }}
+      match telegram.send_message_draft(
+        BOT,
+        chat_id=message.chat.id,
+        message_thread_id=7,
+        draft_id=11,
+        text="thinking … 考え中",
+        parse_mode=Html,
+        entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 4 }} ],
+        can_stop=true,
+        keep_on_stop=true,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.send_message_draft: #{{e.message}}")
+      }}
+      match telegram.send_chat_action(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        action="upload_photo",
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.send_chat_action: #{{e.message}}")
+      }}
+      match telegram.get_user_profile_photos(BOT, user_id=111111111, offset=1, limit=2) {{
+        Ok(found) => {{
+          $ echo #{{int.to_str(found.total_count)}}
+        }}
+        Err(e) => fail("telegram.get_user_profile_photos: #{{e.message}}")
+      }}
+      match telegram.get_user_profile_audios(BOT, user_id=111111111, offset=0, limit=5) {{
+        Ok(found) => {{
+          $ echo #{{int.to_str(found.total_count)}}
+        }}
+        Err(e) => fail("telegram.get_user_profile_audios: #{{e.message}}")
+      }}
+      match telegram.set_user_emoji_status(
+        BOT,
+        user_id=111111111,
+        emoji_status_custom_emoji_id="5368324170671202286",
+        emoji_status_expiration_date=1794300000,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_user_emoji_status: #{{e.message}}")
       }}
       match telegram.get_me(BOT) {{
         Ok(me) => {{

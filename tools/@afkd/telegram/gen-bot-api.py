@@ -12,7 +12,10 @@ https://core.telegram.org/bots/api of the plugin's version is kept at
 * `@afkd/telegram/src/bot_api.json`, the schema the plugin's binary shapes and unshapes
   Telegram's JSON with: each struct's fields with their afkd types (a field-less one marked),
   each enum's Telegram word for every member, and each action's Telegram method, parameters
-  (with the file kind of one that takes a file) and result.
+  (with the file kind of one that takes a file) and result. A field whose description says
+  `attach://` (Telegram's own way to refer to a file uploaded in the same request) is marked
+  `"attach": true`, and so is the field of a merged struct that any merged kind or object marks:
+  the plugin uploads an absolute path in such a field as a multipart part.
 
 So a later Bot API version is a new page, a regenerate and a diff. Run it from the repository
 root, with the standard library alone:
@@ -43,7 +46,10 @@ a scan of its own and holds the generator's types to it:
   word) is an enum of those words. A field or parameter typed as one of several objects, or a
   field whose type differs between kinds, is one struct of every one of those objects' fields.
 * `enums`: a `String` whose description quotes two or more words is an enum of them, when each
-  word gives its own Ada_Case member.
+  word gives its own Ada_Case member. The words are listed after "one of", "can be", "either",
+  "must be" or "currently", or the first two are joined by "or" (`“quiz” or “regular”`). A
+  description that lists its words in `<em>`, as `sendChatAction`'s `action`, quotes none, so
+  its field stays a `str`.
 """
 
 import html.parser
@@ -194,14 +200,15 @@ class Reader(html.parser.HTMLParser):
 class Field:
     """One field of a type, or one parameter of a method."""
 
-    def __init__(self, name, ty, optional, doc):
+    def __init__(self, name, ty, optional, doc, attach=False):
         self.name = name
         self.ty = ty
         self.optional = optional
         self.doc = doc
+        self.attach = attach  # Telegram fills it with `attach://<name>` for an uploaded file
 
     def copy(self, **changes):
-        out = Field(self.name, self.ty, self.optional, self.doc)
+        out = Field(self.name, self.ty, self.optional, self.doc, self.attach)
         for key, value in changes.items():
             setattr(out, key, value)
         return out
@@ -325,7 +332,9 @@ def read_page(path):
                 optional = fdesc.startswith("Optional.")
                 if optional:
                     fdesc = fdesc[len("Optional.") :].strip()
-                ty.fields.append(Field(fname, parse_type(ftype, fname), optional, fdesc))
+                ty.fields.append(
+                    Field(fname, parse_type(ftype, fname), optional, fdesc, "attach://" in fdesc)
+                )
         # A list of kinds holds items that are only a link, `<a href="#chatmemberowner">`.
         kind_lists = [
             [flat(i) for i in items]
@@ -496,7 +505,13 @@ def merge_fields(owner, lists):
         for f in fs[1:]:
             ty = merge_ty(ty, f.ty, name, owner)
         out.append(
-            Field(name, ty, len(fs) < len(lists) or any(f.optional for f in fs), fs[0].doc)
+            Field(
+                name,
+                ty,
+                len(fs) < len(lists) or any(f.optional for f in fs),
+                fs[0].doc,
+                any(f.attach for f in fs),
+            )
         )
     return out
 
@@ -523,9 +538,13 @@ def check_names(m):
 
 def listed_values(doc):
     """The words a description lists as the values of its `String`: two or more distinct quoted
-    words, the first after "one of", "can be", "either", "must be" or "currently"."""
+    words, the first after "one of", "can be", "either", "must be" or "currently", or the
+    first two joined by "or" (`“quiz” or “regular”`)."""
     first = doc.find("“")
-    if first < 0 or not re.search(r"\b(one of|can be|either|must be|currently)\b", doc[:first], re.I):
+    if first < 0:
+        return None
+    said = re.search(r"\b(one of|can be|either|must be|currently)\b", doc[:first], re.I)
+    if not said and not re.match("“[^”]+” or “", doc[first:]):
         return None
     values = list(dict.fromkeys(re.findall("“([^”]+)”", doc[first:])))
     return values if len(values) >= 2 else None
@@ -894,6 +913,8 @@ def schema_field(m, f):
     out = {"name": f.name, "type": afkd_type(m, f.ty, f.optional)}
     if is_fieldless(f.ty, m):
         out["fieldless"] = True
+    if f.attach:
+        out["attach"] = True
     return out
 
 
