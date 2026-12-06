@@ -24,8 +24,10 @@
 //! text `there is no text in the message to edit`.
 //!
 //! The rest is what Telegram does that the plugin depends on: a wrong token is a 401; an
-//! update is confirmed, and gone, once a `getUpdates` asks with an offset past it; message
-//! ids count up per chat; a sent file gets a file id `getFile` resolves to a path its bytes
+//! update is confirmed, and gone, once a `getUpdates` asks with an offset past it, and an
+//! update of any kind is only answered to one whose `allowed_updates` lists its kind, or is
+//! `[]` for Telegram's default of every kind but `chat_member`, `message_reaction` and
+//! `message_reaction_count`; message ids count up per chat; a sent file gets a file id `getFile` resolves to a path its bytes
 //! are downloaded from, and is an upload, a file id the fake holds or an http(s) URL, and
 //! never a path on a disk; a file over 20 MB is `file is too big`; a bot with a webhook set
 //! (`setWebhook`, its `certificate` an upload) is refused `getUpdates` with a 409 until
@@ -203,15 +205,76 @@ fn file_field(method: &str) -> Option<&'static str> {
     }
 }
 
-/// The `message` of every recorded update, in order.
+/// Every kind of `Update`, the field its object is sent in, as the Bot API page lists them
+/// (and `allowed_updates` takes them).
+const UPDATE_KINDS: &[&str] = &[
+    "message",
+    "edited_message",
+    "channel_post",
+    "edited_channel_post",
+    "business_connection",
+    "business_message",
+    "edited_business_message",
+    "deleted_business_messages",
+    "guest_message",
+    "message_reaction",
+    "message_reaction_count",
+    "inline_query",
+    "chosen_inline_result",
+    "callback_query",
+    "widget_query",
+    "shared_widget_query",
+    "shipping_query",
+    "pre_checkout_query",
+    "purchased_paid_media",
+    "poll",
+    "poll_answer",
+    "my_chat_member",
+    "chat_member",
+    "chat_join_request",
+    "chat_boost",
+    "removed_chat_boost",
+    "managed_bot",
+    "subscription",
+    "stopped_message_generation",
+];
+
+/// The kinds whose object is a `Message`.
+const MESSAGE_KINDS: &[&str] = &[
+    "message",
+    "edited_message",
+    "channel_post",
+    "edited_channel_post",
+    "business_message",
+    "edited_business_message",
+    "guest_message",
+];
+
+/// The kinds Telegram does not send unless `allowed_updates` lists them.
+const NOT_BY_DEFAULT: &[&str] = &["chat_member", "message_reaction", "message_reaction_count"];
+
+/// The `message` of every recorded update that is one, in order.
 pub fn recorded_messages() -> Vec<Value> {
     let updates: Value = serde_json::from_str(UPDATES).expect("updates.json parses");
     updates["result"]
         .as_array()
         .expect("a result array")
         .iter()
+        .filter(|u| u.get("message").is_some())
         .map(|u| u["message"].clone())
         .collect()
+}
+
+/// The object of the recorded update of `kind` (`callback_query`, `message_reaction`, …): what
+/// `deliver_update` takes. A kind other than `message` has one fixture.
+pub fn recorded_update(kind: &str) -> Value {
+    let updates: Value = serde_json::from_str(UPDATES).expect("updates.json parses");
+    updates["result"]
+        .as_array()
+        .expect("a result array")
+        .iter()
+        .find_map(|u| u.get(kind).cloned())
+        .unwrap_or_else(|| panic!("no recorded update of kind `{kind}`"))
 }
 
 /// The recorded message of `id` in `chat`.
@@ -291,9 +354,12 @@ struct Store {
     chats: HashMap<i64, Value>,
     /// Every message the bot knows, by chat and id.
     messages: HashMap<(i64, i64), Value>,
-    /// The pending updates, oldest first.
-    pending: Vec<(i64, Value)>,
+    /// The pending updates, oldest first: the update's id, its kind (the `Update` field it is
+    /// sent in) and its object.
+    pending: Vec<(i64, String, Value)>,
     next_update: i64,
+    /// The `allowed_updates` of every `getUpdates`, in order.
+    asked_updates: Vec<Vec<String>>,
     /// The highest offset a `getUpdates` has asked with.
     confirmed: i64,
     files: HashMap<String, StoredFile>,
@@ -485,20 +551,46 @@ impl FakeTelegram {
     /// A message to the bot, pending as an update until a `getUpdates` confirms it. Its chat,
     /// and the message it replies to, become known. Returns the update's id.
     pub fn deliver(&self, message: Value) -> i64 {
+        self.deliver_update("message", message)
+    }
+
+    /// An update of `kind` (the `Update` field it is sent in: `message`, `callback_query`, …)
+    /// holding `object`, pending until a `getUpdates` confirms it. The chat the object has
+    /// (a callback query's is its message's) becomes known, and a message of a kind that is
+    /// one, with the message it replies to. Returns the update's id.
+    pub fn deliver_update(&self, kind: &str, object: Value) -> i64 {
+        assert!(
+            UPDATE_KINDS.contains(&kind),
+            "`{kind}` is no kind of Update"
+        );
         let mut s = lock(&self.store);
-        s.register_chat(&message["chat"]);
-        let chat = message["chat"]["id"].as_i64().expect("a chat id");
-        if let Some(replied) = message.get("reply_to_message") {
-            if let Some(id) = replied["message_id"].as_i64() {
-                s.messages.insert((chat, id), replied.clone());
-            }
+        let chat = match object.get("chat") {
+            Some(chat) => Some(chat.clone()),
+            None => object.get("message").and_then(|m| m.get("chat")).cloned(),
+        };
+        if let Some(chat) = &chat {
+            s.register_chat(chat);
         }
-        let id = message["message_id"].as_i64().expect("a message id");
-        s.messages.insert((chat, id), message.clone());
+        if MESSAGE_KINDS.contains(&kind) {
+            let chat = object["chat"]["id"].as_i64().expect("a chat id");
+            if let Some(replied) = object.get("reply_to_message") {
+                if let Some(id) = replied["message_id"].as_i64() {
+                    s.messages.insert((chat, id), replied.clone());
+                }
+            }
+            let id = object["message_id"].as_i64().expect("a message id");
+            s.messages.insert((chat, id), object.clone());
+        }
         let update = s.next_update;
         s.next_update += 1;
-        s.pending.push((update, message));
+        s.pending.push((update, kind.to_string(), object));
         update
+    }
+
+    /// The `allowed_updates` of every `getUpdates`, in order: the kinds it asked for, in
+    /// Telegram's words.
+    pub fn asked_updates(&self) -> Vec<Vec<String>> {
+        lock(&self.store).asked_updates.clone()
     }
 
     /// Hold `bytes` as the file of `file_id`, downloadable once `getFile` names its path.
@@ -561,7 +653,7 @@ impl FakeTelegram {
         lock(&self.store)
             .pending
             .iter()
-            .map(|(id, _)| *id)
+            .map(|(id, _, _)| *id)
             .collect()
     }
 
@@ -989,21 +1081,62 @@ fn set_webhook(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Out
     Ok(json!(true))
 }
 
-/// Confirm every update below `offset`, and answer up to `limit` of the rest. While the bot has
-/// a webhook, Telegram refuses it.
+/// Confirm every update below `offset`, and answer up to `limit` of the rest that are of a kind
+/// `allowed_updates` lists, Telegram's default of every kind but `chat_member`,
+/// `message_reaction` and `message_reaction_count` when it is empty or left out. While the bot
+/// has a webhook, Telegram refuses it.
 fn get_updates(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let allowed: Vec<String> = match p.get("allowed_updates").map(structured) {
+        None => Vec::new(),
+        Some(Value::Array(kinds)) => {
+            let words: Option<Vec<String>> = kinds
+                .iter()
+                .map(|k| {
+                    k.as_str()
+                        .filter(|k| UPDATE_KINDS.contains(k))
+                        .map(str::to_string)
+                })
+                .collect();
+            match words {
+                Some(words) => words,
+                None => {
+                    return Err(s.malformed(
+                        "getUpdates",
+                        "allowed_updates holds a word that is no kind of update",
+                    ))
+                }
+            }
+        }
+        Some(_) => {
+            return Err(s.malformed("getUpdates", "allowed_updates is not an array of strings"))
+        }
+    };
+    s.asked_updates.push(allowed.clone());
     if s.webhook.is_some() {
         return Err(s.refusal("conflict_webhook"));
     }
     if let Some(offset) = p.get("offset").and_then(int) {
         s.confirmed = s.confirmed.max(offset);
-        s.pending.retain(|(id, _)| *id >= offset);
+        s.pending.retain(|(id, _, _)| *id >= offset);
     }
     let limit = p.get("limit").and_then(int).unwrap_or(100).clamp(1, 100) as usize;
+    let taken = |kind: &str| {
+        if allowed.is_empty() {
+            !NOT_BY_DEFAULT.contains(&kind)
+        } else {
+            allowed.iter().any(|a| a == kind)
+        }
+    };
     Ok(s.pending
         .iter()
+        .filter(|(_, kind, _)| taken(kind))
         .take(limit)
-        .map(|(id, m)| json!({"update_id": id, "message": m}))
+        .map(|(id, kind, object)| {
+            let mut update = Map::new();
+            update.insert("update_id".into(), json!(id));
+            update.insert(kind.clone(), object.clone());
+            Value::Object(update)
+        })
         .collect())
 }
 

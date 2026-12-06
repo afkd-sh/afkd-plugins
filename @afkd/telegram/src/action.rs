@@ -717,7 +717,12 @@ mod tests {
     impl BotApi for Scripted {
         fn set_deadline(&self, _: Option<Instant>) {}
 
-        fn get_updates(&self, _: Option<i64>, _: u32) -> Result<Vec<TgUpdate>, ApiError> {
+        fn get_updates(
+            &self,
+            _: Option<i64>,
+            _: u32,
+            _: &[String],
+        ) -> Result<Vec<TgUpdate>, ApiError> {
             unreachable!("an action reads no updates")
         }
 

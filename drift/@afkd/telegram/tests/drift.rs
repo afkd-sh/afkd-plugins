@@ -13,8 +13,17 @@
 //!   env the plugin hands it, replies (`send_message`), edits the reply it got back
 //!   (`edit_message_text`), sends a photo (`send_photo`), fetches the message's photo
 //!   (`get_file`, `download_file`) and deletes the reply (`delete_message`), and its `on_done`
-//!   reacts again, each as the `telegram.Bot` the config writes; a message from a chat the
-//!   service does not list starts nothing.
+//!   reacts again, each as the `bot: telegram.Bot` its slot is passed, built from the service's
+//!   own `token` and `base_url`; a message from a chat the service does not list starts
+//!   nothing.
+//! - The **updates** leg runs a service whose `allowed_updates` lists nine kinds — `message`,
+//!   `edited_message`, `channel_post`, `callback_query`, `message_reaction`, `poll_answer`,
+//!   `chat_member`, `chat_join_request` and `inline_query` — and whose `chats` lists the
+//!   fixtures' chats and senders: each of the nine starts one run whose `on_run` writes the
+//!   field the update arrived in (`update.callback_query.data`,
+//!   `update.message_reaction.new_reaction`, `update.inline_query.query`, …), a kind left out
+//!   (a `poll`, a `shipping_query`) is never asked of Telegram and starts nothing, and an update
+//!   from a chat or a sender the service does not list starts no run.
 //! - The **files** leg delivers a message carrying a photo and a `report.pdf` document, each
 //!   seeded with binary bytes: its run finds both in `task/` byte for byte and `README.md`
 //!   linking each by relative path, no temp file is left, the plugin's folder of the files is
@@ -45,7 +54,9 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use common::fake::{png, recorded, FakeTelegram, BOT_ID, ELSEWHERE, GROUP, PRIVATE, TOKEN};
+use common::fake::{
+    png, recorded, recorded_update, FakeTelegram, BOT_ID, ELSEWHERE, GROUP, PRIVATE, TOKEN,
+};
 use common::*;
 use serde_json::json;
 use tempfile::TempDir;
@@ -232,8 +243,6 @@ fn service(home: &Path, base_url: &str) -> String {
 import "std:int"
 import "@afkd/telegram"
 
-BOT :: telegram.Bot{{ token: "{TOKEN}", base_url: "{base_url}" }}
-
 ops :: service(telegram) {{
   token     "{TOKEN}"
   chats     "{GROUP}", "{PRIVATE}"
@@ -241,10 +250,10 @@ ops :: service(telegram) {{
   keep_runs Always
   work_dir  "{home}"
 
-  on_claim proc(update: telegram.Update) {{
+  on_claim proc(bot: telegram.Bot, update: telegram.Update) {{
     message := update.message
     if message != nil {{
-      match telegram.set_message_reaction(BOT, chat_id="#{{int.to_str(message.chat.id)}}", message_id=message.message_id, reaction=[ telegram.ReactionType{{ type: Emoji, emoji: "👀" }} ]) {{
+      match telegram.set_message_reaction(bot, chat_id="#{{int.to_str(message.chat.id)}}", message_id=message.message_id, reaction=[ telegram.ReactionType{{ type: Emoji, emoji: "👀" }} ]) {{
         Ok() => {{ }}
         Err(e) => fail("telegram.set_message_reaction: #{{e.message}}")
       }}
@@ -254,7 +263,7 @@ ops :: service(telegram) {{
     $ echo claimed #{{update.id}} >> {CLAIMED}
   }}
 
-  on_run proc(run: afkd.Run, update: telegram.Update) {{
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {{
     $ echo id #{{update.id}} >> {FIELDS}
     $ echo key #{{update.key}} >> {FIELDS}
     $ echo update_id #{{int.to_str(update.update_id)}} >> {FIELDS}
@@ -283,17 +292,17 @@ ops :: service(telegram) {{
       }}
       $ printenv TELEGRAM_BOT_TOKEN TELEGRAM_API_URL TELEGRAM_CHAT_ID TELEGRAM_MESSAGE_ID > {ENV}
       chat := "#{{int.to_str(message.chat.id)}}"
-      match telegram.send_message(BOT, chat_id=chat, text="{REPLY}", reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }}) {{
+      match telegram.send_message(bot, chat_id=chat, text="{REPLY}", reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }}) {{
         Ok(sent) => {{
           quoted := sent.reply_to_message
           if quoted != nil {{
             $ echo sent #{{int.to_str(sent.message_id)}} #{{int.to_str(quoted.message_id)}} >> {FIELDS}
           }}
-          match telegram.edit_message_text(BOT, chat_id=chat, message_id=sent.message_id, text="{EDITED}") {{
+          match telegram.edit_message_text(bot, chat_id=chat, message_id=sent.message_id, text="{EDITED}") {{
             Ok(_) => {{ }}
             Err(e) => fail("telegram.edit_message_text: #{{e.message}}")
           }}
-          match telegram.send_photo(BOT, chat_id=chat, photo="{home}/{SHOT}", caption="監視 ✓") {{
+          match telegram.send_photo(bot, chat_id=chat, photo="{home}/{SHOT}", caption="監視 ✓") {{
             Ok(shot) => {{
               sizes := shot.photo
               if sizes != nil {{
@@ -307,11 +316,11 @@ ops :: service(telegram) {{
           if photos != nil {{
             largest := photos[2]
             if largest != nil {{
-              match telegram.get_file(BOT, file_id=largest.file_id) {{
+              match telegram.get_file(bot, file_id=largest.file_id) {{
                 Ok(info) => {{
                   path := info.file_path
                   if path != nil {{
-                    match telegram.download_file(BOT, path, "{home}/{FETCHED}") {{
+                    match telegram.download_file(bot, path, "{home}/{FETCHED}") {{
                       Ok() => {{ }}
                       Err(e) => fail("telegram.download_file: #{{e.message}}")
                     }}
@@ -327,7 +336,7 @@ ops :: service(telegram) {{
           }} else {{
             fail("telegram.get_file: the message carries no photo")
           }}
-          match telegram.delete_message(BOT, chat_id=chat, message_id=sent.message_id) {{
+          match telegram.delete_message(bot, chat_id=chat, message_id=sent.message_id) {{
             Ok() => {{ }}
             Err(e) => fail("telegram.delete_message: #{{e.message}}")
           }}
@@ -339,10 +348,10 @@ ops :: service(telegram) {{
     }}
   }}
 
-  on_done proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {{
+  on_done proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update, outcome: afkd.Outcome) {{
     message := update.message
     if message != nil {{
-      match telegram.set_message_reaction(BOT, chat_id="#{{int.to_str(message.chat.id)}}", message_id=message.message_id, reaction=[ telegram.ReactionType{{ type: Emoji, emoji: "👍" }} ]) {{
+      match telegram.set_message_reaction(bot, chat_id="#{{int.to_str(message.chat.id)}}", message_id=message.message_id, reaction=[ telegram.ReactionType{{ type: Emoji, emoji: "👍" }} ]) {{
         Ok() => {{ }}
         Err(e) => fail("telegram.set_message_reaction: #{{e.message}}")
       }}
@@ -683,13 +692,191 @@ fn install_leg_places_the_plugin_and_runs_one_message_through_it() {
 
     let stderr = drain(daemon, &fake);
     assert!(
-        stderr.contains(&format!("skipped message {STRANGER} in chat {ELSEWHERE}")),
+        stderr.contains(&format!(
+            "skipped message update {}: its chat {ELSEWHERE} is not listed in `chats`",
+            update - 1
+        )),
         "the stranger's message is said skipped:\n{stderr}"
     );
     assert!(
         !stderr.contains("rm -rf"),
         "a skipped message's text is never logged:\n{stderr}"
     );
+}
+
+/// The channel the recorded channel post is in.
+const CHANNEL: i64 = -1_001_500_000_001;
+
+/// Where the updates leg's runs write the field each update arrived in, a line a run, under the
+/// service's work dir.
+const UPDATES_TXT: &str = "updates.txt";
+
+/// The kinds the updates leg's service asks for, as it writes them and as Telegram does.
+const ASKED: [(&str, &str); 9] = [
+    ("Message", "message"),
+    ("Edited_Message", "edited_message"),
+    ("Channel_Post", "channel_post"),
+    ("Callback_Query", "callback_query"),
+    ("Message_Reaction", "message_reaction"),
+    ("Poll_Answer", "poll_answer"),
+    ("Chat_Member", "chat_member"),
+    ("Chat_Join_Request", "chat_join_request"),
+    ("Inline_Query", "inline_query"),
+];
+
+/// The updates leg's service: it asks for the nine kinds of [`ASKED`], lists the group, Anna's
+/// private chat and the channel (the senders of the kinds that have no chat, Anna, among them),
+/// and its run writes the field the update arrived in — `update.callback_query.data`,
+/// `update.message_reaction.new_reaction`, `update.inline_query.query` — to [`UPDATES_TXT`].
+/// It beats every second, and keeps every run, so the leg counts the run dirs.
+fn updates_service(home: &Path, base_url: &str) -> String {
+    let asked = ASKED.map(|(member, _)| member).join(", ");
+    format!(
+        r##"import "afkd"
+import "std:int"
+import "@afkd/telegram"
+
+ops :: service(telegram) {{
+  token           "{TOKEN}"
+  chats           "{GROUP}", "{PRIVATE}", "{CHANNEL}"
+  allowed_updates {asked}
+  base_url        "{base_url}"
+  every           1s
+  keep_runs       Always
+  work_dir        "{home}"
+
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {{
+    sent := update.message
+    if sent != nil {{
+      $ echo message #{{int.to_str(sent.message_id)}} >> {UPDATES_TXT}
+    }}
+    edited := update.edited_message
+    if edited != nil {{
+      $ echo edited_message #{{edited.text ?? ""}} >> {UPDATES_TXT}
+    }}
+    post := update.channel_post
+    if post != nil {{
+      $ echo channel_post #{{post.text ?? ""}} >> {UPDATES_TXT}
+    }}
+    pressed := update.callback_query
+    if pressed != nil {{
+      $ echo callback_query #{{pressed.data ?? ""}} >> {UPDATES_TXT}
+    }}
+    reacted := update.message_reaction
+    if reacted != nil {{
+      for item in reacted.new_reaction {{
+        $ echo message_reaction #{{item.emoji ?? ""}} >> {UPDATES_TXT}
+      }}
+    }}
+    voted := update.poll_answer
+    if voted != nil {{
+      for choice in voted.option_ids {{
+        $ echo poll_answer #{{int.to_str(choice)}} >> {UPDATES_TXT}
+      }}
+    }}
+    changed := update.chat_member
+    if changed != nil {{
+      $ echo chat_member #{{int.to_str(changed.date)}} >> {UPDATES_TXT}
+    }}
+    requested := update.chat_join_request
+    if requested != nil {{
+      $ echo chat_join_request #{{requested.bio ?? ""}} >> {UPDATES_TXT}
+    }}
+    inline := update.inline_query
+    if inline != nil {{
+      $ echo inline_query #{{inline.query}} >> {UPDATES_TXT}
+    }}
+  }}
+}}
+"##,
+        home = home.display()
+    )
+}
+
+/// Each of the nine kinds a service asks for starts one run on a real daemon, whose run reads
+/// the field the update arrived in; the kinds it does not ask for are never asked of Telegram
+/// and start nothing; and an update from a chat or a sender the service does not list, a
+/// reaction and an inline query, starts no run and is said skipped.
+#[test]
+fn updates_leg_every_kind_asked_for_starts_one_run_that_reads_its_field() {
+    let home = installed();
+    let home = home.path();
+    let fake = FakeTelegram::start();
+    // The two that are not listed come first, so the beat that hands the first run over has
+    // skipped them.
+    let mut reaction = recorded_update("message_reaction");
+    reaction["chat"] = json!({"id": ELSEWHERE, "title": "Elsewhere", "type": "supergroup"});
+    let reacted = fake.deliver_update("message_reaction", reaction);
+    let mut query = recorded_update("inline_query");
+    query["from"] = json!({"id": 333333333, "is_bot": false, "first_name": "Stranger"});
+    let queried = fake.deliver_update("inline_query", query);
+    for (_, kind) in ASKED {
+        let object = match kind {
+            "message" => recorded(PRIVATE, 513),
+            kind => recorded_update(kind),
+        };
+        fake.deliver_update(kind, object);
+    }
+    // And two kinds the service does not ask for, which the fake never hands it.
+    fake.deliver_update("poll", recorded_update("poll"));
+    fake.deliver_update("shipping_query", recorded_update("shipping_query"));
+    write_config(home, &updates_service(home, fake.base_url()));
+    let (code, report) = validate(home);
+    assert_eq!(code, Some(0), "the service validates:\n{report}");
+
+    let daemon = spawn_headless_streaming(home, &[]);
+    let lines =
+        || std::fs::read_to_string(home.join(UPDATES_TXT)).map_or(0, |text| text.lines().count());
+    wait_for(home, &fake, &daemon, "each of the nine kinds runs", || {
+        lines() >= ASKED.len()
+    });
+    // Two more beats, which hand nothing over.
+    std::thread::sleep(Duration::from_millis(2500));
+    let mut written: Vec<String> = read(&home.join(UPDATES_TXT))
+        .lines()
+        .map(str::to_string)
+        .collect();
+    written.sort();
+    let mut want = vec![
+        "message 513".to_string(),
+        "edited_message デプロイ failed here — see the log ⬇ (fixed the link)".to_string(),
+        "channel_post v0.8.0 is out".to_string(),
+        "callback_query deploy:yes".to_string(),
+        "message_reaction 👍".to_string(),
+        "poll_answer 1".to_string(),
+        "chat_member 1794218820".to_string(),
+        "chat_join_request SRE, night shift".to_string(),
+        "inline_query deploy status".to_string(),
+    ];
+    want.sort();
+    assert_eq!(
+        written,
+        want,
+        "one run of each kind read its field\n{}",
+        dump(home, &fake, &daemon)
+    );
+    assert_eq!(
+        run_dirs(home, "ops").len(),
+        ASKED.len(),
+        "one run each, and none for the unlisted chat, the unlisted sender or the kinds not asked for"
+    );
+
+    // Only the kinds asked for were asked of Telegram.
+    let kinds: Vec<String> = ASKED.iter().map(|(_, kind)| kind.to_string()).collect();
+    let asked = fake.asked_updates();
+    assert!(!asked.is_empty());
+    for words in &asked {
+        assert_eq!(words, &kinds);
+        assert!(!words.iter().any(|w| w == "poll" || w == "shipping_query"));
+    }
+
+    let stderr = drain(daemon, &fake);
+    for line in [
+        format!("skipped message_reaction update {reacted}: its chat {ELSEWHERE} is not listed in `chats`"),
+        format!("skipped inline_query update {queried}: its sender 333333333 is not listed in `chats`"),
+    ] {
+        assert!(stderr.contains(&line), "{line}:\n{stderr}");
+    }
 }
 
 /// The PDF the document of the files leg's message carries, and its file id.
@@ -725,7 +912,7 @@ ops :: service(telegram) {{
   base_url  "{base_url}"
   work_dir  "{home}"
 
-  on_run proc(run: afkd.Run, update: telegram.Update) {{
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {{
     m := update.message
     if m != nil {{
       earlier := m.reply_to_message
@@ -739,7 +926,7 @@ ops :: service(telegram) {{
     $ ls -A "$AFKD_SCRATCH_DIR/task" | LC_ALL=C sort >> {LISTING}
   }}
 
-  on_done proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {{
+  on_done proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update, outcome: afkd.Outcome) {{
     $ echo done >> {DONE}
   }}
 }}
@@ -939,12 +1126,13 @@ BOT :: telegram.Bot{{ token: "{TOKEN}", base_url: "https://api.telegram.org" }}
 ops :: service(telegram) {{
   token        "{TOKEN}"
   chats        "-1001234567890", "111111111", "@ops_channel"
+  allowed_updates Message, Edited_Message, Channel_Post, Callback_Query, Message_Reaction, Poll_Answer, Chat_Member, Chat_Join_Request, Inline_Query
   base_url     "https://api.telegram.org"
   every        5s
   max_attempts 2
   work_dir     "/srv/acme/widgets"
 
-  on_claim proc(update: telegram.Update) {{
+  on_claim proc(bot: telegram.Bot, update: telegram.Update) {{
     message := update.message
     if message != nil {{
       match telegram.set_message_reaction(
@@ -960,7 +1148,7 @@ ops :: service(telegram) {{
     }}
   }}
 
-  on_run proc(run: afkd.Run, update: telegram.Update) {{
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {{
     message := update.message
     if message != nil {{
       chat := "#{{int.to_str(message.chat.id)}}"
@@ -1129,11 +1317,11 @@ ops :: service(telegram) {{
     }}
   }}
 
-  on_done proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {{
+  on_done proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update, outcome: afkd.Outcome) {{
     message := update.message
     if message != nil {{
       match telegram.send_message(
-        BOT,
+        bot,
         chat_id="#{{int.to_str(message.chat.id)}}",
         text="done in #{{duration.to_str(outcome.duration)}} ✓\n\n完了",
       ) {{
@@ -1148,7 +1336,7 @@ ops :: service(telegram) {{
     }}
   }}
 
-  on_fail proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {{
+  on_fail proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update, outcome: afkd.Outcome) {{
     message := update.message
     if message != nil {{
       match telegram.send_message(
@@ -1194,7 +1382,7 @@ ops :: service(telegram) {{
   {keep}
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run, update: telegram.Update) {{
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {{
     $ true
   }}
 }}
@@ -1234,7 +1422,7 @@ ops :: service(telegram) {{
   chats    "-1001234567890"
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run, update: telegram.Update) {{
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {{
     {call}
   }}
 }}
@@ -1397,7 +1585,7 @@ ops :: service(telegram) {{
   base_url "{base_url}"
   work_dir "{home}"
 
-  on_run proc(run: afkd.Run, update: telegram.Update) {{
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {{
     m := update.message
     if m != nil {{
       earlier := m.reply_to_message

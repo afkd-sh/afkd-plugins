@@ -25,7 +25,7 @@ const UPDATE: &str = "Update";
 /// The struct every action takes first, as the parameter `bot`.
 const BOT: &str = "Bot";
 
-const MANIFEST: &str = include_str!("../afkd-plugin.toml");
+pub(crate) const MANIFEST: &str = include_str!("../afkd-plugin.toml");
 
 /// One table of the manifest: its header (`""` for the top level) and its keys, each
 /// with its value as written (`"message"`, `true`, `"list[str]"`).
@@ -35,7 +35,7 @@ type Table = (String, BTreeMap<String, String>);
 type Group = (BTreeMap<String, String>, Vec<BTreeMap<String, String>>);
 
 /// Scan the manifest into its tables, in order.
-fn tables(text: &str) -> Vec<Table> {
+pub(crate) fn tables(text: &str) -> Vec<Table> {
     let mut tables: Vec<Table> = vec![(String::new(), BTreeMap::new())];
     for line in text
         .lines()
@@ -65,7 +65,7 @@ fn named<'a>(tables: &'a [Table], header: &str) -> Vec<&'a BTreeMap<String, Stri
 
 /// Each `parent` table with the `child` tables written under it, in order. A `parent`
 /// table ends at the next table that is neither it nor its `child`.
-fn grouped(tables: &[Table], parent: &str, child: &str) -> Vec<Group> {
+pub(crate) fn grouped(tables: &[Table], parent: &str, child: &str) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     let mut open = false;
     for (header, t) in tables {
@@ -356,9 +356,9 @@ fn the_bot_api_types_follow_the_mapping_rules() {
     }
 }
 
-/// The one `[[kind]]` is the main trigger, claiming one message per run, and declares the
+/// The one `[[kind]]` is the main trigger, claiming one update per run, and declares the
 /// settings the code reads, key for key and in order — never afkd's own claim keys — and
-/// the four slots afkd runs.
+/// the four slots afkd runs, each passed the bot beside the run and the update.
 #[test]
 fn the_kind_is_the_main_claiming_trigger_with_every_setting_typed() {
     let tables = tables(MANIFEST);
@@ -389,6 +389,7 @@ fn the_kind_is_the_main_claiming_trigger_with_every_setting_typed() {
         if when != Some("pre") {
             params.push(param("run", "afkd.Run"));
         }
+        params.push(param("bot", BOT));
         params.push(param(SLOT, UPDATE));
         if let Some(when) = when {
             t.insert("when".into(), quoted(when));
@@ -406,7 +407,7 @@ fn the_kind_is_the_main_claiming_trigger_with_every_setting_typed() {
             slot("on_done", Some("post")),
             slot("on_fail", Some("post")),
         ],
-        "no on_park: nothing parks a message"
+        "no on_park: nothing parks an update"
     );
 }
 

@@ -9,9 +9,10 @@
 //! The lowering (afkd's `plugintrigger::settings_json`): a scalar is a string, and a
 //! `list[…]` is an array — of the one item, or holding the array of several.
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::client::TELEGRAM_BASE;
+use crate::shape::{unshape, Ty};
 
 /// What a request reaches the Bot API with: the bot's token and the API root.
 ///
@@ -38,8 +39,11 @@ pub(crate) struct MessageConfig {
     pub(crate) credentials: Credentials,
     /// The bot's id, the token's part before its `:`: what an update's key is made of.
     pub(crate) bot_id: String,
-    /// The chat ids whose messages start a run, as written; never empty.
+    /// The ids of the chats and senders whose updates start a run, as written; never empty.
     pub(crate) chats: Vec<String>,
+    /// The kinds of update `getUpdates` is asked for, in Telegram's words (`edited_message`);
+    /// empty for Telegram's default.
+    pub(crate) allowed_updates: Vec<String>,
 }
 
 /// One setting as the manifest declares it: its name, its `type`, and its other keys
@@ -57,6 +61,7 @@ pub(crate) type Declared = (
 pub(crate) const SETTINGS: &[Declared] = &[
     ("token", "str", &[("required", "true")]),
     ("chats", "list[str]", &[("required", "true")]),
+    ("allowed_updates", "list[UpdateType]", &[]),
     ("base_url", "str", &[]),
 ];
 
@@ -79,10 +84,15 @@ pub(crate) fn message_config(settings: &Value) -> Result<MessageConfig, String> 
     let chats = list(settings, "chats");
     if chats.is_empty() {
         return Err(
-            "setting `chats`: `chats` is required: list the chat ids whose messages start a run"
+            "setting `chats`: `chats` is required: list the ids of the chats and senders whose \
+             updates start a run"
                 .into(),
         );
     }
+    let allowed_updates = list(settings, "allowed_updates")
+        .iter()
+        .map(|member| update_word(member))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(MessageConfig {
         credentials: Credentials {
             token,
@@ -90,7 +100,28 @@ pub(crate) fn message_config(settings: &Value) -> Result<MessageConfig, String> 
         },
         bot_id,
         chats,
+        allowed_updates,
     })
+}
+
+/// The word Telegram writes the `UpdateType` member `member` as, `Edited_Message` as
+/// `edited_message`, or the sentence refusing a member that has none (`Unknown` among them).
+fn update_word(member: &str) -> Result<String, String> {
+    let ty = Ty::Enum("UpdateType".into());
+    match unshape(&ty, &Value::String(member.into())) {
+        Ok(Value::String(word)) => Ok(word),
+        Ok(_) => Err(format!("setting `allowed_updates`: `{member}` is no word")),
+        Err(e) => Err(format!(
+            "setting `allowed_updates`: {e}: write each as the Bot API's update kind in \
+             Ada_Case, as `Edited_Message`"
+        )),
+    }
+}
+
+/// The `telegram.Bot` object of `creds`, as a slot is handed it and an action takes it: the
+/// bot's `token` and the API root, `base_url`.
+pub(crate) fn bot_value(creds: &Credentials) -> Value {
+    json!({"token": creds.token, "base_url": creds.base_url})
 }
 
 /// The credentials the `telegram.Bot` an action was called with names: its `token`, which
@@ -158,11 +189,21 @@ mod tests {
         let cfg = message_config(&json!({
             "token": "7712345678:AAH",
             "chats": [["-1001234567890", "111111111"]],
+            "allowed_updates": [["Message", "Edited_Message", "Callback_Query"]],
             "base_url": "http://127.0.0.1:9",
             "every": "5s",
         }))
         .unwrap();
         assert_eq!(cfg.chats, ["-1001234567890", "111111111"]);
+        assert_eq!(
+            cfg.allowed_updates,
+            ["message", "edited_message", "callback_query"],
+            "Telegram's words, not the members"
+        );
+        assert_eq!(
+            bot_value(&cfg.credentials),
+            json!({"token": "7712345678:AAH", "base_url": "http://127.0.0.1:9"})
+        );
         assert_eq!(cfg.credentials.token, "7712345678:AAH");
         assert_eq!(cfg.credentials.base_url, "http://127.0.0.1:9");
         assert_eq!(
@@ -174,7 +215,25 @@ mod tests {
             let cfg = message_config(&json!({"token": "1:t", "chats": chats})).unwrap();
             assert_eq!(cfg.chats, ["42"]);
             assert_eq!(cfg.credentials.base_url, "https://api.telegram.org");
+            assert!(
+                cfg.allowed_updates.is_empty(),
+                "left out: Telegram's default"
+            );
         }
+        // One update kind, as a bare item or an array of it.
+        for allowed in [
+            json!("Poll_Answer"),
+            json!(["Poll_Answer"]),
+            json!([["Poll_Answer"]]),
+        ] {
+            let cfg =
+                message_config(&json!({"token": "1:t", "chats": "42", "allowed_updates": allowed}))
+                    .unwrap();
+            assert_eq!(cfg.allowed_updates, ["poll_answer"]);
+        }
+        let cfg = message_config(&json!({"token": "1:t", "chats": "42", "allowed_updates": [[]]}))
+            .unwrap();
+        assert!(cfg.allowed_updates.is_empty());
     }
 
     #[test]
@@ -187,6 +246,18 @@ mod tests {
             (json!({"token": "1:t"}), "chats"),
             (json!({"token": "1:t", "chats": [[]]}), "chats"),
             (json!({"token": "1:t", "chats": [""]}), "chats"),
+            (
+                json!({"token": "1:t", "chats": ["42"], "allowed_updates": [["Message", "Hologram"]]}),
+                "allowed_updates",
+            ),
+            (
+                json!({"token": "1:t", "chats": ["42"], "allowed_updates": [["Unknown"]]}),
+                "allowed_updates",
+            ),
+            (
+                json!({"token": "1:t", "chats": ["42"], "allowed_updates": [["edited_message"]]}),
+                "allowed_updates",
+            ),
         ] {
             let e = message_config(&block).unwrap_err();
             assert!(
@@ -194,6 +265,12 @@ mod tests {
                 "{block}: {e}"
             );
         }
+        // The setting that is refused is named with the word that is not a member.
+        let e = message_config(
+            &json!({"token": "1:t", "chats": ["42"], "allowed_updates": [["Message", "Hologram"]]}),
+        )
+        .unwrap_err();
+        assert!(e.contains("`Hologram`"), "{e}");
     }
 
     #[test]
