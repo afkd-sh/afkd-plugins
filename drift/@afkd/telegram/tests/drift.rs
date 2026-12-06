@@ -8,26 +8,28 @@
 //!   validates the manifest, `afkd` loads it), and fails naming the binary that is too old
 //!   and the version it found.
 //! - The **install** leg installs the tree the release holds and runs one message through it
-//!   on a real daemon: its `on_claim` reacts, its run reads the fields of the `Update` it
-//!   claims, the `Message` in it and the `Message` in that, and the env the plugin hands it,
-//!   replies, edits the reply it got back, sends a file, fetches the message's photo and
-//!   deletes the reply, and its `on_done` reacts again; a message from a chat the service does
-//!   not list starts nothing.
+//!   on a real daemon: its `on_claim` reacts (`set_message_reaction`), its run reads the
+//!   fields of the `Update` it claims, the `Message` in it and the `Message` in that, and the
+//!   env the plugin hands it, replies (`send_message`), edits the reply it got back
+//!   (`edit_message_text`), sends a photo (`send_photo`), fetches the message's photo
+//!   (`get_file`, `download_file`) and deletes the reply (`delete_message`), and its `on_done`
+//!   reacts again, each as the `telegram.Bot` the config writes; a message from a chat the
+//!   service does not list starts nothing.
 //! - The **files** leg delivers a message carrying a photo and a `report.pdf` document, each
 //!   seeded with binary bytes: its run finds both in `task/` byte for byte and `README.md`
 //!   linking each by relative path, no temp file is left, the plugin's folder of the files is
 //!   gone once the message is done, and the daemon drains clean.
 //! - The **per-call** leg runs an interval service that sends a text and edits the message it
-//!   got back, as the bot the plugin's settings file names.
+//!   got back, as the `telegram.Bot` its config writes: the plugin has no settings file.
 //! - The **validate** legs hold `afk validate` to a `service(telegram)` that writes every
-//!   setting and whose slots call every action with every named parameter, to refusing one
-//!   without `token` or `chats`, to refusing a call of an action the plugin does not declare,
-//!   and to refusing a returning action's result read as an error, which only an afkd that
-//!   read the manifest's `returns` refuses.
+//!   setting and whose slots call every action with the parameters of each kind (an enum, a
+//!   struct, a list, a file path, a file id, a URL), to refusing one without `token` or
+//!   `chats`, to refusing a call of an action the plugin does not declare, the seven the
+//!   actions of the Bot API replaced among them, and to refusing a returning action's result
+//!   read as an error, which only an afkd that read the manifest's `returns` refuses.
 //! - The **README** leg validates every `conf` fence of the plugin's README against the
 //!   installed release, with every variable the fences read set by [`CONFIG_ENV`]: each a
-//!   whole entry file, but for the one that is the plugin's settings file, which is placed
-//!   as that file for the fences after it.
+//!   whole entry file.
 //! - The **skill** leg runs one message whose run replies through the installed `telegram`
 //!   skill, so the env a real daemon hands a run is the env the skill's scripts read.
 //!
@@ -230,6 +232,8 @@ fn service(home: &Path, base_url: &str) -> String {
 import "std:int"
 import "@afkd/telegram"
 
+BOT :: telegram.Bot{{ token: "{TOKEN}", base_url: "{base_url}" }}
+
 ops :: service(telegram) {{
   token     "{TOKEN}"
   chats     "{GROUP}", "{PRIVATE}"
@@ -240,9 +244,9 @@ ops :: service(telegram) {{
   on_claim proc(update: telegram.Update) {{
     message := update.message
     if message != nil {{
-      match telegram.react(message, "👀") {{
+      match telegram.set_message_reaction(BOT, chat_id="#{{int.to_str(message.chat.id)}}", message_id=message.message_id, reaction=[ telegram.ReactionType{{ type: Emoji, emoji: "👀" }} ]) {{
         Ok() => {{ }}
-        Err(e) => fail("telegram.react: #{{e.message}}")
+        Err(e) => fail("telegram.set_message_reaction: #{{e.message}}")
       }}
     }} else {{
       fail("the update carries no message")
@@ -278,17 +282,18 @@ ops :: service(telegram) {{
         }}
       }}
       $ printenv TELEGRAM_BOT_TOKEN TELEGRAM_API_URL TELEGRAM_CHAT_ID TELEGRAM_MESSAGE_ID > {ENV}
-      match telegram.reply(message, "{REPLY}") {{
+      chat := "#{{int.to_str(message.chat.id)}}"
+      match telegram.send_message(BOT, chat_id=chat, text="{REPLY}", reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }}) {{
         Ok(sent) => {{
           quoted := sent.reply_to_message
           if quoted != nil {{
             $ echo sent #{{int.to_str(sent.message_id)}} #{{int.to_str(quoted.message_id)}} >> {FIELDS}
           }}
-          match telegram.edit(sent, "{EDITED}") {{
-            Ok() => {{ }}
-            Err(e) => fail("telegram.edit: #{{e.message}}")
+          match telegram.edit_message_text(BOT, chat_id=chat, message_id=sent.message_id, text="{EDITED}") {{
+            Ok(_) => {{ }}
+            Err(e) => fail("telegram.edit_message_text: #{{e.message}}")
           }}
-          match telegram.send_file("#{{int.to_str(message.chat.id)}}", "{home}/{SHOT}", kind=Photo, caption="監視 ✓") {{
+          match telegram.send_photo(BOT, chat_id=chat, photo="{home}/{SHOT}", caption="監視 ✓") {{
             Ok(shot) => {{
               sizes := shot.photo
               if sizes != nil {{
@@ -297,27 +302,37 @@ ops :: service(telegram) {{
                 }}
               }}
             }}
-            Err(e) => fail("telegram.send_file: #{{e.message}}")
+            Err(e) => fail("telegram.send_photo: #{{e.message}}")
           }}
           if photos != nil {{
             largest := photos[2]
             if largest != nil {{
-              match telegram.fetch_file(largest.file_id, "{home}/{FETCHED}") {{
-                Ok() => {{ }}
-                Err(e) => fail("telegram.fetch_file: #{{e.message}}")
+              match telegram.get_file(BOT, file_id=largest.file_id) {{
+                Ok(info) => {{
+                  path := info.file_path
+                  if path != nil {{
+                    match telegram.download_file(BOT, path, "{home}/{FETCHED}") {{
+                      Ok() => {{ }}
+                      Err(e) => fail("telegram.download_file: #{{e.message}}")
+                    }}
+                  }} else {{
+                    fail("telegram.get_file: the file has no path")
+                  }}
+                }}
+                Err(e) => fail("telegram.get_file: #{{e.message}}")
               }}
             }} else {{
-              fail("telegram.fetch_file: the message carries no third size")
+              fail("telegram.get_file: the message carries no third size")
             }}
           }} else {{
-            fail("telegram.fetch_file: the message carries no photo")
+            fail("telegram.get_file: the message carries no photo")
           }}
-          match telegram.delete(sent) {{
+          match telegram.delete_message(BOT, chat_id=chat, message_id=sent.message_id) {{
             Ok() => {{ }}
-            Err(e) => fail("telegram.delete: #{{e.message}}")
+            Err(e) => fail("telegram.delete_message: #{{e.message}}")
           }}
         }}
-        Err(e) => fail("telegram.reply: #{{e.message}}")
+        Err(e) => fail("telegram.send_message: #{{e.message}}")
       }}
     }} else {{
       fail("the update carries no message")
@@ -327,9 +342,9 @@ ops :: service(telegram) {{
   on_done proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {{
     message := update.message
     if message != nil {{
-      match telegram.react(message, "👍") {{
+      match telegram.set_message_reaction(BOT, chat_id="#{{int.to_str(message.chat.id)}}", message_id=message.message_id, reaction=[ telegram.ReactionType{{ type: Emoji, emoji: "👍" }} ]) {{
         Ok() => {{ }}
-        Err(e) => fail("telegram.react: #{{e.message}}")
+        Err(e) => fail("telegram.set_message_reaction: #{{e.message}}")
       }}
     }} else {{
       fail("the update carries no message")
@@ -347,13 +362,6 @@ fn write_config(home: &Path, config: &str) {
     let conf = daemon_afk(home);
     std::fs::create_dir_all(conf.parent().expect("has parent")).expect("mk the config dir");
     std::fs::write(&conf, config).expect("write the config");
-}
-
-/// Write `settings` as the plugin's settings file in `home`.
-fn write_settings(home: &Path, settings: &str) {
-    let file = plugins_root(home).join(format!("{NAME}.afk"));
-    std::fs::create_dir_all(file.parent().expect("has parent")).expect("mk the plugins dir");
-    std::fs::write(&file, settings).expect("write the settings file");
 }
 
 /// The credential a config reads from the daemon's environment
@@ -833,27 +841,29 @@ fn files_leg_a_claimed_message_runs_with_the_image_and_pdf_it_carries_in_task() 
 
 /// The per-call leg's service: an interval service, run by hand, that sends a text and edits
 /// the message it got back, writing its id once both landed.
-fn nightly(home: &Path) -> String {
+fn nightly(home: &Path, base_url: &str) -> String {
     format!(
         r#"import "afkd"
 import "std:int"
 import "svc:interval"
 import "@afkd/telegram"
 
+BOT :: telegram.Bot{{ token: "{TOKEN}", base_url: "{base_url}" }}
+
 nightly :: service(interval) {{
   every    24h
   work_dir "{home}"
 
   on_run proc(run: afkd.Run) {{
-    match telegram.send("{GROUP}", "nightly build — ビルド started") {{
+    match telegram.send_message(BOT, chat_id="{GROUP}", text="nightly build — ビルド started") {{
       Ok(sent) => {{
-        match telegram.edit(sent, "nightly build — ビルド done ✓") {{
-          Ok() => {{ }}
-          Err(e) => fail("telegram.edit: #{{e.message}}")
+        match telegram.edit_message_text(BOT, chat_id="{GROUP}", message_id=sent.message_id, text="nightly build — ビルド done ✓") {{
+          Ok(_) => {{ }}
+          Err(e) => fail("telegram.edit_message_text: #{{e.message}}")
         }}
         $ echo #{{int.to_str(sent.message_id)}} #{{int.to_str(sent.chat.id)}} > sent.txt
       }}
-      Err(e) => fail("telegram.send: #{{e.message}}")
+      Err(e) => fail("telegram.send_message: #{{e.message}}")
     }}
   }}
 }}
@@ -862,18 +872,14 @@ nightly :: service(interval) {{
     )
 }
 
-/// A service of another kind calls the plugin as the bot the settings file names: its send
-/// gives back the message, which its edit takes.
+/// A service of another kind calls the plugin as the `telegram.Bot` it writes, with no
+/// settings file: its send gives back the message, whose id its edit takes.
 #[test]
-fn per_call_leg_an_interval_service_sends_and_edits_as_the_settings_file_s_bot() {
+fn per_call_leg_an_interval_service_sends_and_edits_as_the_bot_it_passes() {
     let home = installed();
     let home = home.path();
     let fake = FakeTelegram::start();
-    write_settings(
-        home,
-        &format!("token    \"{TOKEN}\"\nbase_url \"{}\"\n", fake.base_url()),
-    );
-    write_config(home, &nightly(home));
+    write_config(home, &nightly(home, fake.base_url()));
     let (code, report) = validate(home);
     assert_eq!(code, Some(0), "the service validates:\n{report}");
 
@@ -908,7 +914,7 @@ fn per_call_leg_an_interval_service_sends_and_edits_as_the_settings_file_s_bot()
     );
     assert!(
         fake.seen().iter().all(|s| s.token_ok),
-        "every request as the settings file's bot"
+        "every request as the bot the config wrote"
     );
     drain(daemon, &fake);
 }
@@ -928,6 +934,8 @@ import "std:duration"
 import "std:int"
 import "@afkd/telegram"
 
+BOT :: telegram.Bot{{ token: "{TOKEN}", base_url: "https://api.telegram.org" }}
+
 ops :: service(telegram) {{
   token        "{TOKEN}"
   chats        "-1001234567890", "111111111", "@ops_channel"
@@ -939,9 +947,15 @@ ops :: service(telegram) {{
   on_claim proc(update: telegram.Update) {{
     message := update.message
     if message != nil {{
-      match telegram.react(message, "👀") {{
+      match telegram.set_message_reaction(
+        BOT,
+        chat_id="#{{int.to_str(message.chat.id)}}",
+        message_id=message.message_id,
+        reaction=[ telegram.ReactionType{{ type: Emoji, emoji: "👀" }} ],
+        is_big=true,
+      ) {{
         Ok() => {{ }}
-        Err(e) => fail("telegram.react: #{{e.message}}")
+        Err(e) => fail("telegram.set_message_reaction: #{{e.message}}")
       }}
     }}
   }}
@@ -957,65 +971,160 @@ ops :: service(telegram) {{
       photos := message.photo
       if photos != nil {{
         for size in photos {{
-          match telegram.fetch_file(size.file_id, "/srv/acme/widgets/#{{size.file_id}} 監視.bin") {{
-            Ok() => {{ }}
-            Err(e) => fail("telegram.fetch_file: #{{e.message}}")
+          match telegram.get_file(BOT, file_id=size.file_id) {{
+            Ok(info) => {{
+              path := info.file_path
+              if path != nil {{
+                match telegram.download_file(BOT, path, "/srv/acme/widgets/#{{size.file_id}} 監視.bin") {{
+                  Ok() => {{ }}
+                  Err(e) => fail("telegram.download_file: #{{e.message}}")
+                }}
+              }}
+            }}
+            Err(e) => fail("telegram.get_file: #{{e.message}}")
           }}
         }}
       }}
-      match telegram.send_file("@ops_channel", "/srv/acme/widgets/report — 報告.pdf") {{
-        Ok(doc) => {{
-          match telegram.delete(doc) {{
+      match telegram.send_message(
+        BOT,
+        chat_id=chat,
+        text="*done* — 完了",
+        business_connection_id="bc-1",
+        message_thread_id=7,
+        parse_mode=Markdown_V2,
+        entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 4 }} ],
+        link_preview_options=telegram.LinkPreviewOptions{{ is_disabled: true }},
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(sent) => {{
+          match telegram.edit_message_text(
+            BOT,
+            chat_id=chat,
+            message_id=sent.message_id,
+            text="done — edited",
+            parse_mode=Html,
+            entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 4 }} ],
+            link_preview_options=telegram.LinkPreviewOptions{{ is_disabled: true }},
+            reply_markup=telegram.InlineKeyboardMarkup{{
+              inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Log", url: "https://example.com/log" }} ] ],
+            }},
+          ) {{
+            Ok(_) => {{ }}
+            Err(e) => fail("telegram.edit_message_text: #{{e.message}}")
+          }}
+          match telegram.delete_message(BOT, chat_id=chat, message_id=sent.message_id) {{
             Ok() => {{ }}
-            Err(e) => fail("telegram.delete: #{{e.message}}")
+            Err(e) => fail("telegram.delete_message: #{{e.message}}")
           }}
         }}
-        Err(e) => fail("telegram.send_file: #{{e.message}}")
+        Err(e) => fail("telegram.send_message: #{{e.message}}")
       }}
-      match telegram.send_file(
-        chat,
-        "/srv/acme/widgets/out.document",
-        kind=Document,
+      match telegram.send_document(
+        BOT,
+        chat_id="@ops_channel",
+        document="/srv/acme/widgets/report — 報告.pdf",
+        thumbnail="/srv/acme/widgets/thumb.jpg",
         caption="監視 ✓",
+        parse_mode=Html,
+        caption_entities=[ telegram.MessageEntity{{ type: Italic, offset: 0, length: 2 }} ],
+        disable_content_type_detection=true,
+        disable_notification=true,
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
       ) {{
         Ok(_) => {{ }}
-        Err(e) => fail("telegram.send_file: #{{e.message}}")
+        Err(e) => fail("telegram.send_document: #{{e.message}}")
       }}
-      match telegram.send_file(
-        chat,
-        "/srv/acme/widgets/out.photo",
-        kind=Photo,
+      match telegram.send_photo(
+        BOT,
+        chat_id=chat,
+        photo="AgACAgQAAxkBAAISZ2cvPhoto_x",
         caption="監視 ✓",
+        show_caption_above_media=true,
+        has_spoiler=true,
       ) {{
         Ok(_) => {{ }}
-        Err(e) => fail("telegram.send_file: #{{e.message}}")
+        Err(e) => fail("telegram.send_photo: #{{e.message}}")
       }}
-      match telegram.send_file(
-        chat,
-        "/srv/acme/widgets/out.video",
-        kind=Video,
-        caption="監視 ✓",
+      match telegram.send_video(
+        BOT,
+        chat_id=chat,
+        video="https://example.com/out.mp4",
+        duration=12,
+        width=640,
+        height=360,
+        cover="/srv/acme/widgets/cover.png",
+        start_timestamp=3,
+        supports_streaming=true,
       ) {{
         Ok(_) => {{ }}
-        Err(e) => fail("telegram.send_file: #{{e.message}}")
+        Err(e) => fail("telegram.send_video: #{{e.message}}")
       }}
-      match telegram.send_file(
-        chat,
-        "/srv/acme/widgets/out.audio",
-        kind=Audio,
-        caption="監視 ✓",
+      match telegram.send_audio(
+        BOT,
+        chat_id=chat,
+        audio="/srv/acme/widgets/out.mp3",
+        duration=61,
+        performer="afkd",
+        title="nightly",
       ) {{
         Ok(_) => {{ }}
-        Err(e) => fail("telegram.send_file: #{{e.message}}")
+        Err(e) => fail("telegram.send_audio: #{{e.message}}")
       }}
-      match telegram.send_file(
-        chat,
-        "/srv/acme/widgets/out.voice",
-        kind=Voice,
-        caption="監視 ✓",
-      ) {{
+      match telegram.send_voice(BOT, chat_id=chat, voice="/srv/acme/widgets/out.ogg", duration=5) {{
         Ok(_) => {{ }}
-        Err(e) => fail("telegram.send_file: #{{e.message}}")
+        Err(e) => fail("telegram.send_voice: #{{e.message}}")
+      }}
+      match telegram.get_me(BOT) {{
+        Ok(me) => {{
+          $ echo #{{int.to_str(me.id)}}
+        }}
+        Err(e) => fail("telegram.get_me: #{{e.message}}")
+      }}
+      match telegram.get_updates(BOT, offset=1, limit=10, timeout=0, allowed_updates=[ Edited_Message, Callback_Query ]) {{
+        Ok(updates) => {{
+          for pending in updates {{
+            $ echo #{{pending.id}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_updates: #{{e.message}}")
+      }}
+      match telegram.set_webhook(
+        BOT,
+        url="https://example.com/hook",
+        certificate="/srv/acme/widgets/public.pem",
+        ip_address="203.0.113.7",
+        max_connections=40,
+        allowed_updates=[ Edited_Message, Callback_Query ],
+        drop_pending_updates=true,
+        secret_token="s3cret_token",
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_webhook: #{{e.message}}")
+      }}
+      match telegram.get_webhook_info(BOT) {{
+        Ok(info) => {{
+          $ echo #{{info.url}} #{{int.to_str(info.pending_update_count)}}
+        }}
+        Err(e) => fail("telegram.get_webhook_info: #{{e.message}}")
+      }}
+      match telegram.delete_webhook(BOT, drop_pending_updates=true) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_webhook: #{{e.message}}")
+      }}
+      match telegram.log_out(BOT) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.log_out: #{{e.message}}")
+      }}
+      match telegram.close(BOT) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.close: #{{e.message}}")
       }}
     }}
   }}
@@ -1023,18 +1132,18 @@ ops :: service(telegram) {{
   on_done proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {{
     message := update.message
     if message != nil {{
-      match telegram.reply(message, "done in #{{duration.to_str(outcome.duration)}} ✓\n\n完了") {{
+      match telegram.send_message(
+        BOT,
+        chat_id="#{{int.to_str(message.chat.id)}}",
+        text="done in #{{duration.to_str(outcome.duration)}} ✓\n\n完了",
+      ) {{
         Ok(sent) => {{
-          match telegram.edit(sent, "done — edited") {{
+          match telegram.set_message_reaction(BOT, chat_id="#{{int.to_str(message.chat.id)}}", message_id=sent.message_id, reaction=[]) {{
             Ok() => {{ }}
-            Err(e) => fail("telegram.edit: #{{e.message}}")
+            Err(e) => fail("telegram.set_message_reaction: #{{e.message}}")
           }}
         }}
-        Err(e) => fail("telegram.reply: #{{e.message}}")
-      }}
-      match telegram.react(message, "") {{
-        Ok() => {{ }}
-        Err(e) => fail("telegram.react: #{{e.message}}")
+        Err(e) => fail("telegram.send_message: #{{e.message}}")
       }}
     }}
   }}
@@ -1042,14 +1151,15 @@ ops :: service(telegram) {{
   on_fail proc(run: afkd.Run, update: telegram.Update, outcome: afkd.Outcome) {{
     message := update.message
     if message != nil {{
-      match telegram.send(
-        "#{{int.to_str(message.chat.id)}}",
-        "that failed after #{{duration.to_str(outcome.duration)}}",
+      match telegram.send_message(
+        BOT,
+        chat_id="#{{int.to_str(message.chat.id)}}",
+        text="that failed after #{{duration.to_str(outcome.duration)}}",
       ) {{
         Ok(sent) => {{
           $ echo #{{int.to_str(sent.message_id)}} #{{int.to_str(sent.chat.id)}}
         }}
-        Err(e) => fail("telegram.send: #{{e.message}}")
+        Err(e) => fail("telegram.send_message: #{{e.message}}")
       }}
     }}
   }}
@@ -1117,6 +1227,8 @@ fn an_undeclared_action_or_a_result_read_as_an_error_is_a_load_error() {
 import "std:int"
 import "@afkd/telegram"
 
+BOT :: telegram.Bot{{ token: "{TOKEN}" }}
+
 ops :: service(telegram) {{
   token    "{TOKEN}"
   chats    "-1001234567890"
@@ -1129,31 +1241,45 @@ ops :: service(telegram) {{
 "#
         )
     };
-    write_config(home.path(), &config("telegram.forward(update)"));
-    let (code, report) = validate(home.path());
-    assert_eq!(code, Some(1), "an undeclared action is refused:\n{report}");
-    assert!(
-        report.contains(r#"plugin telegram has no action "forward""#),
-        "the refusal names the action and the plugin as the file imports it:\n{report}"
-    );
-    assert!(
-        report.contains("fetch_file"),
-        "and lists the actions it has:\n{report}"
-    );
+    // The seven actions this release replaced are undeclared now, and the refusal lists the
+    // ones it has, `download_file` among them.
+    for old in [
+        "send",
+        "send_file",
+        "reply",
+        "react",
+        "edit",
+        "delete",
+        "fetch_file",
+    ] {
+        write_config(home.path(), &config(&format!("telegram.{old}(update)")));
+        let (code, report) = validate(home.path());
+        assert_eq!(code, Some(1), "{old} is no action now:\n{report}");
+        assert!(
+            report.contains(&format!(r#"plugin telegram has no action "{old}""#)),
+            "the refusal names the action and the plugin as the file imports it:\n{report}"
+        );
+        assert!(
+            report.contains("download_file") && report.contains("send_message"),
+            "and lists the actions it has:\n{report}"
+        );
+    }
 
     write_config(
         home.path(),
-        &config(r#"if telegram.send("1", "x") != nil { fail("telegram.send") }"#),
+        &config(
+            r#"if telegram.send_message(BOT, chat_id="1", text="x") != nil { fail("telegram.send_message") }"#,
+        ),
     );
     let (code, report) = validate(home.path());
     assert_eq!(
         code,
         Some(1),
-        "send gives back a result, not an error:\n{report}"
+        "send_message gives back a result, not an error:\n{report}"
     );
     assert!(
         report.contains("result[telegram.Message, telegram.Error]"),
-        "the refusal names the result send gives back:\n{report}"
+        "the refusal names the result send_message gives back:\n{report}"
     );
 
     write_config(home.path(), &config("$ echo #{update.id}"));
@@ -1198,11 +1324,8 @@ fn env_reads(fence: &str) -> Vec<&str> {
         .collect()
 }
 
-/// The first line of the README fence that is the plugin's settings file.
-const SETTINGS_FENCE: &str = "// ~/.config/afkd/plugins/@afkd/telegram.afk";
-
-/// Every `conf` fence of the README validates against the installed release, the settings
-/// file's checked against the manifest's `[config]` with the fence after it.
+/// Every `conf` fence of the README validates against the installed release, each a whole
+/// config of its own.
 #[test]
 fn every_readme_conf_fence_validates() {
     let readme = std::fs::read_to_string(plugin_root().join("README.md")).expect("the README");
@@ -1210,13 +1333,11 @@ fn every_readme_conf_fence_validates() {
     let openers = readme.lines().filter(|l| l.trim() == "```conf").count();
     assert!(openers >= 3, "the README carries its conf fences");
     assert_eq!(fences.len(), openers, "every conf opener yields a fence");
-    assert_eq!(
+    assert!(
         fences
             .iter()
-            .filter(|(_, f)| f.starts_with(SETTINGS_FENCE))
-            .count(),
-        1,
-        "one fence is the settings file"
+            .all(|(_, f)| !f.contains("telegram.Bot{ token: \"")),
+        "no fence writes a token into a config"
     );
 
     // Check that every name a fence reads is set before any fence is validated, so a name the
@@ -1242,10 +1363,6 @@ fn every_readme_conf_fence_validates() {
 
     let home = installed();
     for (n, (line, fence)) in fences.iter().enumerate() {
-        if fence.starts_with(SETTINGS_FENCE) {
-            write_settings(home.path(), fence);
-            continue;
-        }
         write_config(home.path(), fence);
         let (code, report) = validate(home.path());
         assert_eq!(

@@ -1,7 +1,7 @@
 //! A Telegram message as the run sees it: the facts of a Bot API `Message` the trigger and
 //! the brief read (its chat, sender, text, reply and files), the `Update` handle's id and key,
-//! the brief a run reads, and the cut of a long text into messages. The `Update` a config
-//! reads is [`crate::shape::shape`] of Telegram's own JSON, not made here.
+//! and the brief a run reads. The `Update` a config reads is [`crate::shape::shape`] of
+//! Telegram's own JSON, not made here.
 
 use std::fmt::Write as _;
 
@@ -10,12 +10,6 @@ use serde_json::Value;
 
 use crate::botapi::{TgFile, TgMessage};
 use crate::file::FetchedFile;
-
-/// The most UTF-16 code units Telegram takes in one message's text.
-pub(crate) const TEXT_CAP: usize = 4096;
-
-/// The most UTF-16 code units Telegram takes in a caption.
-pub(crate) const CAPTION_CAP: usize = 1024;
 
 /// The prefix every key carries.
 const KEY_PREFIX: &str = "telegram:";
@@ -106,7 +100,7 @@ fn sender_name(message: &TgMessage) -> String {
 pub(crate) struct FileRef {
     /// `document`, `photo`, `video`, `audio` or `voice`.
     pub(crate) kind: &'static str,
-    /// The file id `fetch_file` takes.
+    /// The file id `get_file` takes.
     pub(crate) id: String,
     /// Its name, when Telegram has one.
     pub(crate) name: Option<String>,
@@ -163,7 +157,7 @@ pub(crate) fn has_content(message: &TgMessage) -> bool {
 }
 
 /// The brief a run reads in `task/README.md`: who sent the message, where and when, what it
-/// replies to, its text, and a line per file with what `fetch_file` takes. A file in
+/// replies to, its text, and a line per file with what `get_file` takes. A file in
 /// `fetched` is in the folder beside the brief, and its line links it by its relative name,
 /// a photo embedded `![name](<name>)` and any other file linked `[name](<name>)`; the line
 /// of a file that is not there is the file id alone. afkd frames the brief as data before
@@ -240,44 +234,6 @@ fn utc(secs: i64) -> String {
         rem % 3600 / 60,
         rem % 60
     )
-}
-
-/// How many UTF-16 code units `text` takes, the unit Telegram counts its caps in.
-pub(crate) fn utf16_len(text: &str) -> usize {
-    text.chars().map(char::len_utf16).sum()
-}
-
-/// `text` cut into the messages Telegram takes, each at most `cap` UTF-16 units: a part
-/// ends after the last `\n` inside its window, or at the cap when the window holds none,
-/// and never inside a character. Telegram trims a message's text and refuses one left
-/// empty, so a part that is only whitespace — the newline after a text that fills the cap —
-/// is not sent, and a text with nothing else is refused.
-pub(crate) fn split_text(text: &str, cap: usize) -> Result<Vec<&str>, String> {
-    let mut parts = Vec::new();
-    let mut rest = text;
-    while utf16_len(rest) > cap {
-        // The byte offset where the window of `cap` units ends, and the last newline in it.
-        let (mut units, mut end, mut newline) = (0, 0, None);
-        for (at, c) in rest.char_indices() {
-            if units + c.len_utf16() > cap {
-                break;
-            }
-            units += c.len_utf16();
-            end = at + c.len_utf8();
-            if c == '\n' {
-                newline = Some(end);
-            }
-        }
-        let cut = newline.unwrap_or(end);
-        parts.push(&rest[..cut]);
-        rest = &rest[cut..];
-    }
-    parts.push(rest);
-    parts.retain(|p| !p.trim().is_empty());
-    if parts.is_empty() {
-        return Err("the text is empty, and Telegram sends no empty message".into());
-    }
-    Ok(parts)
 }
 
 #[cfg(test)]
@@ -447,86 +403,5 @@ mod tests {
         assert_eq!(utc(951_782_400), "2000-02-29T00:00:00Z");
         assert_eq!(utc(1_794_218_280), "2026-11-09T09:58:00Z");
         assert_eq!(utc(4_102_444_799), "2099-12-31T23:59:59Z");
-    }
-
-    /// Glue the parts back: nothing is lost or doubled.
-    fn rejoined(parts: &[&str]) -> String {
-        parts.concat()
-    }
-
-    #[test]
-    fn a_long_text_is_cut_after_its_last_newline_in_the_window() {
-        let line = "x".repeat(99) + "\n";
-        let text = line.repeat(50);
-        let parts = split_text(&text, TEXT_CAP).unwrap();
-        assert_eq!(parts.len(), 2);
-        assert_eq!(
-            parts[0].len(),
-            4000,
-            "40 whole lines, the 41st would pass the cap"
-        );
-        assert!(parts[0].ends_with('\n'));
-        assert_eq!(rejoined(&parts), text);
-    }
-
-    #[test]
-    fn a_text_without_a_newline_is_cut_at_the_cap() {
-        let text = "a".repeat(9000);
-        let parts = split_text(&text, TEXT_CAP).unwrap();
-        assert_eq!(
-            parts.iter().map(|p| p.len()).collect::<Vec<_>>(),
-            [4096, 4096, 808]
-        );
-        assert_eq!(rejoined(&parts), text);
-    }
-
-    /// An emoji outside the BMP is two UTF-16 units, and a cut never falls between them; a
-    /// CJK character is one.
-    #[test]
-    fn units_are_utf16_and_a_cut_never_splits_a_character() {
-        let emoji = "😀".repeat(2049);
-        assert_eq!(utf16_len(&emoji), 4098);
-        let parts = split_text(&emoji, TEXT_CAP).unwrap();
-        assert_eq!(
-            parts.iter().map(|p| utf16_len(p)).collect::<Vec<_>>(),
-            [4096, 2]
-        );
-        let odd = "a".to_string() + &"😀".repeat(2048);
-        let parts = split_text(&odd, TEXT_CAP).unwrap();
-        assert_eq!(
-            utf16_len(parts[0]),
-            4095,
-            "the pair that would straddle the cap moves on"
-        );
-        assert_eq!(rejoined(&parts), odd);
-
-        let cjk = "監".repeat(4097);
-        assert_eq!(utf16_len(&cjk), 4097);
-        let parts = split_text(&cjk, TEXT_CAP).unwrap();
-        assert_eq!(
-            parts.iter().map(|p| utf16_len(p)).collect::<Vec<_>>(),
-            [4096, 1]
-        );
-    }
-
-    #[test]
-    fn a_text_at_the_cap_is_one_part_and_an_empty_one_is_refused() {
-        let exact = "😀".repeat(2048);
-        assert_eq!(split_text(&exact, TEXT_CAP).unwrap(), [exact.as_str()]);
-        assert_eq!(split_text("klart", TEXT_CAP).unwrap(), ["klart"]);
-        for blank in ["", " \n\t"] {
-            assert!(
-                split_text(blank, TEXT_CAP).unwrap_err().contains("empty"),
-                "{blank:?}"
-            );
-        }
-    }
-
-    /// A text that fills the cap and ends in a newline leaves a part of that newline alone,
-    /// which Telegram would refuse as empty: it is not sent.
-    #[test]
-    fn a_blank_part_is_not_sent() {
-        let text = "a".repeat(4096) + "\n";
-        assert_eq!(split_text(&text, TEXT_CAP).unwrap(), [&text[..4096]]);
     }
 }

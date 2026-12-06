@@ -4,9 +4,8 @@
 //! fake back: what landed in the chat, what a refused call left unsent, and which file a fetch
 //! wrote. Every leg ends with the fake's record of requests the Bot API refuses empty.
 //!
-//! The scripts keep the plugin's own rules, and the cut of a long text is held to the plugin's
-//! over the wire: the same texts sent through the plugin's `send` and through `send.py` leave
-//! the same messages in the chat.
+//! The scripts are the skill's own: the plugin no longer cuts a long text or checks a caption,
+//! it passes what it is given to the Bot API's method as it is, and the skill keeps its rules.
 //!
 //! A script that does not exist is a `python3` that exits 2, which every leg's success
 //! assertion catches, so each leg fails before its script is written.
@@ -21,7 +20,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use common::fake::{png, recorded, utf16_len, FakeTelegram, GROUP, PRIVATE, TOKEN};
-use common::{Plugin, TempDir};
+use common::TempDir;
 
 /// The message the run works: Anna's photo in the group, captioned and replying to an earlier
 /// message.
@@ -210,70 +209,6 @@ fn send_splits_a_long_text_and_prints_every_message() {
         "--chat-id overrides the run's chat"
     );
     t.done();
-}
-
-/// The texts whose cut the plugin and the skill must agree on: lines across the cap, one line
-/// over two caps, emoji whose pairs straddle the cap, CJK across it, exactly the cap, the cap
-/// and a newline, a cut that leaves a part of only Unicode whitespace, and one that leaves a
-/// control character Python's `strip` takes as whitespace and Rust's `trim` does not.
-fn split_vectors() -> Vec<String> {
-    vec![
-        ("x".repeat(79) + "\n").repeat(64),
-        "a".repeat(9000),
-        "a".to_string() + &"😀".repeat(2100),
-        "監視".repeat(1500) + "\n" + &"監".repeat(2000),
-        "😀".repeat(2048),
-        "a".repeat(4096) + "\n",
-        "a".repeat(4096) + "\u{3000}\u{2028} \u{a0}",
-        "a".repeat(4096) + "\u{3000}\u{1f}",
-        long_text(),
-    ]
-}
-
-/// Each text sent through the plugin's `send`, by a child started for the one call as afkd
-/// starts one, and through `send.py` leaves the same messages in the chat, part for part.
-#[test]
-fn the_plugin_and_the_skill_cut_a_text_alike() {
-    for text in split_vectors() {
-        let through_plugin = FakeTelegram::start();
-        let mut plugin = Plugin::spawn();
-        let reply = plugin.call(json!({
-            "call": "call", "proto": 2, "action": "send",
-            "args": {"chat": GROUP.to_string(), "text": text},
-            "settings": {"token": TOKEN, "base_url": through_plugin.base_url()},
-        }));
-        assert_eq!(reply["ok"], true, "{reply}");
-        plugin.finish();
-
-        let through_skill = FakeTelegram::start();
-        ok(&run_script(&through_skill, "send.py", &[&text], &[]));
-
-        let (plugin_parts, skill_parts) = (texts(&through_plugin), texts(&through_skill));
-        assert!(!plugin_parts.is_empty());
-        // Say each part by its length and its last characters, not as the whole text.
-        let said = |parts: &[String]| {
-            parts
-                .iter()
-                .map(|p| {
-                    let tail: String = p
-                        .chars()
-                        .skip(p.chars().count().saturating_sub(4))
-                        .collect();
-                    format!("{} units ending {tail:?}", utf16_len(p))
-                })
-                .collect::<Vec<_>>()
-        };
-        assert!(
-            skill_parts == plugin_parts,
-            "a text of {} UTF-16 units: the plugin sent {:?}, the skill {:?}",
-            utf16_len(&text),
-            said(&plugin_parts),
-            said(&skill_parts),
-        );
-        for fake in [&through_plugin, &through_skill] {
-            assert_eq!(fake.invalid_requests(), Vec::<String>::new());
-        }
-    }
 }
 
 /// A 429 is waited out for the time Telegram asks, and the send lands; one Telegram keeps

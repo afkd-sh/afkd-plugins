@@ -11,9 +11,9 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
-use crate::action::{ACTIONS, HANDLE as ACTION_HANDLE, RETURNING};
-use crate::botapi::FileKind;
-use crate::settings::{Declared, CONFIG_SETTINGS, SETTINGS};
+use crate::action::DOWNLOAD_FILE;
+use crate::settings::{Declared, SETTINGS};
+use crate::shape::method_names;
 use crate::trigger::MESSAGE_KIND;
 
 /// The name every slot passes the update under.
@@ -22,8 +22,8 @@ const SLOT: &str = "update";
 /// The handle type's name: Telegram's `Update`.
 const UPDATE: &str = "Update";
 
-/// The struct every action on a message takes and the returning ones give back.
-const MESSAGE: &str = "Message";
+/// The struct every action takes first, as the parameter `bot`.
+const BOT: &str = "Bot";
 
 const MANIFEST: &str = include_str!("../afkd-plugin.toml");
 
@@ -128,17 +128,13 @@ fn the_manifest_names_the_plugin_and_its_finished_binary() {
     }
 }
 
-/// The plugin's own settings file declares what a child started for one call reads, and
-/// requires neither, so a config that imports the plugin needs no file.
+/// The plugin declares no settings of its own: a call is made as the `telegram.Bot` it is
+/// passed, so a config that imports the plugin needs no settings file.
 #[test]
-fn the_config_declares_the_call_credentials() {
+fn no_config_setting_is_declared() {
     let tables = tables(MANIFEST);
-    let config: Vec<BTreeMap<String, String>> = named(&tables, "config.setting")
-        .into_iter()
-        .cloned()
-        .collect();
-    assert_eq!(config, declared(CONFIG_SETTINGS));
-    assert!(config.iter().all(|s| !s.contains_key("required")));
+    assert!(named(&tables, "config.setting").is_empty());
+    assert!(named(&tables, "config").is_empty());
 }
 
 /// The embedded schema `shape` reads, which the generator writes beside the manifest.
@@ -414,78 +410,95 @@ fn the_kind_is_the_main_claiming_trigger_with_every_setting_typed() {
     );
 }
 
-/// The `[[action]]`s are the ones [`from_call`](crate::action::from_call) decodes, in its
-/// order: a chat and a file are strings in every call, a message is the handle a slot is
-/// passed, and the three that make a message return it.
+/// The `[[action]]`s are exactly the methods of the schema the code decodes calls by, in
+/// lower_snake, and `download_file`, each taking a `bot: Bot` first: the schema's parameters
+/// after it, named-only, and what it returns.
 #[test]
-fn the_actions_are_the_ones_the_code_answers() {
+fn the_actions_are_the_schemas_methods_and_download_file_each_taking_a_bot_first() {
     let tables = tables(MANIFEST);
     let actions = grouped(&tables, "action", "action.param");
-    assert_eq!(
-        actions
-            .iter()
-            .map(|(a, _)| a["name"].clone())
-            .collect::<Vec<_>>(),
-        ACTIONS.iter().map(|a| quoted(a)).collect::<Vec<_>>()
-    );
-    for (action, _) in &actions {
+    let mut got: Vec<&str> = actions
+        .iter()
+        .map(|(a, _)| a["name"].trim_matches('"'))
+        .collect();
+    got.sort_unstable();
+    let mut want = method_names().unwrap();
+    want.push(DOWNLOAD_FILE);
+    want.sort_unstable();
+    assert_eq!(got, want);
+    assert!(want.len() > 17, "the schema's methods and download_file");
+
+    let bot = table(&[
+        ("name", "\"bot\""),
+        ("type", &quoted(BOT)),
+        ("required", "true"),
+    ]);
+    for (action, params) in &actions {
         let name = action["name"].trim_matches('"');
-        let returns = RETURNING.contains(&name).then(|| quoted(MESSAGE));
-        assert_eq!(action.get("returns").cloned(), returns, "{name}");
+        let mut first = params[0].clone();
+        first.remove("doc");
+        assert_eq!(first, bot, "{name} takes the bot first");
     }
 
-    let required = |name: &str, ty: &str| {
+    let schema: Value = serde_json::from_str(SCHEMA).unwrap();
+    let methods = schema["methods"].as_object().unwrap();
+    for (action, params) in &actions {
+        let name = action["name"].trim_matches('"');
+        let Some(method) = methods.get(name) else {
+            continue;
+        };
+        assert_eq!(
+            action.get("returns").map(|r| r.trim_matches('"')),
+            method["returns"].as_str(),
+            "{name} returns"
+        );
+        let have: Vec<(&str, &str, bool, bool)> = params[1..]
+            .iter()
+            .map(|p| {
+                (
+                    p["name"].trim_matches('"'),
+                    p["type"].trim_matches('"'),
+                    p.get("required").map(String::as_str) == Some("true"),
+                    p.get("named_only").map(String::as_str) == Some("true"),
+                )
+            })
+            .collect();
+        let want: Vec<(&str, &str)> = method["params"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (p["name"].as_str().unwrap(), p["type"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            have.iter().map(|(n, t, _, _)| (*n, *t)).collect::<Vec<_>>(),
+            want,
+            "{name}'s parameters"
+        );
+        assert!(have.iter().all(|(_, _, _, named)| *named), "{name}");
+    }
+
+    // The one hand-written action takes its two strings after the bot, in order.
+    let download = actions
+        .iter()
+        .find(|(a, _)| a["name"] == quoted(DOWNLOAD_FILE))
+        .unwrap();
+    assert!(!download.0.contains_key("returns"), "it gives nothing");
+    let required = |name: &str| {
         table(&[
             ("name", &quoted(name)),
-            ("type", &quoted(ty)),
+            ("type", "\"str\""),
             ("required", "true"),
         ])
     };
-    let message = required(ACTION_HANDLE, MESSAGE);
-    let words = FileKind::ALL.map(|k| quoted(k.member())).join(", ");
-    let want = BTreeMap::from([
-        (
-            "send",
-            vec![required("chat", "str"), required("text", "str")],
-        ),
-        (
-            "send_file",
-            vec![
-                required("chat", "str"),
-                required("path", "str"),
-                table(&[
-                    ("name", "\"kind\""),
-                    ("type", "\"enum\""),
-                    ("values", &format!("[{words}]")),
-                    ("named_only", "true"),
-                    ("default", "\"Document\""),
-                ]),
-                table(&[
-                    ("name", "\"caption\""),
-                    ("type", "\"str\""),
-                    ("named_only", "true"),
-                    ("default", "\"\""),
-                ]),
-            ],
-        ),
-        ("reply", vec![message.clone(), required("text", "str")]),
-        ("react", vec![message.clone(), required("emoji", "str")]),
-        ("edit", vec![message.clone(), required("text", "str")]),
-        ("delete", vec![message]),
-        (
-            "fetch_file",
-            vec![required("file", "str"), required("to", "str")],
-        ),
-    ]);
-    let got: BTreeMap<&str, Vec<BTreeMap<String, String>>> = actions
+    let rest: Vec<BTreeMap<String, String>> = download.1[1..]
         .iter()
-        .map(|(a, params)| (a["name"].trim_matches('"'), params.clone()))
+        .map(|p| {
+            let mut p = p.clone();
+            p.remove("doc");
+            p
+        })
         .collect();
-    assert_eq!(got, want);
-    assert_eq!(
-        ACTION_HANDLE, "message",
-        "an action takes the Message an update holds"
-    );
+    assert_eq!(rest, [required("file_path"), required("to")]);
     assert!(
         named(&tables, "value").is_empty(),
         "a plugin exposes no values"

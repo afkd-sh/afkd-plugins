@@ -3,7 +3,7 @@
 //! folder byte for byte on every attempt.
 //!
 //! A file that is not downloaded — one over Telegram's 20 MB, one Telegram will not hand
-//! over — is said and left out, and the brief keeps its file id, which `fetch_file` takes.
+//! over — is said and left out, and the brief keeps its file id, which `get_file` takes.
 //! None of it ever stops a message being handed over.
 
 use std::io::{self, Write as _};
@@ -17,7 +17,7 @@ use crate::message::{files_of, FileRef};
 /// One file of a message, downloaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FetchedFile {
-    /// The file id `fetch_file` takes.
+    /// The file id `get_file` takes.
     pub(crate) id: String,
     /// The name it has in the folder and in `task/`.
     pub(crate) name: String,
@@ -149,7 +149,7 @@ pub(crate) fn task_file_name(file: &FileRef, taken: &[String]) -> String {
 /// set to, and return what landed. Whatever a crashed child left in `dir` is not this
 /// message's, so it is cleared first. A file over [`FETCH_CAP`], one Telegram will not hand
 /// over and one that cannot be written is said — with the message, the file id and why —
-/// and left out: the brief keeps its file id, which `fetch_file` takes. A failure never
+/// and left out: the brief keeps its file id, which `get_file` takes. A failure never
 /// stops the message being handed over.
 pub(crate) fn fetch_files(
     api: &dyn BotApi,
@@ -165,7 +165,7 @@ pub(crate) fn fetch_files(
     let said = |file: &FileRef, why: &dyn std::fmt::Display| {
         diag.err(&format_args!(
             "message {} in chat {}: the {} {} is not downloaded, and stays a file id in the \
-             brief for fetch_file — {why}",
+             brief for get_file — {why}",
             message.message_id, message.chat.id, file.kind, file.id
         ));
     };

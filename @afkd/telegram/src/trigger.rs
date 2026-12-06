@@ -22,7 +22,7 @@
 //! `<state_dir>/task-files/<key>/`, within the poll's budget, and handed over as a file afkd
 //! copies into the run's `task/` byte for byte on every attempt. The brief links each by its
 //! relative name. A file that is not downloaded — too large, refused by Telegram, or any
-//! file when afkd gave no `state_dir` — is said and left to `fetch_file`; it never stops the
+//! file when afkd gave no `state_dir` — is said and left to `get_file`; it never stops the
 //! message being handed over. The folder goes when the unit is finished or released, or
 //! when its message is dropped.
 
@@ -174,7 +174,7 @@ impl Trigger {
                         diag.err(&format_args!(
                             "message {} in chat {chat}: its files are not downloaded, afkd gave \
                              this plugin no state_dir, so the brief keeps their file ids for \
-                             fetch_file",
+                             get_file",
                             message.message_id
                         ));
                     }
@@ -249,7 +249,7 @@ impl Trigger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::botapi::{Chat, FileKind, TgFileInfo, TgUpdate, Upload};
+    use crate::botapi::{Body, TgFileInfo, TgUpdate};
     use crate::settings::Credentials;
     use serde_json::json;
     use std::cell::RefCell;
@@ -270,34 +270,8 @@ mod tests {
             Ok(std::mem::take(&mut *self.batch.borrow_mut()))
         }
 
-        fn send_message(&self, _: Chat, _: &str, _: Option<i64>) -> Result<TgMessage, ApiError> {
-            unreachable!("a poll sends nothing")
-        }
-
-        fn send_file(
-            &self,
-            _: Chat,
-            _: FileKind,
-            _: &Upload,
-            _: &str,
-        ) -> Result<TgMessage, ApiError> {
-            unreachable!("a poll sends nothing")
-        }
-
-        fn set_reaction(&self, _: Chat, _: i64, _: Option<&str>) -> Result<(), ApiError> {
-            unreachable!("a poll reacts to nothing")
-        }
-
-        fn edit_text(&self, _: Chat, _: i64, _: &str) -> Result<(), ApiError> {
-            unreachable!("a poll edits nothing")
-        }
-
-        fn edit_caption(&self, _: Chat, _: i64, _: &str) -> Result<(), ApiError> {
-            unreachable!("a poll edits nothing")
-        }
-
-        fn delete(&self, _: Chat, _: i64) -> Result<(), ApiError> {
-            unreachable!("a poll deletes nothing")
+        fn call(&self, _: &str, _: &Body) -> Result<Value, ApiError> {
+            unreachable!("a poll calls no method but getUpdates")
         }
 
         fn get_file(&self, _: &str) -> Result<TgFileInfo, ApiError> {

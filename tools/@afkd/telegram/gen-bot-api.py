@@ -6,11 +6,13 @@ https://core.telegram.org/bots/api of the plugin's version is kept at
 `@afkd/telegram/bot-api/bot-api-10.5.html`, and this script reads it and writes
 
 * between `# @bot-api begin` and `# @bot-api end` in `@afkd/telegram/afkd-plugin.toml`: every
-  enum and struct the page's types, kinds and methods give, `telegram.Bot`, and the `Update`
-  handle a `service(telegram)` claims;
-* `@afkd/telegram/src/bot_api.json`, the schema the plugin's binary shapes Telegram's JSON
-  with: each struct's fields with their afkd types, and each enum's Telegram word for every
-  member.
+  enum and struct the page's types, kinds and methods give, `telegram.Bot`, an `[[action]]`
+  for every method of the page that `bot-api/bot-api-pending.txt` does not list, and the
+  `Update` handle a `service(telegram)` claims;
+* `@afkd/telegram/src/bot_api.json`, the schema the plugin's binary shapes and unshapes
+  Telegram's JSON with: each struct's fields with their afkd types (a field-less one marked),
+  each enum's Telegram word for every member, and each action's Telegram method, parameters
+  (with the file kind of one that takes a file) and result.
 
 So a later Bot API version is a new page, a regenerate and a diff. Run it from the repository
 root, with the standard library alone:
@@ -28,8 +30,13 @@ a scan of its own and holds the generator's types to it:
 * `afkd_type`: an Optional field (its description starts "Optional.") is `T?`; `Integer` is
   `int`, `Float` `float`, `Boolean` and `True` `bool`, `String` `str`; `Array of X` is
   `list[X]`; `Integer or String` and `InputFile or String` are `str`, and so is a plain
-  `InputFile`, which is no struct. A type Telegram gives no fields is no struct, and a field of
-  it is `bool?`. Any other type is a struct of Telegram's name with Telegram's fields.
+  `InputFile`, which is no struct; the generator keeps the three apart, since a method's file
+  parameter is uploaded from a path (`InputFile`, or `InputFile or String` when it holds one)
+  where an `Integer or String` never is. A type Telegram gives no fields is no struct, and a
+  field of it is `bool?`. Any other type is a struct of Telegram's name with Telegram's fields.
+* `returns_of`: what a method gives back is read from the sentences of its description that say
+  it returns: an object is its type, `Array of X` is `list[X]`, only `True` is nothing, and an
+  object or `True` is `T?`.
 * `merge_kinds`: a type written as one of several kinds is one struct of its name holding every
   kind's fields, optional where not every kind has them, and each kind keeps its own struct. The
   field the kinds are told apart by (a `type` whose every kind says "always" or "must be" one
@@ -50,6 +57,7 @@ PLUGIN = ROOT / "@afkd" / "telegram"
 PAGE = PLUGIN / "bot-api" / "bot-api-10.5.html"
 MANIFEST = PLUGIN / "afkd-plugin.toml"
 SCHEMA = PLUGIN / "src" / "bot_api.json"
+PENDING = PLUGIN / "bot-api" / "bot-api-pending.txt"
 VERSION = "10.5"
 BEGIN = "# @bot-api begin\n"
 END = "# @bot-api end\n"
@@ -73,6 +81,8 @@ SCALARS = {
     "String": ("str",),
     "InputFile": ("file",),
 }
+# The types that are a `str` in afkd, whatever Telegram calls them.
+STRINGLY = ("str", "enum", "file", "file_or_str")
 
 
 class Fail(Exception):
@@ -213,7 +223,8 @@ class Method:
         self.name = name
         self.desc = desc
         self.params = []
-        self.results = []
+        self.results = []  # the anchors its return sentences link to
+        self.sentences = []  # its return sentences, links marked
 
 
 class Page:
@@ -233,8 +244,10 @@ def parse_type(text, fname):
     names = [n for n in re.split(r",\s*|\s+or\s+|\s+and\s+", text) if n]
     if len(names) == 1:
         return SCALARS.get(names[0]) or ("obj", names[0])
-    if set(names) in ({"Integer", "String"}, {"InputFile", "String"}):
+    if set(names) == {"Integer", "String"}:
         return ("str",)
+    if set(names) == {"InputFile", "String"}:
+        return ("file_or_str",)  # a `str` too, but a path is uploaded where an id is not
     if any(n in SCALARS for n in names):
         raise Fail(f"field `{fname}` is typed `{text}`, which mixes a scalar with another type")
     return ("union", tuple(sorted(set(names))), fname)
@@ -299,6 +312,7 @@ def read_page(path):
                 for sentence in re.split(r"(?<=[.!?])\s+(?=[A-Z])", text):
                     if re.search(r"\breturn", sentence, re.I):
                         method.results += links(sentence)
+                        method.sentences.append(sentence)
             page.methods[name] = method
             continue
         ty = Type(name, desc)
@@ -461,7 +475,7 @@ def merge_ty(a, b, fname, owner):
     if a[0] in ("obj", "union") and b[0] in ("obj", "union"):
         names = sorted(set(objects(a)) | set(objects(b)))
         return ("obj", names[0]) if len(names) == 1 else ("union", tuple(names), fname)
-    if a[0] in ("str", "enum", "file") and b[0] in ("str", "enum", "file"):
+    if a[0] in STRINGLY and b[0] in STRINGLY:
         return ("str",)
     raise Fail(f"`{owner}.{fname}`: its kinds type it `{show(a)}` and `{show(b)}`")
 
@@ -779,7 +793,7 @@ def afkd_type(m, ty, optional):
             return f"list[{base(ty[1]).rstrip('?')}]"
         if kind in ("int", "float", "bool", "str"):
             return kind
-        if kind == "file":
+        if kind in ("file", "file_or_str"):
             return "str"
         if kind == "enum":
             return ty[1]
@@ -793,6 +807,57 @@ def afkd_type(m, ty, optional):
     if text.endswith("?"):
         return text
     return text + "?" if optional else text
+
+
+def returns_of(m, method):
+    """The afkd type of what `method` gives back, read from the sentences of its description
+    that say it returns something, or `None` for a method that gives nothing: an object is its
+    type, `Array of X` is `list[X]`, only `True` is nothing, and an object or `True` is `T?`.
+    A sentence that says "return" and names no object and no `True` (the 429 `close` may
+    return) is not about the result."""
+    objs, array, true = [], False, False
+    for sentence in method.sentences:
+        found = [
+            m.page.anchors[a]
+            for a in links(sentence)
+            if m.page.anchors.get(a) in m.types
+        ]
+        says_true = re.search(r"\bTrue\b", flat(sentence)) is not None
+        if not found and not says_true:
+            continue
+        objs += found
+        array = array or re.search(r"\bArray of\b", flat(sentence)) is not None
+        true = true or says_true
+    if len(set(objs)) > 1:
+        raise Fail(f"`{method.name}` returns {sorted(set(objs))}: it has more than one result")
+    if not objs and not true:
+        raise Fail(f"cannot place what `{method.name}` returns")
+    if not objs:
+        return None
+    name = objs[0]
+    if name not in m.structs and name != "Update":
+        raise Fail(f"`{method.name}` returns `{name}`, which is no struct of the manifest")
+    if array:
+        return f"list[{name}]"
+    return name + "?" if true else name
+
+
+def read_pending(page):
+    """The methods `bot-api-pending.txt` lists, in its order: the ones no action is written for."""
+    pending = [
+        line.strip()
+        for line in PENDING.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    for name in pending:
+        if name not in page.methods:
+            raise Fail(f"{PENDING.relative_to(ROOT)} lists `{name}`, which the page has no method of")
+    return pending
+
+
+def snake(method):
+    """`sendMessage` as `send_message`."""
+    return re.sub(r"(?<=.)([A-Z])", lambda c: "_" + c.group(1), method).lower()
 
 
 def doc_of(text, fallback):
@@ -818,7 +883,65 @@ def struct_lines(m, name, fields):
     return out
 
 
-def write_outputs(m):
+def is_fieldless(ty, m):
+    """Whether `ty` is a type Telegram gives no fields, which afkd holds as a `bool?`."""
+    return ty[0] == "obj" and ty[1] in m.fieldless
+
+
+def schema_field(m, f):
+    """A field as the schema writes it: its name and afkd type, and that it is a field-less
+    object Telegram writes as `{}`."""
+    out = {"name": f.name, "type": afkd_type(m, f.ty, f.optional)}
+    if is_fieldless(f.ty, m):
+        out["fieldless"] = True
+    return out
+
+
+def action_lines(m, method):
+    """The `[[action]]` of `method`, and its entry in the schema's `methods`."""
+    name = snake(method.name)
+    returns = returns_of(m, method)
+    out = [
+        "[[action]]",
+        f"name = {toml_str(name)}",
+        f"doc = {toml_str(doc_of(method.desc, name))}",
+    ]
+    if returns:
+        out.append(f"returns = {toml_str(returns)}")
+    out += [
+        "",
+        "  [[action.param]]",
+        '  name = "bot"',
+        '  doc = "The bot to call as"',
+        '  type = "Bot"',
+        "  required = true",
+        "",
+    ]
+    params = []
+    for f in method.params:
+        if f.name in KEYWORDS or f.name == "bot" or not lower_snake(f.name):
+            raise Fail(f"`{method.name}.{f.name}` cannot be an action parameter")
+        ty = afkd_type(m, f.ty, False).rstrip("?")
+        out += [
+            "  [[action.param]]",
+            f"  name = {toml_str(f.name)}",
+            f"  doc = {toml_str(doc_of(f.doc, f.name))}",
+            f"  type = {toml_str(ty)}",
+            "  named_only = true",
+        ]
+        if not f.optional:
+            out.append("  required = true")
+        out.append("")
+        param = {"name": f.name, "type": ty}
+        if f.ty[0] == "file":
+            param["file"] = "path"
+        elif f.ty[0] == "file_or_str":
+            param["file"] = "path_or_id"
+        params.append(param)
+    return out, {"method": method.name, "params": params, "returns": returns}
+
+
+def write_outputs(m, pending):
     """The manifest's generated block, and the schema's text."""
     out = [
         BEGIN.rstrip("\n"),
@@ -851,6 +974,18 @@ def write_outputs(m):
     for name, fields in m.structs.items():
         out += struct_lines(m, name, fields)
     out += [
+        "# The Bot API's own methods, one action each, named in lower_snake: every one the page",
+        "# has but the ones `bot-api-pending.txt` still lists.",
+        "",
+    ]
+    schema_methods = {}
+    for method in m.page.methods.values():
+        if method.name in pending:
+            continue
+        lines, entry = action_lines(m, method)
+        out += lines
+        schema_methods[snake(method.name)] = entry
+    out += [
         "# The update a `service(telegram)` claims, Telegram's own `Update`: its id is the",
         "# update_id and its key `telegram:<bot id>/<update_id>`.",
         "[[handle]]",
@@ -867,7 +1002,7 @@ def write_outputs(m):
             f"  type = {toml_str(ty)}",
             "",
         ]
-        schema_handle.append({"name": f.name, "type": ty})
+        schema_handle.append(schema_field(m, f))
     out.append(END.rstrip("\n"))
     block = "\n".join(out) + "\n"
 
@@ -879,7 +1014,7 @@ def write_outputs(m):
     lines.append('"structs": {')
     entries = []
     for name, fields in m.structs.items():
-        body = [{"name": f.name, "type": afkd_type(m, f.ty, f.optional)} for f in fields]
+        body = [schema_field(m, f) for f in fields]
         entries.append(f"{json.dumps(name)}: " + json.dumps(body, separators=(",", ":")))
     lines.append(",\n".join(entries))
     lines.append("},")
@@ -892,6 +1027,13 @@ def write_outputs(m):
             f"{json.dumps(name)}: "
             + json.dumps({"unknown": e.unknown, "words": words}, separators=(",", ":"))
         )
+    lines.append(",\n".join(entries))
+    lines.append("},")
+    lines.append('"methods": {')
+    entries = [
+        f"{json.dumps(name)}: " + json.dumps(entry, separators=(",", ":"))
+        for name, entry in schema_methods.items()
+    ]
     lines.append(",\n".join(entries))
     lines.append("}")
     lines.append("}")
@@ -916,7 +1058,7 @@ def main(argv):
         print("\n".join(page.methods))
         return 0
     m = build(page)
-    block, schema = write_outputs(m)
+    block, schema = write_outputs(m, read_pending(page))
     manifest = MANIFEST.read_text(encoding="utf-8")
     spliced = splice(manifest, block)
     if "--check" in argv:

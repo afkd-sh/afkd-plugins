@@ -3,9 +3,10 @@
 //! ([`crate::action`]).
 //!
 //! A child is one of two things. **Armed**, by a `hello` for a `service(telegram)`, it polls
-//! and answers that service's calls as its bot. **Unarmed**, started by afkd for one call
-//! made anywhere else, it answers that `call` alone, as the bot the plugin's settings file
-//! names. Either way:
+//! for that service's bot and answers the calls its slots make. **Unarmed**, started by afkd
+//! for one call made anywhere else, it answers that `call` alone. Either way a call is made as
+//! the `telegram.Bot` it is passed, which is the armed bot or any other: the child connects to
+//! the bot each call names. Either way:
 //!
 //! - **Every call answers within 45 seconds**: each runs under [`CALL_BUDGET`], and a
 //!   Telegram too slow for it reads as a Telegram out of reach.
@@ -20,13 +21,13 @@ use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
 
-use crate::action::{from_call, perform, RETURNING};
+use crate::action::{from_call, perform, Done};
 use crate::botapi::BotApi;
 use crate::client::TelegramClient;
 use crate::common::{Clock, Diag, CALL_BUDGET};
-use crate::settings::{call_credentials, message_config, Credentials};
+use crate::settings::{message_config, Credentials};
 use crate::trigger::{Polled, Trigger, MESSAGE_KIND};
-use crate::wire::{refusal_line, value_line, Request, PROTO};
+use crate::wire::{handles_line, refusal_line, value_line, Request, PROTO};
 
 /// The optional calls the plugin lists in its `hello` reply: `release`, which deletes the
 /// folder of a unit afkd hands back.
@@ -129,8 +130,7 @@ impl Plugin {
                 action,
                 args,
                 proto,
-                settings,
-            } => Answer::Reply(match self.call(&action, &args, proto, settings.as_ref()) {
+            } => Answer::Reply(match self.call(&action, &args, proto) {
                 Ok(reply) => reply,
                 Err(error) => refusal_line(&error),
             }),
@@ -141,14 +141,14 @@ impl Plugin {
         }
     }
 
-    /// Do one action, on the armed service's bot or, in a child started for this call, on
-    /// the bot the plugin's settings file names: the reply line, or the refusal's sentence.
+    /// Do one action, as the bot its `bot` argument names, armed or not: the reply line, or
+    /// the refusal's sentence. The reply is `{"ok":true}` for an action that gives nothing,
+    /// the value it gives, or the handles of the updates `get_updates` gave.
     fn call(
         &self,
         action: &str,
         args: &Map<String, Value>,
         proto: Option<u32>,
-        settings: Option<&Value>,
     ) -> Result<String, String> {
         if let Some(proto) = proto.filter(|p| *p != PROTO) {
             return Err(format!(
@@ -156,24 +156,15 @@ impl Plugin {
             ));
         }
         let call = from_call(action, args)?;
-        let own;
-        let api: &dyn BotApi = match &self.armed {
-            Some(armed) => &*armed.api,
-            None => {
-                own = (self.connect)(&call_credentials(settings)?);
-                &*own
-            }
-        };
+        let api = (self.connect)(&call.creds);
         let deadline = self.clock.now() + CALL_BUDGET;
         api.set_deadline(Some(deadline));
-        let done = perform(&call, api, &*self.clock, deadline);
+        let done = perform(&call, &*api, &*self.clock, deadline);
         api.set_deadline(None);
         match done? {
-            Some(message) => value_line(&message).map_err(|e| format!("{action}: {e}")),
-            None if RETURNING.contains(&action) => {
-                Err(format!("{action}: Telegram sent no message back"))
-            }
-            None => Ok(json!({"ok": true}).to_string()),
+            Done::Nothing => Ok(json!({"ok": true}).to_string()),
+            Done::Value(value) => value_line(&value).map_err(|e| format!("{action}: {e}")),
+            Done::Handles(handles) => handles_line(&handles).map_err(|e| format!("{action}: {e}")),
         }
     }
 }

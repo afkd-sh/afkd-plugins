@@ -26,7 +26,10 @@
 //! The rest is what Telegram does that the plugin depends on: a wrong token is a 401; an
 //! update is confirmed, and gone, once a `getUpdates` asks with an offset past it; message
 //! ids count up per chat; a sent file gets a file id `getFile` resolves to a path its bytes
-//! are downloaded from; a file over 20 MB is `file is too big`. Every request is recorded, and
+//! are downloaded from, and is an upload, a file id the fake holds or an http(s) URL, and
+//! never a path on a disk; a file over 20 MB is `file is too big`; a bot with a webhook set
+//! (`setWebhook`, its `certificate` an upload) is refused `getUpdates` with a 409 until
+//! `deleteWebhook`. Every request is recorded, and
 //! a method can be rate limited with a `retry_after`, made to answer a recorded refusal, or the
 //! whole fake taken out of reach.
 
@@ -80,6 +83,23 @@ const METHODS: &[(&str, &[&str], &[&str])] = &[
         &[],
         &["offset", "limit", "timeout", "allowed_updates"],
     ),
+    (
+        "setWebhook",
+        &["url"],
+        &[
+            "certificate",
+            "ip_address",
+            "max_connections",
+            "allowed_updates",
+            "drop_pending_updates",
+            "secret_token",
+        ],
+    ),
+    ("deleteWebhook", &[], &["drop_pending_updates"]),
+    ("getWebhookInfo", &[], &[]),
+    ("getMe", &[], &[]),
+    ("logOut", &[], &[]),
+    ("close", &[], &[]),
     (
         "sendMessage",
         &["chat_id", "text"],
@@ -232,13 +252,29 @@ pub struct Seen {
 }
 
 /// A file Telegram holds: where it is downloaded from, and its bytes or, for one seeded too
-/// big to fetch, only its size.
+/// big to fetch, only its size. `name` is the file name it was uploaded under, `""` for one
+/// seeded.
 #[derive(Debug, Clone)]
 struct StoredFile {
     unique: String,
     path: String,
     size: u64,
     bytes: Vec<u8>,
+    name: String,
+}
+
+/// The webhook a bot has set, as the fake holds it: what `setWebhook` took, the certificate
+/// among it as an upload.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Webhook {
+    pub url: String,
+    /// The bytes of the uploaded `certificate`, if one came.
+    pub certificate: Option<Vec<u8>>,
+    pub ip_address: Option<String>,
+    pub max_connections: Option<i64>,
+    /// The `allowed_updates` as sent.
+    pub allowed_updates: Option<Value>,
+    pub secret_token: Option<String>,
 }
 
 /// A rate limit a test armed on a method.
@@ -263,6 +299,10 @@ struct Store {
     files: HashMap<String, StoredFile>,
     minted: u64,
     reactions: HashMap<(i64, i64), Vec<String>>,
+    /// Whether the reaction on a message was set big.
+    big: HashMap<(i64, i64), bool>,
+    /// The webhook the bot has set, while it has one: `getUpdates` is refused meanwhile.
+    webhook: Option<Webhook>,
     seen: Vec<Seen>,
     dropped: usize,
     invalid: Vec<String>,
@@ -473,6 +513,7 @@ impl FakeTelegram {
                 path: format!("documents/file_{n}.bin"),
                 size: bytes.len() as u64,
                 bytes: bytes.to_vec(),
+                name: String::new(),
             },
         );
     }
@@ -487,6 +528,7 @@ impl FakeTelegram {
                 path: "videos/file_big.mp4".into(),
                 size: FETCH_CAP + 1,
                 bytes: Vec::new(),
+                name: String::new(),
             },
         );
     }
@@ -535,6 +577,20 @@ impl FakeTelegram {
             .get(&(chat, id))
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// Whether the bot's reaction on the message of `id` in `chat` was set big.
+    pub fn reaction_is_big(&self, chat: i64, id: i64) -> bool {
+        lock(&self.store)
+            .big
+            .get(&(chat, id))
+            .copied()
+            .unwrap_or(false)
+    }
+
+    /// The webhook the bot has set, while it has one.
+    pub fn webhook(&self) -> Option<Webhook> {
+        lock(&self.store).webhook.clone()
     }
 
     /// The bytes of the file of `file_id`.
@@ -842,6 +898,35 @@ fn answer(s: &mut Store, raw: &Raw) -> Option<(u16, String, Vec<u8>)> {
 fn dispatch(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
     match method {
         "getUpdates" => get_updates(s, p),
+        "getMe" => Ok(s.template("getMe")),
+        // Nothing the fake holds changes with the bot logged out or closed.
+        "logOut" | "close" => Ok(json!(true)),
+        "setWebhook" => set_webhook(s, p, files),
+        "deleteWebhook" => {
+            if flag(p.get("drop_pending_updates")) {
+                s.pending.clear();
+            }
+            s.webhook = None;
+            Ok(json!(true))
+        }
+        "getWebhookInfo" => {
+            let mut info = s.template("getWebhookInfo");
+            info["pending_update_count"] = json!(s.pending.len());
+            if let Some(w) = &s.webhook {
+                info["url"] = json!(w.url);
+                info["has_custom_certificate"] = json!(w.certificate.is_some());
+                if let Some(ip) = &w.ip_address {
+                    info["ip_address"] = json!(ip);
+                }
+                if let Some(n) = w.max_connections {
+                    info["max_connections"] = json!(n);
+                }
+                if let Some(a) = &w.allowed_updates {
+                    info["allowed_updates"] = a.clone();
+                }
+            }
+            Ok(info)
+        }
         "sendMessage" => send_message(s, p),
         "setMessageReaction" => set_reaction(s, p),
         "editMessageText" => edit_text(s, p),
@@ -872,8 +957,44 @@ fn dispatch(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFi
     }
 }
 
-/// Confirm every update below `offset`, and answer up to `limit` of the rest.
+/// A boolean parameter: a JSON `true`, or a form's `true`.
+fn flag(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s == "true",
+        _ => false,
+    }
+}
+
+/// Set the webhook, or with an empty `url` remove it. The `certificate` comes as an upload.
+fn set_webhook(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let url = text(&p["url"]).unwrap_or_default();
+    if !url.is_empty() && !url.starts_with("https://") {
+        return Err(s.refusal("webhook_not_https"));
+    }
+    if flag(p.get("drop_pending_updates")) {
+        s.pending.clear();
+    }
+    s.webhook = (!url.is_empty()).then(|| Webhook {
+        url,
+        certificate: files
+            .iter()
+            .find(|f| f.field == "certificate")
+            .map(|f| f.bytes.clone()),
+        ip_address: p.get("ip_address").and_then(text),
+        max_connections: p.get("max_connections").and_then(int),
+        allowed_updates: p.get("allowed_updates").map(structured),
+        secret_token: p.get("secret_token").and_then(text),
+    });
+    Ok(json!(true))
+}
+
+/// Confirm every update below `offset`, and answer up to `limit` of the rest. While the bot has
+/// a webhook, Telegram refuses it.
 fn get_updates(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    if s.webhook.is_some() {
+        return Err(s.refusal("conflict_webhook"));
+    }
     if let Some(offset) = p.get("offset").and_then(int) {
         s.confirmed = s.confirmed.max(offset);
         s.pending.retain(|(id, _)| *id >= offset);
@@ -952,6 +1073,23 @@ fn send_message(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     Ok(m)
 }
 
+/// Hold a new file of the kind of `field`, under a minted id: its id and its unique id.
+fn keep(s: &mut Store, field: &str, bytes: Vec<u8>, name: &str) -> (String, String) {
+    let (file_id, unique) = s.mint_file(field);
+    let path = format!("{field}s/file_{}", s.minted);
+    s.files.insert(
+        file_id.clone(),
+        StoredFile {
+            unique: unique.clone(),
+            path,
+            size: bytes.len() as u64,
+            bytes,
+            name: name.to_string(),
+        },
+    );
+    (file_id, unique)
+}
+
 fn send_file(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
     let field = file_field(method).unwrap_or("document");
     let chat = s.chat(&p["chat_id"])?;
@@ -960,26 +1098,50 @@ fn send_file(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenF
         let why = format!("a caption of {} UTF-16 units", utf16_len(&caption));
         return Err(s.invalid(method, "caption_too_long", &why));
     }
-    let Some(upload) = files.iter().find(|f| f.field == field) else {
-        return Err(s.malformed(method, &format!("`{field}` is not an uploaded file")));
-    };
-    if upload.bytes.len() > UPLOAD_CAP {
-        let why = format!("an upload of {} bytes", upload.bytes.len());
-        return Err(s.invalid(method, "too_large", &why));
-    }
-    let reply = replied(s, method, chat, p)?;
-    let (file_id, unique) = s.mint_file(field);
-    let size = upload.bytes.len() as u64;
-    let path = format!("{field}s/file_{}", s.minted);
-    s.files.insert(
-        file_id.clone(),
-        StoredFile {
-            unique: unique.clone(),
-            path,
-            size,
-            bytes: upload.bytes.clone(),
+    // The file is an upload, a file id Telegram holds, or a URL it fetches: a plain value in a
+    // JSON or form body, never a path on the plugin's disk.
+    let upload = files.iter().find(|f| f.field == field);
+    let given = p.get(field).and_then(text);
+    let reply;
+    let (file_id, unique, size, name) = match (upload, given) {
+        (Some(upload), _) => {
+            if upload.bytes.len() > UPLOAD_CAP {
+                let why = format!("an upload of {} bytes", upload.bytes.len());
+                return Err(s.invalid(method, "too_large", &why));
+            }
+            reply = replied(s, method, chat, p)?;
+            let stored = keep(s, field, upload.bytes.clone(), &upload.filename);
+            (
+                stored.0,
+                stored.1,
+                upload.bytes.len() as u64,
+                upload.filename.clone(),
+            )
+        }
+        (None, Some(url)) if url.starts_with("http://") || url.starts_with("https://") => {
+            reply = replied(s, method, chat, p)?;
+            let last = url.rsplit('/').next().unwrap_or("").to_string();
+            let stored = keep(s, field, Vec::new(), &last);
+            (stored.0, stored.1, 0, last)
+        }
+        (None, Some(id)) => match s.files.get(&id) {
+            Some(f) => {
+                let known = (id.clone(), f.unique.clone(), f.size, f.name.clone());
+                reply = replied(s, method, chat, p)?;
+                known
+            }
+            None if id.starts_with('/') => {
+                return Err(s.malformed(method, &format!("`{field}` is a path on a disk: {id}")));
+            }
+            None => return Err(s.refusal("invalid_file_id")),
         },
-    );
+        (None, None) => {
+            return Err(s.malformed(
+                method,
+                &format!("`{field}` is neither an upload, a file id nor a URL"),
+            ));
+        }
+    };
     let mut m = bot_message(s, method, chat);
     if field == "photo" {
         let mut sizes = m["photo"].as_array().cloned().unwrap_or_default();
@@ -998,7 +1160,7 @@ fn send_file(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenF
         f["file_unique_id"] = json!(unique);
         f["file_size"] = json!(size);
         if field != "voice" {
-            f["file_name"] = json!(upload.filename);
+            f["file_name"] = json!(name);
         }
     }
     if !caption.is_empty() {
@@ -1030,15 +1192,27 @@ fn set_reaction(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     }
     let mut emoji = Vec::new();
     for item in items {
-        if item["type"] != "emoji" {
-            return Err(s.malformed("setMessageReaction", "a reaction whose type is not emoji"));
+        match item["type"].as_str() {
+            Some("emoji") => {
+                let e = item["emoji"].as_str().unwrap_or_default().to_string();
+                if !s.emoji.contains(&e) {
+                    return Err(s.refusal("reaction_invalid"));
+                }
+                emoji.push(e);
+            }
+            Some("custom_emoji") => match item["custom_emoji_id"].as_str() {
+                Some(custom) => emoji.push(format!("custom:{custom}")),
+                None => {
+                    return Err(s.malformed("setMessageReaction", "a custom emoji with no id"));
+                }
+            },
+            Some("paid") => emoji.push("paid".to_string()),
+            _ => {
+                return Err(s.malformed("setMessageReaction", "a reaction of no known type"));
+            }
         }
-        let e = item["emoji"].as_str().unwrap_or_default().to_string();
-        if !s.emoji.contains(&e) {
-            return Err(s.refusal("reaction_invalid"));
-        }
-        emoji.push(e);
     }
+    s.big.insert((chat, id), flag(p.get("is_big")));
     s.reactions.insert((chat, id), emoji);
     Ok(json!(true))
 }

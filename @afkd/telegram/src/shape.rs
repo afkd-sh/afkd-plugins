@@ -20,6 +20,12 @@
 //!   when it is neither an object, as the struct with every field `null` and its required
 //!   enum `Unknown`;
 //! - a required field Telegram left out is an error naming its path, `message.chat.id`.
+//!
+//! [`unshape`] goes the other way, for an argument afkd bound to an action's parameter: an
+//! enum's member is Telegram's word again, a struct is only its fields that are not `null`
+//! (Telegram takes an absent field, not a `null` one), a field-less object's `true` is `{}`,
+//! and a list goes item by item. The schema's `methods` say which method an action is, which
+//! parameters it takes, which of them hold a file and what it gives back.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -31,7 +37,7 @@ const SCHEMA: &str = include_str!("bot_api.json");
 
 /// A type as the manifest writes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Ty {
+pub(crate) enum Ty {
     Int,
     Float,
     Bool,
@@ -43,12 +49,47 @@ enum Ty {
     List(Box<Ty>),
 }
 
-/// One field of a struct: its name, its type and whether it is optional (`T?`).
+/// One field of a struct: its name, its type, whether it is optional (`T?`) and whether it is a
+/// type Telegram gives no fields, which it writes `{}`.
 #[derive(Debug)]
 struct Field {
     name: String,
     ty: Ty,
     optional: bool,
+    fieldless: bool,
+}
+
+/// How an action's parameter that takes a file is sent: a plain `InputFile` is only ever a
+/// path, and an `InputFile or String` is a path or, when it is not one, a file id or a URL.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FileParam {
+    Path,
+    PathOrId,
+}
+
+/// One parameter of an action, after `bot`.
+#[derive(Debug)]
+pub(crate) struct Param {
+    pub(crate) name: String,
+    pub(crate) ty: Ty,
+    /// Set for a parameter that takes a file.
+    pub(crate) file: Option<FileParam>,
+}
+
+/// What an action gives back: its type, and whether Telegram may answer `true` instead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Returns {
+    pub(crate) ty: Ty,
+    pub(crate) optional: bool,
+}
+
+/// An action as the schema has it: the Bot API method it calls, its parameters in the
+/// manifest's order and its result (`None` for an action that gives nothing).
+#[derive(Debug)]
+pub(crate) struct Method {
+    pub(crate) method: String,
+    pub(crate) params: Vec<Param>,
+    pub(crate) returns: Option<Returns>,
 }
 
 /// An enum's words: each member with the word Telegram writes it as, and whether a word that
@@ -64,6 +105,25 @@ struct Schema {
     structs: HashMap<String, Vec<Field>>,
     enums: HashMap<String, EnumDef>,
     plain: HashSet<String>,
+    /// Each action by its lower_snake name.
+    methods: HashMap<String, Method>,
+}
+
+/// The action `name` is, by the schema, or `None` for a name that is no Bot API method.
+pub(crate) fn method(name: &str) -> Result<Option<&'static Method>, String> {
+    Ok(schema()?.methods.get(name))
+}
+
+/// The type the manifest writes as `text`, `list[ReactionType]`: how a test names one.
+#[cfg(test)]
+pub(crate) fn ty_of(text: &str) -> Result<Ty, String> {
+    Ok(parse_ty(text, schema()?)?.0)
+}
+
+/// Every action the schema has, by name.
+#[cfg(test)]
+pub(crate) fn method_names() -> Result<Vec<&'static str>, String> {
+    Ok(schema()?.methods.keys().map(String::as_str).collect())
 }
 
 /// The manifest's type text, `list[Message]?`, as a type and whether it is optional.
@@ -113,6 +173,7 @@ fn read_schema(text: &str) -> Result<Schema, String> {
             .flatten()
             .filter_map(|n| n.as_str().map(str::to_string))
             .collect(),
+        methods: HashMap::new(),
     };
     for (name, def) in object("enums")? {
         let words = def["words"]
@@ -145,9 +206,40 @@ fn read_schema(text: &str) -> Result<Schema, String> {
                 name: field["name"].as_str().unwrap_or("").to_string(),
                 ty,
                 optional,
+                fieldless: field["fieldless"].as_bool().unwrap_or(false),
             });
         }
         schema.structs.insert(name.clone(), out);
+    }
+    for (action, def) in object("methods")? {
+        let mut params = Vec::new();
+        for param in def["params"].as_array().ok_or("a method with no params")? {
+            params.push(Param {
+                name: param["name"].as_str().unwrap_or("").to_string(),
+                ty: parse_ty(param["type"].as_str().unwrap_or(""), &schema)?.0,
+                file: match param["file"].as_str() {
+                    Some("path") => Some(FileParam::Path),
+                    Some("path_or_id") => Some(FileParam::PathOrId),
+                    Some(other) => return Err(format!("`{action}` has a file of kind `{other}`")),
+                    None => None,
+                },
+            });
+        }
+        let returns = match def["returns"].as_str() {
+            Some(text) => {
+                let (ty, optional) = parse_ty(text, &schema)?;
+                Some(Returns { ty, optional })
+            }
+            None => None,
+        };
+        schema.methods.insert(
+            action.clone(),
+            Method {
+                method: def["method"].as_str().unwrap_or("").to_string(),
+                params,
+                returns,
+            },
+        );
     }
     Ok(schema)
 }
@@ -163,8 +255,93 @@ pub(crate) fn shape(ty: &str, raw: &Value) -> Result<Value, String> {
     value(schema, &Ty::Struct(ty.to_string()), raw, &mut path)
 }
 
+/// `raw`, what Telegram answered a method with, as the value of the type `ty` it gives back: a
+/// struct's name, or a list of them.
+pub(crate) fn shape_as(ty: &Ty, raw: &Value) -> Result<Value, String> {
+    value(schema()?, ty, raw, &mut Vec::new())
+}
+
+/// The argument `value` afkd bound to a parameter of the manifest type `ty`, as the JSON Telegram
+/// takes: an enum's member is Telegram's word, a struct holds only its fields that are not
+/// `null`, a field-less one's `true` is `{}` (and its `false` nothing), and a list is each of its
+/// items so.
+pub(crate) fn unshape(ty: &Ty, value: &Value) -> Result<Value, String> {
+    unshaped(schema()?, ty, value, &mut Vec::new())
+}
+
+fn unshaped(
+    schema: &Schema,
+    ty: &Ty,
+    raw: &Value,
+    path: &mut Vec<String>,
+) -> Result<Value, String> {
+    let wrong = |path: &[String], what: &str| Err(format!("{} is not {what}", at(path)));
+    match ty {
+        Ty::Int | Ty::Float | Ty::Bool | Ty::Str => Ok(raw.clone()),
+        Ty::Enum(name) => {
+            let Value::String(member) = raw else {
+                return wrong(path, "a word");
+            };
+            match schema.enums[name].words.iter().find(|(m, _)| m == member) {
+                Some((_, word)) => Ok(Value::String(word.clone())),
+                None => Err(format!(
+                    "{} is `{member}`, which is no member of {name}",
+                    at(path)
+                )),
+            }
+        }
+        Ty::List(item) => {
+            let Value::Array(items) = raw else {
+                return wrong(path, "a list");
+            };
+            let mut out = Vec::with_capacity(items.len());
+            for (n, element) in items.iter().enumerate() {
+                path.push(format!("[{n}]"));
+                out.push(unshaped(schema, item, element, path)?);
+                path.pop();
+            }
+            Ok(Value::Array(out))
+        }
+        Ty::Struct(name) => {
+            let Value::Object(object) = raw else {
+                return wrong(path, "an object");
+            };
+            let fields = &schema.structs[name];
+            for key in object.keys() {
+                if !fields.iter().any(|f| &f.name == key) {
+                    path.push(key.clone());
+                    return Err(format!("{} is no field of {name}", at(path)));
+                }
+            }
+            let mut out = Map::new();
+            for field in fields {
+                let Some(raw) = object.get(&field.name).filter(|v| !v.is_null()) else {
+                    continue;
+                };
+                path.push(field.name.clone());
+                if field.fieldless {
+                    match raw {
+                        Value::Bool(true) => {
+                            out.insert(field.name.clone(), Value::Object(Map::new()));
+                        }
+                        Value::Bool(false) => {}
+                        _ => return wrong(path, "a bool"),
+                    }
+                } else {
+                    out.insert(field.name.clone(), unshaped(schema, &field.ty, raw, path)?);
+                }
+                path.pop();
+            }
+            Ok(Value::Object(out))
+        }
+    }
+}
+
 /// Where in the object a problem is: `message.chat.id`, `message.photo[1].width`.
 fn at(path: &[String]) -> String {
+    if path.is_empty() {
+        return "the value".into();
+    }
     let mut out = String::new();
     for part in path {
         if !part.starts_with('[') && !out.is_empty() {
@@ -441,6 +618,154 @@ mod tests {
         assert_eq!(text["text"]["url"], Value::Null);
         let nested = shape("RichTextBold", &json!({"type": "bold", "text": ["a", "b"]})).unwrap();
         assert_eq!(nested["text"]["type"], "Unknown");
+    }
+
+    /// An enum's member is Telegram's word again, whatever it was spelled to be a member.
+    #[test]
+    fn an_enum_member_is_telegrams_word() {
+        let parse_mode = ty_of("ParseMode").unwrap();
+        assert_eq!(
+            unshape(&parse_mode, &json!("Markdown_V2")).unwrap(),
+            "MarkdownV2"
+        );
+        assert_eq!(unshape(&parse_mode, &json!("Html")).unwrap(), "HTML");
+        assert_eq!(
+            unshape(&parse_mode, &json!("Markdown")).unwrap(),
+            "Markdown"
+        );
+        let updates = ty_of("list[UpdateType]").unwrap();
+        assert_eq!(
+            unshape(&updates, &json!(["Message", "Edited_Message"])).unwrap(),
+            json!(["message", "edited_message"])
+        );
+        let e = unshape(&parse_mode, &json!("MarkdownV2")).unwrap_err();
+        assert_eq!(
+            e,
+            "the value is `MarkdownV2`, which is no member of ParseMode"
+        );
+        // A member Telegram never sends as a word of its own is no word to send.
+        let reaction = ty_of("ReactionTypeType").unwrap();
+        assert!(unshape(&reaction, &json!("Unknown")).is_err());
+    }
+
+    /// A struct is only its fields that are not `null`, down through its lists and structs,
+    /// and a field-less field's `true` is `{}`: a `ReplyMarkup` with a button of a game.
+    #[test]
+    fn a_struct_keeps_only_its_non_null_fields_and_a_fieldless_true_is_braces() {
+        let markup = ty_of("ReplyMarkup").unwrap();
+        let button = |extra: Value| {
+            let mut button = json!({"text": "Play", "url": null, "callback_data": null,
+                                    "callback_game": null, "pay": null});
+            for (k, v) in extra.as_object().unwrap() {
+                button[k] = v.clone();
+            }
+            button
+        };
+        let sent = unshape(
+            &markup,
+            &json!({"inline_keyboard": [[button(json!({"callback_game": true})),
+                                         button(json!({"url": "https://example.com",
+                                                       "callback_game": false}))]],
+                    "keyboard": null, "remove_keyboard": null, "force_reply": null}),
+        )
+        .unwrap();
+        assert_eq!(
+            sent,
+            json!({"inline_keyboard": [[
+                {"text": "Play", "callback_game": {}},
+                {"text": "Play", "url": "https://example.com"}]]}),
+            "a field-less field of false is nothing, and a null is no field"
+        );
+    }
+
+    /// A list of structs goes item by item, each with its enum a word.
+    #[test]
+    fn a_list_of_reactions_goes_item_by_item() {
+        let reaction = ty_of("list[ReactionType]").unwrap();
+        let sent = unshape(
+            &reaction,
+            &json!([{"type": "Emoji", "emoji": "👍", "custom_emoji_id": null},
+                    {"type": "Custom_Emoji", "emoji": null, "custom_emoji_id": "5368"}]),
+        )
+        .unwrap();
+        assert_eq!(
+            sent,
+            json!([{"type": "emoji", "emoji": "👍"},
+                   {"type": "custom_emoji", "custom_emoji_id": "5368"}])
+        );
+        assert_eq!(unshape(&reaction, &json!([])).unwrap(), json!([]));
+    }
+
+    /// A value that is not its type, or a field the struct has not, is refused naming where.
+    #[test]
+    fn a_value_that_is_not_its_type_is_refused_naming_its_path() {
+        let reaction = ty_of("list[ReactionType]").unwrap();
+        assert_eq!(
+            unshape(&reaction, &json!([{"type": "Emoji"}, {"typ": "Emoji"}])).unwrap_err(),
+            "[1].typ is no field of ReactionType"
+        );
+        assert_eq!(
+            unshape(&reaction, &json!({"type": "Emoji"})).unwrap_err(),
+            "the value is not a list"
+        );
+        let markup = ty_of("ReplyMarkup").unwrap();
+        assert_eq!(
+            unshape(
+                &markup,
+                &json!({"inline_keyboard": [[{"callback_game": "yes"}]]})
+            )
+            .unwrap_err(),
+            "inline_keyboard[0][0].callback_game is not a bool"
+        );
+    }
+
+    /// Every action has the method it calls, its parameters typed with types the schema has, and
+    /// a file parameter only where it is a `str`.
+    #[test]
+    fn the_methods_read_whole() {
+        let schema = schema().unwrap();
+        assert_eq!(schema.methods.len(), 17);
+        let get = &schema.methods["get_updates"];
+        assert_eq!(get.method, "getUpdates");
+        assert_eq!(
+            get.returns,
+            Some(Returns {
+                ty: Ty::List(Box::new(Ty::Struct("Update".into()))),
+                optional: false
+            })
+        );
+        let edit = &schema.methods["edit_message_text"];
+        assert_eq!(edit.returns.as_ref().map(|r| r.optional), Some(true));
+        assert_eq!(schema.methods["delete_message"].returns, None);
+        let file = |action: &str, param: &str| {
+            schema.methods[action]
+                .params
+                .iter()
+                .find(|p| p.name == param)
+                .and_then(|p| p.file)
+        };
+        assert_eq!(file("set_webhook", "certificate"), Some(FileParam::Path));
+        assert_eq!(file("send_photo", "photo"), Some(FileParam::PathOrId));
+        assert_eq!(file("send_video", "cover"), Some(FileParam::PathOrId));
+        assert_eq!(file("send_message", "text"), None);
+        for (action, method) in &schema.methods {
+            for param in &method.params {
+                let mut ty = &param.ty;
+                while let Ty::List(inner) = ty {
+                    ty = inner;
+                }
+                match ty {
+                    Ty::Struct(of) => assert!(schema.structs.contains_key(of), "{action}: {of}"),
+                    Ty::Enum(of) => assert!(schema.enums.contains_key(of), "{action}: {of}"),
+                    _ => {}
+                }
+                assert!(
+                    param.file.is_none() || param.ty == Ty::Str,
+                    "{action}.{}",
+                    param.name
+                );
+            }
+        }
     }
 
     /// The generator writes every enum's `Unknown` once, and every struct's fields typed with

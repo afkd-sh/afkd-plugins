@@ -8,7 +8,8 @@
 //! - **The manifest** is read by line. Every struct, field, enum and member the rules give is
 //!   there as the rules type it, and the manifest holds no struct, field or enum they do not give.
 //! - **The methods**: a method is done when the manifest has an action named for it in lower_snake
-//!   that takes `bot` first, and then its parameters are Telegram's. Every other method is a line of
+//!   that takes `bot` first, and then its parameters and its `returns` are Telegram's, the result
+//!   read from the sentences of the method's description. Every other method is a line of
 //!   `bot-api/bot-api-pending.txt`, and a line of it is a method of the page that is not done.
 //! - **The generator** finds its two outputs, the manifest block and `src/bot_api.json`, as the
 //!   page gives them.
@@ -179,6 +180,10 @@ struct Method {
     params: Vec<Field>,
     /// The anchors its description says it returns.
     results: Vec<String>,
+    /// The sentences of its description that say it returns something, links marked.
+    sentences: Vec<String>,
+    /// What it gives back, by the rule of [`returns_of`], set once the page is read.
+    returns: Result<Option<String>, String>,
 }
 
 struct Page {
@@ -324,11 +329,13 @@ fn page() -> Page {
             }
             // What it returns: the links of the sentences that say "return".
             let mut results = Vec::new();
+            let mut said = Vec::new();
             let prose = body.split("<blockquote").next().unwrap_or_default();
             for par in inner(prose, "p") {
                 for sentence in sentences(&text(par)) {
                     if sentence.to_lowercase().contains("return") {
                         results.extend(anchors_of(&sentence));
+                        said.push(sentence);
                     }
                 }
             }
@@ -336,6 +343,8 @@ fn page() -> Page {
                 name,
                 params,
                 results,
+                sentences: said,
+                returns: Ok(None),
             });
             continue;
         }
@@ -382,7 +391,51 @@ fn page() -> Page {
             kinds,
         });
     }
+    let types: BTreeSet<&str> = page.types.iter().map(|t| t.name.as_str()).collect();
+    for method in &mut page.methods {
+        method.returns = returns_of(&method.sentences, &page.anchors, &types);
+    }
     page
+}
+
+/// What a method gives back, read from the sentences of its description that say it returns
+/// something, as an afkd type: an object is its type, `Array of X` is `list[X]`, only `True` is
+/// nothing (`None`), and an object or `True` is `T?`. A sentence that names no object and no
+/// `True` (the 429 `close` may return) is not about the result, and a method with no sentence
+/// that is cannot be placed.
+fn returns_of(
+    sentences: &[String],
+    anchors: &BTreeMap<String, String>,
+    types: &BTreeSet<&str>,
+) -> Result<Option<String>, String> {
+    let mut objs: BTreeSet<String> = BTreeSet::new();
+    let (mut array, mut said_true) = (false, false);
+    for sentence in sentences {
+        let found: Vec<&String> = anchors_of(sentence)
+            .iter()
+            .filter_map(|a| anchors.get(a))
+            .filter(|n| types.contains(n.as_str()))
+            .collect();
+        let words = plain(sentence);
+        let true_ = words
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w == "True");
+        if found.is_empty() && !true_ {
+            continue;
+        }
+        objs.extend(found.into_iter().cloned());
+        array |= words.contains("Array of ");
+        said_true |= true_;
+    }
+    let mut objs = objs.into_iter();
+    match (objs.next(), objs.next()) {
+        (_, Some(_)) => Err("it names more than one result".into()),
+        (None, None) if said_true => Ok(None),
+        (None, None) => Err("it says no result".into()),
+        (Some(name), None) if array => Ok(Some(format!("list[{name}]"))),
+        (Some(name), None) if said_true => Ok(Some(format!("{name}?"))),
+        (Some(name), None) => Ok(Some(name)),
+    }
 }
 
 // ---------------------------------------------------------------------------------------
@@ -535,6 +588,9 @@ struct Expected {
     enums: BTreeMap<String, Vec<String>>,
     /// Each method with its parameters: name, afkd type, whether Telegram requires it.
     methods: Vec<(String, Vec<Param3>)>,
+    /// What each method gives back, by its name: an afkd type, `None` for nothing, or why the
+    /// rule cannot place it.
+    returns: BTreeMap<String, Result<Option<String>, String>>,
 }
 
 fn objects(ty: &Ty) -> Vec<String> {
@@ -1014,6 +1070,11 @@ fn expected(page: &mut Page) -> Result<Expected, String> {
                 (m.name.clone(), params)
             })
             .collect(),
+        returns: page
+            .methods
+            .iter()
+            .map(|m| (m.name.clone(), m.returns.clone()))
+            .collect(),
     })
 }
 
@@ -1052,6 +1113,8 @@ struct Param {
 #[derive(Default)]
 struct Action {
     name: String,
+    /// The action's `returns`, `None` for one that gives nothing.
+    returns: Option<String>,
     params: Vec<Param>,
 }
 
@@ -1156,6 +1219,9 @@ fn read_manifest(source: &str) -> Manifest {
                 );
             }
             (At::Action, "name") => man.actions.last_mut().unwrap().name = unquote(value),
+            (At::Action, "returns") => {
+                man.actions.last_mut().unwrap().returns = Some(unquote(value))
+            }
             (At::ActionParam, k) => {
                 let p = man.actions.last_mut().unwrap().params.last_mut().unwrap();
                 match k {
@@ -1275,6 +1341,15 @@ fn methods_differ(want: &Expected, man: &Manifest, pending: &[&str]) -> Vec<Stri
                 "pending `{method}` is done: the manifest has the action `{action}` taking `bot`"
             )),
             (Some(action_), false) => {
+                match &want.returns[method] {
+                    Err(why) => out.push(format!("`{method}`'s result cannot be read: {why}")),
+                    Ok(returns) if *returns != action_.returns => out.push(format!(
+                        "`{action}` returns `{}`, Telegram's result is `{}`",
+                        action_.returns.as_deref().unwrap_or("nothing"),
+                        returns.as_deref().unwrap_or("nothing")
+                    )),
+                    Ok(_) => {}
+                }
                 for (pname, ty, required) in params {
                     match action_.params.iter().find(|p| p.name == *pname) {
                         None => out.push(format!("`{action}` lacks the parameter `{pname}`, want `{ty}`")),
@@ -1433,7 +1508,7 @@ fn a_method_is_done_only_as_an_action_named_for_it_taking_bot_and_is_pending_unt
 #[test]
 fn the_pending_list_checks_catch_a_done_method_and_one_that_is_not() {
     let (_, want) = expected_of_page();
-    let get_me = "[[action]]\nname = \"get_me\"\n\n  [[action.param]]\n  name = \"bot\"\n  type = \"Bot\"\n  required = true\n";
+    let get_me = "[[action]]\nname = \"get_me\"\nreturns = \"BotFullInfo\"\n\n  [[action.param]]\n  name = \"bot\"\n  type = \"Bot\"\n  required = true\n";
     let man = read_manifest(get_me);
     let all: Vec<&str> = want.methods.iter().map(|(n, _)| n.as_str()).collect();
     // `get_me` takes `bot` and is not listed: done.
@@ -1465,6 +1540,44 @@ fn the_pending_list_checks_catch_a_done_method_and_one_that_is_not() {
             .any(|l| l.contains("`get_me.chat_id` is no parameter of `getMe`")),
         "{extra:?}"
     );
+    // A result that is not Telegram's, and one the action leaves out.
+    for (action, found) in [
+        (
+            get_me.replace("BotFullInfo", "User"),
+            "`get_me` returns `User`, Telegram's result is `BotFullInfo`",
+        ),
+        (
+            get_me.replace("returns = \"BotFullInfo\"\n", ""),
+            "`get_me` returns `nothing`, Telegram's result is `BotFullInfo`",
+        ),
+    ] {
+        let wrong = methods_differ(&want, &read_manifest(&action), &rest);
+        assert_eq!(wrong.len(), 1, "{wrong:?}");
+        assert!(wrong[0].contains(found), "{wrong:?}");
+    }
+}
+
+/// The result of a method is read from its sentences by the rule: an object is its type,
+/// `Array of X` a list, only `True` nothing, and an object or `True` is optional.
+#[test]
+fn a_methods_result_is_read_from_its_sentences() {
+    let (_, want) = expected_of_page();
+    let returns = |method: &str| want.returns[method].clone().unwrap();
+    assert_eq!(returns("getMe").as_deref(), Some("BotFullInfo"));
+    assert_eq!(returns("getUpdates").as_deref(), Some("list[Update]"));
+    assert_eq!(returns("sendMessage").as_deref(), Some("Message"));
+    assert_eq!(returns("getFile").as_deref(), Some("File"));
+    assert_eq!(returns("getWebhookInfo").as_deref(), Some("WebhookInfo"));
+    assert_eq!(returns("editMessageText").as_deref(), Some("Message?"));
+    for nothing in [
+        "logOut",
+        "close",
+        "setWebhook",
+        "deleteWebhook",
+        "deleteMessage",
+    ] {
+        assert_eq!(returns(nothing), None, "{nothing}");
+    }
 }
 
 #[test]

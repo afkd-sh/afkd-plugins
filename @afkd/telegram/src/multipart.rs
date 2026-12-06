@@ -1,30 +1,34 @@
 //! A `multipart/form-data` body (RFC 7578), built by hand: the one shape the Bot API takes
-//! a file upload in. ureq sends bytes, not forms, and a form is three parts here — the
-//! chat, a caption, the file — so a dependency would be more than the code.
+//! a file upload in. ureq sends bytes, not forms, and a form is a text part per parameter and a
+//! part per file, so a dependency would be more than the code.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// A form's file part: the field it is sent under, the file name Telegram shows, and its
 /// bytes.
-pub(crate) struct FilePart<'a> {
-    pub(crate) field: &'a str,
-    pub(crate) name: &'a str,
-    pub(crate) bytes: &'a [u8],
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FilePart {
+    pub(crate) field: String,
+    pub(crate) name: String,
+    pub(crate) bytes: Vec<u8>,
 }
 
-/// The `Content-Type` header and the body of a form of `fields`, each a text part, then
-/// `file`. The boundary is drawn until it appears in no part, so no byte of the file can end
-/// a part early.
-pub(crate) fn form(fields: &[(&str, &str)], file: &FilePart) -> (String, Vec<u8>) {
+/// The `Content-Type` header and the body of a form of `fields`, each a text part, then each of
+/// `files`. The boundary is drawn until it appears in no part, so no byte of a file can end a
+/// part early.
+pub(crate) fn form(fields: &[(String, String)], files: &[FilePart]) -> (String, Vec<u8>) {
     let boundary = boundary(|b| {
         let delimiter = format!("--{b}");
-        !contains(file.bytes, delimiter.as_bytes())
+        files
+            .iter()
+            .all(|f| !contains(&f.bytes, delimiter.as_bytes()))
             && fields
                 .iter()
                 .all(|(_, v)| !contains(v.as_bytes(), delimiter.as_bytes()))
     });
-    let mut body = Vec::with_capacity(file.bytes.len() + 512);
+    let size: usize = files.iter().map(|f| f.bytes.len()).sum();
+    let mut body = Vec::with_capacity(size + 512);
     for (name, value) in fields {
         body.extend_from_slice(
             format!(
@@ -36,17 +40,20 @@ pub(crate) fn form(fields: &[(&str, &str)], file: &FilePart) -> (String, Vec<u8>
         body.extend_from_slice(value.as_bytes());
         body.extend_from_slice(b"\r\n");
     }
-    body.extend_from_slice(
-        format!(
-            "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\n\
-             Content-Type: application/octet-stream\r\n\r\n",
-            quoted(file.field),
-            quoted(file.name)
-        )
-        .as_bytes(),
-    );
-    body.extend_from_slice(file.bytes);
-    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    for file in files {
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\n\
+                 Content-Type: application/octet-stream\r\n\r\n",
+                quoted(&file.field),
+                quoted(&file.name)
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(&file.bytes);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
     (format!("multipart/form-data; boundary={boundary}"), body)
 }
 
@@ -95,19 +102,27 @@ mod tests {
         bytes
     }
 
+    fn field(name: &str, value: &str) -> (String, String) {
+        (name.to_string(), value.to_string())
+    }
+
+    fn file(field: &str, name: &str, bytes: &[u8]) -> FilePart {
+        FilePart {
+            field: field.into(),
+            name: name.into(),
+            bytes: bytes.to_vec(),
+        }
+    }
+
     #[test]
     fn a_form_parses_back_part_by_part_with_the_exact_bytes() {
         let bytes = awkward_bytes();
         let (content_type, body) = form(
             &[
-                ("chat_id", "-1001234567890"),
-                ("caption", "デプロイ log — \"full\" ✓"),
+                field("chat_id", "-1001234567890"),
+                field("caption", "デプロイ log — \"full\" ✓"),
             ],
-            &FilePart {
-                field: "document",
-                name: "deploy \"prod\".log",
-                bytes: &bytes,
-            },
+            &[file("document", "deploy \"prod\".log", &bytes)],
         );
         let parts = parse(&content_type, &body).unwrap();
         assert_eq!(parts.len(), 3);
@@ -126,18 +141,40 @@ mod tests {
         assert_eq!(parts[2].bytes, bytes, "the file's bytes, exactly");
     }
 
+    /// Several files go in one form, each under its own field and name, in order.
+    #[test]
+    fn a_form_holds_several_files() {
+        let bytes = awkward_bytes();
+        let (content_type, body) = form(
+            &[field("chat_id", "42")],
+            &[
+                file("video", "a.mp4", &bytes),
+                file("thumbnail", "t.jpg", b"\xff\xd8\r\n"),
+                file("cover", "c.jpg", b""),
+            ],
+        );
+        let parts = parse(&content_type, &body).unwrap();
+        let seen: Vec<(&str, Option<&str>, &[u8])> = parts
+            .iter()
+            .map(|p| (p.name.as_str(), p.filename.as_deref(), p.bytes.as_slice()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("chat_id", None, b"42".as_slice()),
+                ("video", Some("a.mp4"), bytes.as_slice()),
+                ("thumbnail", Some("t.jpg"), b"\xff\xd8\r\n".as_slice()),
+                ("cover", Some("c.jpg"), b"".as_slice()),
+            ]
+        );
+    }
+
     /// The boundary never appears inside the parts, whatever they hold.
     #[test]
     fn the_boundary_is_absent_from_every_part() {
         let bytes = awkward_bytes();
-        let (content_type, body) = form(
-            &[("chat_id", "42")],
-            &FilePart {
-                field: "photo",
-                name: "a.png",
-                bytes: &bytes,
-            },
-        );
+        let (content_type, body) =
+            form(&[field("chat_id", "42")], &[file("photo", "a.png", &bytes)]);
         let boundary = content_type.split("boundary=").nth(1).unwrap();
         assert!(!contains(&bytes, boundary.as_bytes()));
         // The delimiter shows up exactly once per part, and once to close.
