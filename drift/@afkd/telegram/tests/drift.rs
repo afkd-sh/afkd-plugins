@@ -1241,8 +1241,9 @@ ops :: service(telegram) {{
 "#
         )
     };
-    // The seven actions this release replaced are undeclared now, and the refusal lists the
-    // ones it has, `download_file` among them.
+    // The seven actions this release replaced are undeclared now, and the refusal hints at the
+    // ones it has: afkd lists them alphabetically and cuts the hint short, so only the first
+    // few, `delete_message` and `download_file` among them, are held to show.
     for old in [
         "send",
         "send_file",
@@ -1260,8 +1261,10 @@ ops :: service(telegram) {{
             "the refusal names the action and the plugin as the file imports it:\n{report}"
         );
         assert!(
-            report.contains("download_file") && report.contains("send_message"),
-            "and lists the actions it has:\n{report}"
+            report.contains("its actions are")
+                && report.contains("delete_message")
+                && report.contains("download_file"),
+            "and hints at the actions it has:\n{report}"
         );
     }
 
