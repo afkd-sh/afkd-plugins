@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # react.py — set the bot's reaction to the message the run works.
 #
-# The skill's half of the plugin's `react`: it sets the bot's reaction to the message the run
-# was handed, or to --message, to its one argument, one of Telegram's reaction emoji (👍 👌 👀
+# It sets the bot's reaction (`setMessageReaction`) to the message the run was handed, or
+# to --message, to its one argument, one of Telegram's reaction emoji (👍 👌 👀
 # 🔥 🎉 ❤), or takes it off with "". Telegram refuses any other emoji with REACTION_INVALID,
 # which it passes on. It reads TELEGRAM_BOT_TOKEN, TELEGRAM_API_URL, TELEGRAM_CHAT_ID and
 # TELEGRAM_MESSAGE_ID, and exits 1 naming any failure.

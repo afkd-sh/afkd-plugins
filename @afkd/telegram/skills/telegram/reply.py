@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # reply.py — reply to the message the run works.
 #
-# The skill's half of the plugin's `reply`: it sends its one argument, verbatim, as a reply
+# It sends its one argument, verbatim, as a reply (`sendMessage` with `reply_parameters`)
 # to the message the run was handed, or to --message, in its chat. It is split as send.py
 # splits a text, and only the first part replies. It prints the id of every message it sent.
 # It reads TELEGRAM_BOT_TOKEN, TELEGRAM_API_URL, TELEGRAM_CHAT_ID and TELEGRAM_MESSAGE_ID. It

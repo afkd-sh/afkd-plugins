@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # send.py — send a text to the run's Telegram chat.
 #
-# The skill's half of the plugin's `send`: it sends its one argument, verbatim, to the chat
-# the run works in, or to --chat-id. A text over Telegram's 4096 UTF-16 units goes as several
+# It sends its one argument, verbatim, to the chat the run works in, or to --chat-id, as the
+# Bot API's `sendMessage` does. A text over Telegram's 4096 UTF-16 units goes as several
 # messages, each cut after a newline where it can be, and a 429 is waited out. It prints the
 # id of every message it sent, so a later edit.py or delete.py can name one. It reads
 # TELEGRAM_BOT_TOKEN, TELEGRAM_API_URL and TELEGRAM_CHAT_ID. It refuses SKILL.md's placeholder

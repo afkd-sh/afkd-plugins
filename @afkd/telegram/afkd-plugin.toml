@@ -1,25 +1,9 @@
 name = "@afkd/telegram"
-version = "0.6.0"
+version = "0.7.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
 exec = "afkd-telegram"
-
-# The bot's credential for a call made outside a `service(telegram)`, read from
-# `plugins/@afkd/telegram.afk`: an interval service's `telegram.send`, say. Neither is
-# required, so a config that imports the plugin and only runs a `service(telegram)` needs no
-# file; a call that finds no token in either place is refused, naming the file. The Bot API
-# types below and `telegram.Bot` are Telegram's own; this setting and these actions stay
-# until the release that makes every Bot API method an action takes `telegram.Bot` instead.
-[[config.setting]]
-name = "token"
-doc = "The bot's token, for a call made outside a service"
-type = "str"
-
-[[config.setting]]
-name = "base_url"
-doc = "The Telegram API address, when not the public one"
-type = "str"
 
 # The one kind, `service(telegram)` in a config: messages to the bot, one per run, each
 # passed as the Bot API `Update` that carries it (`telegram.Update`) and confirmed to
@@ -109,139 +93,26 @@ claims = true
     name = "outcome"
     type = "afkd.Outcome"
 
-# The calls a config makes. A chat is its id as a string, or `@channel` where Telegram takes
-# one; a file is a Telegram file id; a message is the Bot API `Message` an update holds
-# (`update.message`) or a call gave back. None is queued: each is done now or refused, and a
-# 429 is waited out while the wait fits the call.
+# The calls a config makes: every Bot API method is an action named for it in lower_snake and
+# taking `bot` first, written below between the `@bot-api` marks by the generator, and
+# `download_file`, which the Bot API has no method for. None is queued: each is done now or
+# refused, and a 429 is waited out while the wait fits the call.
 
-# A text sent to `chat`. A text over Telegram's 4096 is sent as several messages, each cut
-# after a newline where it can be, and the last one is the message given back.
-[[action]]
-name = "send"
-doc = "Sends a text to a chat, split when over Telegram's limit"
-returns = "Message"
-
-  [[action.param]]
-  name = "chat"
-  doc = "The chat's id, or @channel"
-  type = "str"
-  required = true
-
-  [[action.param]]
-  name = "text"
-  doc = "The text to send"
-  type = "str"
-  required = true
-
-# The file at the absolute path `path` sent to `chat` as `kind`, with `caption` under it.
-# A caption over 1024 is refused, as is a file over 50 MB, or a photo over 10 MB.
-[[action]]
-name = "send_file"
-doc = "Sends a file to a chat, with a caption under it"
-returns = "Message"
-
-  [[action.param]]
-  name = "chat"
-  doc = "The chat's id, or @channel"
-  type = "str"
-  required = true
-
-  [[action.param]]
-  name = "path"
-  doc = "The absolute path of the file to send"
-  type = "str"
-  required = true
-
-  [[action.param]]
-  name = "kind"
-  doc = "How Telegram shows the file"
-  type = "enum"
-  values = ["Document", "Photo", "Video", "Audio", "Voice"]
-  named_only = true
-  default = "Document"
-
-  [[action.param]]
-  name = "caption"
-  doc = "The text under the file, up to 1024 characters"
-  type = "str"
-  named_only = true
-  default = ""
-
-# A text sent to the message's chat as a reply to it, split as `send` splits; only the
-# first part replies, and the last is the message given back.
-[[action]]
-name = "reply"
-doc = "Replies to a message in its chat, split as send splits"
-returns = "Message"
-
-  [[action.param]]
-  name = "message"
-  doc = "The message to reply to"
-  type = "Message"
-  required = true
-
-  [[action.param]]
-  name = "text"
-  doc = "The text of the reply"
-  type = "str"
-  required = true
-
-# The bot's reaction to the message set to `emoji`, one of Telegram's reaction emoji
-# (👍 👌 👀 🔥 🎉 ❤), or taken off with "".
-[[action]]
-name = "react"
-doc = "Sets the bot's reaction to a message, or takes it off"
-
-  [[action.param]]
-  name = "message"
-  doc = "The message to react to"
-  type = "Message"
-  required = true
-
-  [[action.param]]
-  name = "emoji"
-  doc = "One of Telegram's reaction emoji, or empty to take it off"
-  type = "str"
-  required = true
-
-# The text of a message the bot sent replaced with `text`, or its caption when it carries
-# a file. Never split: a text over 4096, or a caption over 1024, is refused.
-[[action]]
-name = "edit"
-doc = "Replaces the text, or the caption, of a message the bot sent"
-
-  [[action.param]]
-  name = "message"
-  doc = "The message to edit"
-  type = "Message"
-  required = true
-
-  [[action.param]]
-  name = "text"
-  doc = "The new text, never split"
-  type = "str"
-  required = true
-
-# The message deleted.
-[[action]]
-name = "delete"
-doc = "Deletes a message"
-
-  [[action.param]]
-  name = "message"
-  doc = "The message to delete"
-  type = "Message"
-  required = true
-
-# The file of Telegram file id `file` written to the absolute path `to`, whose directory
+# The bytes a `File`'s `file_path` names, written to the absolute path `to`, whose directory
 # must exist. Telegram hands a bot files of up to 20 MB.
 [[action]]
-name = "fetch_file"
-doc = "Saves a Telegram file to a path"
+name = "download_file"
+doc = "Saves the file a File's file_path names to a path"
 
   [[action.param]]
-  name = "file"
-  doc = "The Telegram file id"
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "file_path"
+  doc = "The file_path get_file gave back"
   type = "str"
   required = true
 
@@ -12172,6 +12043,1060 @@ name = "SendMediaGroupMedia"
   [[struct.field]]
   name = "supports_streaming"
   type = "bool?"
+
+# The Bot API's own methods, one action each, named in lower_snake: every one the page
+# has but the ones `bot-api-pending.txt` still lists.
+
+[[action]]
+name = "get_updates"
+doc = "Use this method to receive incoming updates using long polling (wiki)"
+returns = "list[Update]"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "offset"
+  doc = "Identifier of the first update to be returned"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "limit"
+  doc = "Limits the number of updates to be retrieved"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "timeout"
+  doc = "Timeout in seconds for long polling"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "allowed_updates"
+  doc = "A JSON-serialized list of the update types you want your bot to receive"
+  type = "list[UpdateType]"
+  named_only = true
+
+[[action]]
+name = "set_webhook"
+doc = "Use this method to specify a URL and receive incoming updates via an outgoing we"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "url"
+  doc = "HTTPS URL to send updates to"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "certificate"
+  doc = "Upload your public key certificate so that the root certificate in use can be ch"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "ip_address"
+  doc = "The fixed IP address which will be used to send webhook requests instead of the"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "max_connections"
+  doc = "The maximum allowed number of simultaneous HTTPS connections to the webhook for"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "allowed_updates"
+  doc = "A JSON-serialized list of the update types you want your bot to receive"
+  type = "list[UpdateType]"
+  named_only = true
+
+  [[action.param]]
+  name = "drop_pending_updates"
+  doc = "Pass True to drop all pending updates"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "secret_token"
+  doc = "A secret token to be sent in a header “X-Telegram-Bot-Api-Secret-Token” in every"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "delete_webhook"
+doc = "Use this method to remove webhook integration if you decide to switch back to ge"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "drop_pending_updates"
+  doc = "Pass True to drop all pending updates"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "get_webhook_info"
+doc = "Use this method to get the current webhook status"
+returns = "WebhookInfo"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+[[action]]
+name = "get_me"
+doc = "A simple method for testing your bot's authentication token"
+returns = "BotFullInfo"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+[[action]]
+name = "log_out"
+doc = "Use this method to log out from the cloud Bot API server before launching the bo"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+[[action]]
+name = "close"
+doc = "Use this method to close the bot instance before moving it from one local server"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+[[action]]
+name = "send_message"
+doc = "Use this method to send text messages"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "text"
+  doc = "Text of the message to be sent, 1-4096 characters after entities parsing"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the message text"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "entities"
+  doc = "A JSON-serialized list of special entities that appear in message text, which ca"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "link_preview_options"
+  doc = "Link preview generation options for the message"
+  type = "LinkPreviewOptions"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_photo"
+doc = "Use this method to send photos"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "photo"
+  doc = "Photo to send"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "Photo caption (may also be used when resending photos by file_id), 0-1024 charac"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the photo caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "show_caption_above_media"
+  doc = "Pass True if the caption must be shown above the message media"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "has_spoiler"
+  doc = "Pass True if the photo needs to be covered with a spoiler animation"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_audio"
+doc = "Use this method to send audio files, if you want Telegram clients to display the"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "audio"
+  doc = "Audio file to send"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "Audio caption, 0-1024 characters after entities parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the audio caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "duration"
+  doc = "Duration of the audio in seconds"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "performer"
+  doc = "Performer"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "title"
+  doc = "Track name"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "thumbnail"
+  doc = "Thumbnail of the file sent"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_document"
+doc = "Use this method to send general files"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "document"
+  doc = "File to send"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "thumbnail"
+  doc = "Thumbnail of the file sent"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "Document caption (may also be used when resending documents by file_id), 0-1024"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the document caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_content_type_detection"
+  doc = "Disables automatic server-side content type detection for files uploaded using m"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_video"
+doc = "Use this method to send video files"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "video"
+  doc = "Video to send"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "duration"
+  doc = "Duration of sent video in seconds"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "width"
+  doc = "Video width"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "height"
+  doc = "Video height"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "thumbnail"
+  doc = "Thumbnail of the file sent"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "cover"
+  doc = "Cover for the video in the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "start_timestamp"
+  doc = "Start timestamp for the video in the message"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "Video caption (may also be used when resending videos by file_id), 0-1024 charac"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the video caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "show_caption_above_media"
+  doc = "Pass True if the caption must be shown above the message media"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "has_spoiler"
+  doc = "Pass True if the video needs to be covered with a spoiler animation"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "supports_streaming"
+  doc = "Pass True if the uploaded video is suitable for streaming"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_voice"
+doc = "Use this method to send audio files, if you want Telegram clients to display the"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "voice"
+  doc = "Audio file to send"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "Voice message caption, 0-1024 characters after entities parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the voice message caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "duration"
+  doc = "Duration of the voice message in seconds"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "set_message_reaction"
+doc = "Use this method to change the chosen reactions on a message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Identifier of the target message"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "reaction"
+  doc = "A JSON-serialized list of reaction types to set on the message"
+  type = "list[ReactionType]"
+  named_only = true
+
+  [[action.param]]
+  name = "is_big"
+  doc = "Pass True to set the reaction with a big animation"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "get_file"
+doc = "Use this method to get basic information about a file and prepare it for downloa"
+returns = "File"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "file_id"
+  doc = "File identifier to get information about"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "edit_message_text"
+doc = "Use this method to edit text, rich and game messages"
+returns = "Message?"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message to b"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "inline_message_id"
+  doc = "Required if chat_id and message_id are not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "text"
+  doc = "New text of the message, 1-4096 characters after entity parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the message text"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "entities"
+  doc = "A JSON-serialized list of special entities that appear in message text, which ca"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "link_preview_options"
+  doc = "Link preview generation options for the message"
+  type = "LinkPreviewOptions"
+  named_only = true
+
+  [[action.param]]
+  name = "rich_message"
+  doc = "New rich content of the message"
+  type = "InputRichMessage"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for an inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "delete_message"
+doc = "Use this method to delete a message, including service messages, with the follow"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Identifier of the message to delete"
+  type = "int"
+  named_only = true
+  required = true
 
 # The update a `service(telegram)` claims, Telegram's own `Update`: its id is the
 # update_id and its key `telegram:<bot id>/<update_id>`.

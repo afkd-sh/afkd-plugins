@@ -1,11 +1,10 @@
-//! Read the plugin's two settings blocks: the `message` kind's, as afkd lowers it to JSON in
-//! `hello`, into a [`MessageConfig`]; and the plugin's own settings file, as a child started
-//! for one call gets it, into the [`Credentials`] that call is made with.
+//! Read the `message` kind's settings block, as afkd lowers it to JSON in `hello`, into a
+//! [`MessageConfig`], and say what a request reaches the Bot API with ([`Credentials`]). The
+//! plugin has no settings of its own: an action's `bot` is an argument of the call.
 //!
-//! afkd has already typed both against the manifest: every key is one it declares, `token`
-//! and `chats` are present in a service, and each value is of its declared type. What is left
-//! here is what a manifest cannot say: a token or a chat list that is empty, and a call made
-//! where no token is written at all.
+//! afkd has already typed the block against the manifest: every key is one it declares,
+//! `token` and `chats` are present in a service, and each value is of its declared type. What
+//! is left here is what a manifest cannot say: a token or a chat list that is empty.
 //!
 //! The lowering (afkd's `plugintrigger::settings_json`): a scalar is a string, and a
 //! `list[…]` is an array — of the one item, or holding the array of several.
@@ -61,15 +60,6 @@ pub(crate) const SETTINGS: &[Declared] = &[
     ("base_url", "str", &[]),
 ];
 
-/// The plugin's own settings, its `[config]`, as the manifest declares them: neither
-/// required, so a config that imports the plugin needs no file.
-#[cfg(test)]
-pub(crate) const CONFIG_SETTINGS: &[Declared] = &[("token", "str", &[]), ("base_url", "str", &[])];
-
-/// The sentence refusing a call that finds no token.
-pub(crate) const NO_TOKEN: &str =
-    "no bot token: set token in plugins/@afkd/telegram.afk, or call from a service(telegram)";
-
 /// Read the lowered `settings` into a [`MessageConfig`], or say which setting it cannot use.
 pub(crate) fn message_config(settings: &Value) -> Result<MessageConfig, String> {
     let empty = Map::new();
@@ -103,17 +93,20 @@ pub(crate) fn message_config(settings: &Value) -> Result<MessageConfig, String> 
     })
 }
 
-/// The credentials a call made by a child started for it reaches Telegram with: the
-/// plugin's settings file's `token` and `base_url`, or [`NO_TOKEN`].
-pub(crate) fn call_credentials(settings: Option<&Value>) -> Result<Credentials, String> {
-    let empty = Map::new();
-    let settings = settings.and_then(Value::as_object).unwrap_or(&empty);
-    let token = scalar(settings, "token")
+/// The credentials the `telegram.Bot` an action was called with names: its `token`, which
+/// must not be empty, and its `base_url`, Telegram's when it is left out.
+pub(crate) fn bot_credentials(bot: Option<&Value>) -> Result<Credentials, String> {
+    let bot = match bot {
+        Some(Value::Object(bot)) => bot,
+        Some(_) => return Err("parameter bot must be a telegram.Bot".into()),
+        None => return Err("parameter bot is required".into()),
+    };
+    let token = scalar(bot, "token")
         .filter(|t| !t.is_empty())
-        .ok_or(NO_TOKEN)?;
+        .ok_or("bot.token is empty: a call needs the bot's token, as BotFather gave it")?;
     Ok(Credentials {
         token,
-        base_url: base_url(settings),
+        base_url: base_url(bot),
     })
 }
 
@@ -204,14 +197,23 @@ mod tests {
     }
 
     #[test]
-    fn a_call_reads_the_settings_file_or_names_it() {
-        let creds = call_credentials(Some(&json!({"token": "t", "base_url": "http://x"}))).unwrap();
+    fn a_bot_names_its_token_and_its_base_url() {
+        let creds =
+            bot_credentials(Some(&json!({"token": "t:s", "base_url": "http://x"}))).unwrap();
         assert_eq!(
             (creds.token.as_str(), creds.base_url.as_str()),
-            ("t", "http://x")
+            ("t:s", "http://x")
         );
-        for settings in [None, Some(json!({})), Some(json!({"token": ""}))] {
-            assert_eq!(call_credentials(settings.as_ref()).unwrap_err(), NO_TOKEN);
+        let creds = bot_credentials(Some(&json!({"token": "t:s"}))).unwrap();
+        assert_eq!(creds.base_url, TELEGRAM_BASE, "Telegram's, when left out");
+        for (bot, said) in [
+            (Some(json!({"token": ""})), "bot.token is empty"),
+            (Some(json!({"base_url": "http://x"})), "bot.token is empty"),
+            (Some(json!("t:s")), "parameter bot must be a telegram.Bot"),
+            (None, "parameter bot is required"),
+        ] {
+            let e = bot_credentials(bot.as_ref()).unwrap_err();
+            assert!(e.starts_with(said), "{bot:?}: {e}");
         }
     }
 

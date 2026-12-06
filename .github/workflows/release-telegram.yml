@@ -146,10 +146,9 @@ jobs:
           # words to Ada_Case: this manifest writes `Document`, `Photo` and the other kinds,
           # and an older afkd sends and reads the lower-case words (0.2.714 made the unit
           # brief the folder `task/`, where this plugin's brief, `task/README.md`, is framed,
-          # 0.2.644 was the first that reads its settings from `plugins/@afkd/telegram.afk`,
-          # 0.2.575 the first whose plugin action gives back the handle it made, as `send`,
-          # `send_file` and `reply` do, 0.2.414 filled in `{platform}`, and 0.2.241 brought the
-          # handle fields a claim carries).
-          printf '`afk install @afkd/telegram`, or `afk update @afkd/telegram` if you already have it.\n\nA finished static binary for x86_64 and aarch64 Linux: nothing is built on your host.\n\nNeeds afkd 0.2.869 or newer (the Bot API types, as structs and enums that nest and refer to themselves, which this manifest declares; a plugin'\''s enum words in Ada_Case; the unit brief as the folder task/, with its task/README.md; its settings read from plugins/@afkd/telegram.afk; an action that returns a handle; the platform archive, no build step; the handle fields a claim carries, handle types and slot signatures, plugin protocol 2).\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
+          # 0.2.575 the first whose plugin action gives back the handles it made, as
+          # `get_updates` does with its `list[Update]`, 0.2.414 filled in `{platform}`, and
+          # 0.2.241 brought the handle fields a claim carries).
+          printf '`afk install @afkd/telegram`, or `afk update @afkd/telegram` if you already have it.\n\nA finished static binary for x86_64 and aarch64 Linux: nothing is built on your host.\n\nNeeds afkd 0.2.869 or newer (the Bot API types, as structs and enums that nest and refer to themselves, which this manifest declares; a plugin'\''s enum words in Ada_Case; the unit brief as the folder task/, with its task/README.md; an action, get_updates, that returns a list of handles; the platform archive, no build step; the handle fields a claim carries, handle types and slot signatures, plugin protocol 2).\n\nCut from %s.\n' "$GITHUB_SHA" > notes.md
           gh release delete telegram --yes --cleanup-tag || true
           gh release create telegram --target "$GITHUB_SHA" --title "@afkd/telegram $version" --notes-file notes.md $assets

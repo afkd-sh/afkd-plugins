@@ -1,166 +1,172 @@
-//! The **action vocabulary** a config calls: the decode of one `call` request into what it
-//! asks for, and the doing of it on the Bot API.
+//! The **action vocabulary** a config calls: the decode of one `call` request into the Bot API
+//! method it makes, and the doing of it.
 //!
-//! Each call — `telegram.send(chat, "klart")`, `telegram.edit(update.message, "klart nu")` —
-//! crosses as one `call`, its arguments already bound and typed against the manifest. A
-//! message is the Bot API's `Message` struct, the one an update holds or a send gave back,
-//! and its `message_id` and `chat.id` name the message ([`target`]).
+//! Every action is a Bot API method (`telegram.send_message(bot, chat_id=…, text=…)`), or
+//! `download_file`, which the Bot API has no method for. A call crosses as one `call`, its
+//! arguments already bound and typed against the manifest, and one code path does every method,
+//! from the schema the generator wrote beside the manifest ([`crate::shape`]):
 //!
-//! **Nothing is queued.** `send`, `send_file` and `reply` give back the message Telegram
-//! made, which a queued write could not, so every call is done now or refused, and an
-//! unreachable Telegram is a refusal. A 429 is waited out while its wait fits what is left
-//! of the call's budget ([`patiently`]), else refused with the wait Telegram asked for.
+//! - **`bot`** is the `telegram.Bot` the call is made as: its `token`, which must not be empty,
+//!   and its `base_url`.
+//! - **Each argument present** is turned back into the JSON Telegram takes
+//!   ([`crate::shape::unshape`]): an enum's member is Telegram's word, a struct is its fields
+//!   that are set, a list goes item by item. A parameter left out, or `nil`, is not sent.
+//! - **A file** goes as an upload when the parameter is a plain `InputFile`, always, and when it
+//!   is an `InputFile or String` and the argument is an absolute path; any other argument of
+//!   the latter is a file id or a URL and goes as the plain string it is. An upload is read
+//!   here, whole, and sent under its own file name. One upload makes the body a form, each
+//!   other argument a field and a non-string one JSON-encoded; with none the body is JSON.
+//! - **The result** is Telegram's `result` made the value the action returns: shaped to its
+//!   type, `nil` where an object-or-`True` answers `True`, and for `get_updates` a handle for
+//!   each update, `update_id` its id and `telegram:<bot id>/<update_id>` its key.
+//!
+//! **Nothing is queued.** Every call is done now or refused, and an unreachable Telegram is a
+//! refusal. A 429 is waited out while its wait fits what is left of the call's budget
+//! ([`patiently`]), else refused with the wait Telegram asked for.
 
 use std::path::Path;
 use std::time::Instant;
 
 use serde_json::{Map, Value};
 
-use crate::botapi::{ApiError, BotApi, FileKind, TgMessage, Upload, FETCH_CAP};
+use crate::botapi::{ApiError, Body, BotApi, FETCH_CAP};
 use crate::common::Clock;
-use crate::message::{split_text, utf16_len, CAPTION_CAP, TEXT_CAP};
-use crate::shape::shape;
+use crate::message::{key, Handle};
+use crate::multipart::FilePart;
+use crate::settings::{bot_credentials, Credentials};
+use crate::shape::{self, shape, shape_as, unshape, FileParam, Method, Returns, Ty};
 
-/// The parameter every action on a message takes first: the message, a `telegram.Message`.
-pub(crate) const HANDLE: &str = "message";
-
-/// The actions afkd may `call`, in the order the manifest declares them: what
-/// `manifest.rs`'s test holds `afkd-plugin.toml` to, and [`from_call`] decodes.
-pub(crate) const ACTIONS: &[&str] = &[
-    "send",
-    "send_file",
-    "reply",
-    "react",
-    "edit",
-    "delete",
-    "fetch_file",
-];
-
-/// The actions that give back the message they made: their manifest `returns`.
-pub(crate) const RETURNING: &[&str] = &["send", "send_file", "reply"];
-
-/// Telegram's description when `editMessageText` is asked to edit a message that carries a
-/// file, whose text is its caption.
-const NO_TEXT_TO_EDIT: &str = "Bad Request: there is no text in the message to edit";
-
-/// A message a call acts on: its chat and its id, off the `Message` struct.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Target {
-    pub(crate) chat: String,
-    pub(crate) id: i64,
-}
+/// The one action that is no Bot API method: the bytes a `File`'s `file_path` names, written to
+/// a path.
+pub(crate) const DOWNLOAD_FILE: &str = "download_file";
 
 /// What one decoded `call` asks for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Call {
-    /// A text to a chat, split at Telegram's cap.
-    Send { chat: String, text: String },
-    /// The file at an absolute path to a chat, as `kind`, with a caption unless empty.
-    SendFile {
-        chat: String,
-        path: String,
-        kind: FileKind,
-        caption: String,
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Call {
+    /// The action's name, which every refusal names.
+    pub(crate) action: String,
+    /// The bot it is made as.
+    pub(crate) creds: Credentials,
+    pub(crate) what: What,
+}
+
+/// What a call does.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum What {
+    /// A Bot API method, with its parameters encoded and what it gives back.
+    Method {
+        method: String,
+        body: Body,
+        returns: Option<Returns>,
     },
-    /// A text to the message's chat, the first part replying to it.
-    Reply { to: Target, text: String },
-    /// The bot's reaction to the message set to `emoji`, or taken off with `None`.
-    React { to: Target, emoji: Option<String> },
-    /// The message's text, or its caption, replaced.
-    Edit { to: Target, text: String },
-    /// The message deleted.
-    Delete { to: Target },
-    /// The file of a file id written to an absolute path.
-    FetchFile { file: String, to: String },
+    /// The file `file_path` names, written to the absolute path `to`.
+    Download { file_path: String, to: String },
+}
+
+/// What a call came to.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Done {
+    /// An action that gives nothing.
+    Nothing,
+    /// The value an action gives back, `null` for the `nil` of an object-or-`True`.
+    Value(Value),
+    /// The updates `get_updates` gave, each a handle.
+    Handles(Vec<Handle>),
 }
 
 /// Decode one `call` — the action's name and its arguments by parameter name — into what it
 /// asks for, or the sentence that refuses it.
 ///
-/// afkd binds every argument against the manifest before it sends the call, so a missing or
-/// mistyped argument only comes from a hand-written wire; it is refused rather than guessed
-/// at. An argument the action has no parameter for is ignored, since the wire is additive.
+/// afkd binds every argument against the manifest before it sends the call, so a mistyped one
+/// only comes from a hand-written wire; it is refused rather than guessed at. An argument the
+/// action has no parameter for is ignored, since the wire is additive.
 pub(crate) fn from_call(action: &str, args: &Map<String, Value>) -> Result<Call, String> {
-    let string = |param: &str| string(action, args, param);
-    let target = || target(action, args);
-    Ok(match action {
-        "send" => Call::Send {
-            chat: string("chat")?,
-            text: string("text")?,
+    let def = if action == DOWNLOAD_FILE {
+        None
+    } else {
+        Some(shape::method(action)?.ok_or_else(|| {
+            format!(
+                "no action `{action}`: the actions of @afkd/telegram are the Bot API's methods \
+                 in lower_snake, `send_message`, and `{DOWNLOAD_FILE}`"
+            )
+        })?)
+    };
+    let creds = bot_credentials(args.get("bot")).map_err(|e| format!("{action}: {e}"))?;
+    let what = match def {
+        Some(def) => What::Method {
+            method: def.method.clone(),
+            body: encode(action, def, args)?,
+            returns: def.returns.clone(),
         },
-        "send_file" => Call::SendFile {
-            chat: string("chat")?,
-            path: string("path")?,
-            kind: match args.get("kind") {
-                None => FileKind::Document,
-                Some(_) => {
-                    let word = string("kind")?;
-                    FileKind::from_member(&word).ok_or_else(|| {
-                        format!(
-                            "{action}: parameter kind is `{word}`, not one of {}",
-                            FileKind::ALL.map(FileKind::member).join(", ")
-                        )
-                    })?
-                }
-            },
-            caption: match args.get("caption") {
-                None => String::new(),
-                Some(_) => string("caption")?,
-            },
+        None => What::Download {
+            file_path: string(action, args, "file_path")?,
+            to: string(action, args, "to")?,
         },
-        "reply" => Call::Reply {
-            to: target()?,
-            text: string("text")?,
-        },
-        "react" => Call::React {
-            to: target()?,
-            emoji: Some(string("emoji")?).filter(|e| !e.is_empty()),
-        },
-        "edit" => Call::Edit {
-            to: target()?,
-            text: string("text")?,
-        },
-        "delete" => Call::Delete { to: target()? },
-        "fetch_file" => Call::FetchFile {
-            file: string("file")?,
-            to: string("to")?,
-        },
-        _ => {
-            return Err(format!(
-                "no action `{action}`; @afkd/telegram has {}",
-                ACTIONS.join(", ")
-            ))
-        }
+    };
+    Ok(Call {
+        action: action.to_string(),
+        creds,
+        what,
     })
 }
 
-/// The message `action`'s `Message` argument names: its `message_id` in its `chat.id`.
-fn target(action: &str, args: &Map<String, Value>) -> Result<Target, String> {
-    let message = match args.get(HANDLE) {
-        Some(Value::Object(message)) => message,
-        Some(_) => return Err(format!("{action}: parameter {HANDLE} must be a Message")),
-        None => return Err(format!("{action}: parameter {HANDLE} is required")),
-    };
-    let id = message.get("message_id").and_then(Value::as_i64);
-    let chat = message
-        .get("chat")
-        .and_then(|chat| chat.get("id"))
-        .and_then(Value::as_i64);
-    match (chat, id) {
-        (Some(chat), Some(id)) if id > 0 => Ok(Target {
-            chat: chat.to_string(),
-            id,
-        }),
-        _ => Err(format!(
-            "{action}: parameter {HANDLE} must be a Message with a message_id and a chat.id"
-        )),
+/// The body of the method `action` is, from the arguments it was called with.
+fn encode(action: &str, def: &Method, args: &Map<String, Value>) -> Result<Body, String> {
+    let mut params: Vec<(String, Value)> = Vec::new();
+    let mut files = Vec::new();
+    for param in &def.params {
+        let Some(value) = args.get(&param.name).filter(|v| !v.is_null()) else {
+            continue;
+        };
+        if let Some(kind) = param.file {
+            let Value::String(path) = value else {
+                return Err(format!(
+                    "{action}: parameter {} must be a string",
+                    param.name
+                ));
+            };
+            if kind == FileParam::Path || Path::new(path).is_absolute() {
+                files.push(upload(action, &param.name, path)?);
+                continue;
+            }
+        }
+        let sent = unshape(&param.ty, value)
+            .map_err(|e| format!("{action}: parameter {}: {e}", param.name))?;
+        params.push((param.name.clone(), sent));
     }
+    if files.is_empty() {
+        return Ok(Body::Json(Value::Object(params.into_iter().collect())));
+    }
+    let fields = params
+        .into_iter()
+        .map(|(name, value)| match value {
+            Value::String(text) => (name, text),
+            other => (name, other.to_string()),
+        })
+        .collect();
+    Ok(Body::Form { fields, files })
 }
 
-/// The `Message` struct a message Telegram made is, or the sentence saying it did not read.
-fn made(action: &str, message: &TgMessage) -> Result<Value, String> {
-    shape("Message", &message.raw).map_err(|e| {
-        format!("{action}: the message Telegram sent back does not read as a Message: {e}")
+/// The file at the absolute `path`, read to be sent as the part `param`, or the sentence
+/// refusing it before anything is sent: a relative path, a file that is not there.
+fn upload(action: &str, param: &str, path: &str) -> Result<FilePart, String> {
+    let refuse = |why: String| format!("{action}: parameter {param}: {why}");
+    if !Path::new(path).is_absolute() {
+        return Err(refuse(format!("`{path}` is not an absolute path")));
+    }
+    let meta = std::fs::metadata(path).map_err(|e| refuse(format!("cannot read {path}: {e}")))?;
+    if !meta.is_file() {
+        return Err(refuse(format!("{path} is not a file")));
+    }
+    let bytes = std::fs::read(path).map_err(|e| refuse(format!("cannot read {path}: {e}")))?;
+    let name = Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Ok(FilePart {
+        field: param.to_string(),
+        name,
+        bytes,
     })
 }
 
@@ -193,306 +199,739 @@ fn patiently<T>(
     }
 }
 
-/// Do `call` on `api` before `deadline`: the `Message` it made for a returning action, `None`
-/// for any other, or the sentence refusing it, which names the action.
+/// Do `call` on `api` before `deadline`: what it gives back, or the sentence refusing it, which
+/// names the action.
 pub(crate) fn perform(
     call: &Call,
     api: &dyn BotApi,
     clock: &dyn Clock,
     deadline: Instant,
-) -> Result<Option<Value>, String> {
-    match call {
-        Call::Send { chat, text } => send_text(api, clock, deadline, "send", chat, text, None),
-        Call::SendFile {
-            chat,
-            path,
-            kind,
-            caption,
+) -> Result<Done, String> {
+    let refuse = |why: String| format!("{}: {why}", call.action);
+    match &call.what {
+        What::Method {
+            method,
+            body,
+            returns,
         } => {
-            let upload = read_upload(path, *kind, caption)?;
-            patiently(clock, deadline, || {
-                api.send_file(chat, *kind, &upload, caption)
+            let result = patiently(clock, deadline, || api.call(method, body))
+                .map_err(|e| refuse(e.to_string()))?;
+            given(&call.creds, returns.as_ref(), &result).map_err(refuse)
+        }
+        What::Download { file_path, to } => {
+            download(api, clock, deadline, file_path, to).map_err(refuse)?;
+            Ok(Done::Nothing)
+        }
+    }
+}
+
+/// What a method's `result` comes to as the value its action gives back.
+fn given(creds: &Credentials, returns: Option<&Returns>, result: &Value) -> Result<Done, String> {
+    let Some(returns) = returns else {
+        return Ok(Done::Nothing);
+    };
+    if let Ty::List(item) = &returns.ty {
+        if **item == Ty::Struct("Update".into()) {
+            return handles(creds, result).map(Done::Handles);
+        }
+    }
+    if returns.optional && result == &Value::Bool(true) {
+        return Ok(Done::Value(Value::Null));
+    }
+    shape_as(&returns.ty, result).map(Done::Value).map_err(|e| {
+        format!(
+            "Telegram's answer does not read as a {}: {e}",
+            show(&returns.ty)
+        )
+    })
+}
+
+/// The updates of a `getUpdates` result, each the handle a `service(telegram)` is passed: its id
+/// the `update_id`, its key `telegram:<bot id>/<update_id>`.
+fn handles(creds: &Credentials, result: &Value) -> Result<Vec<Handle>, String> {
+    let Value::Array(updates) = result else {
+        return Err("Telegram's answer does not read as a list[Update]: it is not a list".into());
+    };
+    let bot_id = creds
+        .token
+        .split_once(':')
+        .map(|(id, _)| id)
+        .filter(|id| !id.is_empty())
+        .ok_or("bot.token is not a bot token, so an update has no key: it is the bot's id, a colon and a secret")?;
+    updates
+        .iter()
+        .map(|raw| -> Result<Handle, String> {
+            let id = raw.get("update_id").and_then(Value::as_i64).ok_or(
+                "Telegram's answer does not read as a list[Update]: an update has no update_id",
+            )?;
+            Ok(Handle {
+                id: id.to_string(),
+                key: key(bot_id, id),
+                fields: shape("Update", raw).map_err(|e| {
+                    format!("Telegram's answer does not read as a list[Update]: {e}")
+                })?,
             })
-            .map_err(|e| format!("send_file: {e}"))
-            .and_then(|m| made("send_file", &m))
-            .map(Some)
-        }
-        Call::Reply { to, text } => {
-            send_text(api, clock, deadline, "reply", &to.chat, text, Some(to.id))
-        }
-        Call::React { to, emoji } => patiently(clock, deadline, || {
-            api.set_reaction(&to.chat, to.id, emoji.as_deref())
         })
-        .map(|()| None)
-        .map_err(|e| format!("react: {e}")),
-        Call::Edit { to, text } => edit(api, clock, deadline, to, text).map(|()| None),
-        Call::Delete { to } => patiently(clock, deadline, || api.delete(&to.chat, to.id))
-            .map(|()| None)
-            .map_err(|e| format!("delete: {e}")),
-        Call::FetchFile { file, to } => fetch_file(api, clock, deadline, file, to).map(|()| None),
+        .collect()
+}
+
+/// A type as the manifest writes it, for a sentence.
+fn show(ty: &Ty) -> String {
+    match ty {
+        Ty::Int => "int".into(),
+        Ty::Float => "float".into(),
+        Ty::Bool => "bool".into(),
+        Ty::Str => "str".into(),
+        Ty::Struct(name) | Ty::Enum(name) => name.clone(),
+        Ty::List(item) => format!("list[{}]", show(item)),
     }
 }
 
-/// Send `text` to `chat` as `action` does, split at Telegram's cap, the first part replying
-/// to `reply_to` when given; the last message sent, the newest, is the one given back. A part
-/// refused after others went out says how many did.
-fn send_text(
+/// Write the bytes `file_path` names to the absolute path `to`, whose directory must exist.
+fn download(
     api: &dyn BotApi,
     clock: &dyn Clock,
     deadline: Instant,
-    action: &str,
-    chat: &str,
-    text: &str,
-    reply_to: Option<i64>,
-) -> Result<Option<Value>, String> {
-    let parts = split_text(text, TEXT_CAP).map_err(|e| format!("{action}: {e}"))?;
-    let mut last = None;
-    for (n, part) in parts.iter().enumerate() {
-        let reply_to = reply_to.filter(|_| n == 0);
-        let sent =
-            patiently(clock, deadline, || api.send_message(chat, part, reply_to)).map_err(|e| {
-                match n {
-                    0 => format!("{action}: {e}"),
-                    n => format!("{action}: sent {n} of {} parts, then: {e}", parts.len()),
-                }
-            })?;
-        last = Some(sent);
-    }
-    last.as_ref().map(|m| made(action, m)).transpose()
-}
-
-/// The file at `path`, read to be sent as `kind` under `caption`, or the sentence refusing
-/// it before anything is sent: a relative path, a file that is not there, a caption or a
-/// file over Telegram's cap.
-fn read_upload(path: &str, kind: FileKind, caption: &str) -> Result<Upload, String> {
-    let refuse = |why: String| format!("send_file: {why}");
-    if !Path::new(path).is_absolute() {
-        return Err(refuse(format!("path `{path}` is not absolute")));
-    }
-    let units = utf16_len(caption);
-    if units > CAPTION_CAP {
-        return Err(refuse(format!(
-            "the caption is {units} UTF-16 units, over the {CAPTION_CAP} Telegram takes; a \
-             caption is not cut"
-        )));
-    }
-    let meta = std::fs::metadata(path).map_err(|e| refuse(format!("cannot read {path}: {e}")))?;
-    if !meta.is_file() {
-        return Err(refuse(format!("{path} is not a file")));
-    }
-    if meta.len() > kind.cap() {
-        return Err(refuse(format!(
-            "{path} is {} bytes, over the {} bytes Telegram takes in a {}",
-            meta.len(),
-            kind.cap(),
-            kind.part()
-        )));
-    }
-    let bytes = std::fs::read(path).map_err(|e| refuse(format!("cannot read {path}: {e}")))?;
-    let name = Path::new(path)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    Ok(Upload { name, bytes })
-}
-
-/// Replace the text of the message `to` with `text`, or its caption when it carries a file:
-/// `editMessageText` first, and `editMessageCaption` when Telegram says the message has no
-/// text, since a handle does not say which it has. Never split.
-fn edit(
-    api: &dyn BotApi,
-    clock: &dyn Clock,
-    deadline: Instant,
-    to: &Target,
-    text: &str,
-) -> Result<(), String> {
-    let refuse = |why: String| format!("edit: {why}");
-    if text.trim().is_empty() {
-        return Err(refuse(
-            "the text is empty, and Telegram sends no empty message".into(),
-        ));
-    }
-    let units = utf16_len(text);
-    if units > TEXT_CAP {
-        return Err(refuse(format!(
-            "the text is {units} UTF-16 units, over the {TEXT_CAP} Telegram takes; an edit is \
-             not split"
-        )));
-    }
-    match patiently(clock, deadline, || api.edit_text(&to.chat, to.id, text)) {
-        Err(e) if e.says(NO_TEXT_TO_EDIT) => {
-            if units > CAPTION_CAP {
-                return Err(refuse(format!(
-                    "the message carries a file, and the text is {units} UTF-16 units, over the \
-                     {CAPTION_CAP} a caption holds"
-                )));
-            }
-            patiently(clock, deadline, || api.edit_caption(&to.chat, to.id, text))
-                .map_err(|e| refuse(e.to_string()))
-        }
-        other => other.map_err(|e| refuse(e.to_string())),
-    }
-}
-
-/// Write the file of file id `file` to the absolute path `to`, whose directory must exist.
-fn fetch_file(
-    api: &dyn BotApi,
-    clock: &dyn Clock,
-    deadline: Instant,
-    file: &str,
+    file_path: &str,
     to: &str,
 ) -> Result<(), String> {
-    let refuse = |why: String| format!("fetch_file: {why}");
     let dest = Path::new(to);
     if !dest.is_absolute() {
-        return Err(refuse(format!("`to` is `{to}`, not an absolute path")));
+        return Err(format!("`to` is `{to}`, not an absolute path"));
     }
     if !dest.parent().is_some_and(Path::is_dir) {
-        return Err(refuse(format!("the directory of {to} does not exist")));
+        return Err(format!("the directory of {to} does not exist"));
     }
-    let info =
-        patiently(clock, deadline, || api.get_file(file)).map_err(|e| refuse(e.to_string()))?;
-    let path = info
-        .file_path
-        .ok_or_else(|| refuse("Telegram gave no path to fetch the file from".into()))?;
-    let bytes = patiently(clock, deadline, || api.download(&path, FETCH_CAP))
-        .map_err(|e| refuse(e.to_string()))?;
-    std::fs::write(dest, bytes).map_err(|e| refuse(format!("cannot write {to}: {e}")))
+    if file_path.is_empty() {
+        return Err(
+            "`file_path` is empty: it is the `file_path` of a File that get_file gave".into(),
+        );
+    }
+    let bytes = patiently(clock, deadline, || api.download(file_path, FETCH_CAP))
+        .map_err(|e| e.to_string())?;
+    std::fs::write(dest, bytes).map_err(|e| format!("cannot write {to}: {e}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::botapi::{TgFileInfo, TgUpdate};
     use serde_json::json;
+    use std::cell::RefCell;
+    use std::time::Duration;
 
     fn args(v: Value) -> Map<String, Value> {
         v.as_object().unwrap().clone()
     }
 
-    #[test]
-    fn every_action_decodes_with_its_arguments() {
-        let msg = json!({"message_id": 4711, "date": 1, "text": "hej",
-                         "chat": {"id": -1001234567890_i64, "type": "supergroup",
-                                  "title": null}});
-        let to = Target {
-            chat: "-1001234567890".into(),
-            id: 4711,
-        };
-        assert_eq!(
-            from_call("send", &args(json!({"chat": "@ops", "text": "klart"}))),
-            Ok(Call::Send {
-                chat: "@ops".into(),
-                text: "klart".into()
-            })
-        );
-        assert_eq!(
-            from_call(
-                "send_file",
-                &args(json!({"chat": "42", "path": "/tmp/a.png", "kind": "Photo",
-                             "caption": "ビルド"}))
-            ),
-            Ok(Call::SendFile {
-                chat: "42".into(),
-                path: "/tmp/a.png".into(),
-                kind: FileKind::Photo,
-                caption: "ビルド".into()
-            })
-        );
-        assert_eq!(
-            from_call("send_file", &args(json!({"chat": "42", "path": "/tmp/a"}))),
-            Ok(Call::SendFile {
-                chat: "42".into(),
-                path: "/tmp/a".into(),
-                kind: FileKind::Document,
-                caption: String::new()
-            }),
-            "the manifest's defaults, for a hand-written wire that leaves them out"
-        );
-        assert_eq!(
-            from_call("reply", &args(json!({"message": msg, "text": "ok"}))),
-            Ok(Call::Reply {
-                to: to.clone(),
-                text: "ok".into()
-            })
-        );
-        assert_eq!(
-            from_call("react", &args(json!({"message": msg, "emoji": ""}))),
-            Ok(Call::React {
-                to: to.clone(),
-                emoji: None
-            }),
-            "an empty emoji takes the reaction off"
-        );
-        assert_eq!(
-            from_call("delete", &args(json!({"message": msg}))),
-            Ok(Call::Delete { to })
-        );
-        assert_eq!(
-            from_call("fetch_file", &args(json!({"file": "BQAC", "to": "/tmp/x"}))),
-            Ok(Call::FetchFile {
-                file: "BQAC".into(),
-                to: "/tmp/x".into()
-            })
-        );
+    /// The bot every call is made as.
+    fn bot() -> Value {
+        json!({"token": "7712345678:AAH", "base_url": "http://127.0.0.1:9"})
     }
 
-    #[test]
-    fn a_malformed_call_is_refused_naming_what_is_wrong() {
-        for (action, a, needle) in [
-            (
-                "forward",
-                json!({}),
-                "no action `forward`; @afkd/telegram has send, send_file",
-            ),
-            (
-                "send",
-                json!({"chat": "42"}),
-                "send: parameter text is required",
-            ),
-            (
-                "send",
-                json!({"chat": 42, "text": "x"}),
-                "send: parameter chat must be a string",
-            ),
-            (
-                "send_file",
-                json!({"chat": "1", "path": "/a", "kind": "gif"}),
-                "not one of Document",
-            ),
-            (
-                "send_file",
-                json!({"chat": "1", "path": "/a", "kind": "photo"}),
-                "send_file: parameter kind is `photo`, not one of Document, Photo, Video, Audio, \
-                 Voice",
-            ),
-            (
-                "edit",
-                json!({"text": "x"}),
-                "edit: parameter message is required",
-            ),
-            (
-                "edit",
-                json!({"message": "4711", "text": "x"}),
-                "edit: parameter message must be a Message",
-            ),
-            (
-                "delete",
-                json!({"message": {"message_id": 1}}),
-                "delete: parameter message must be a Message with a message_id and a chat.id",
-            ),
-            (
-                "react",
-                json!({"message": {"message_id": 0, "chat": {"id": 7}}, "emoji": "👍"}),
-                "react: parameter message must be a Message",
-            ),
-        ] {
-            let e = from_call(action, &args(a)).unwrap_err();
-            assert!(e.contains(needle), "{action}: {e}");
+    /// `extra`, a call's arguments, with the bot beside them.
+    fn with_bot(extra: Value) -> Map<String, Value> {
+        let mut all = args(json!({"bot": bot()}));
+        all.extend(extra.as_object().unwrap().clone());
+        all
+    }
+
+    fn decoded(action: &str, extra: Value) -> Call {
+        from_call(action, &with_bot(extra)).unwrap()
+    }
+
+    /// The JSON body a call encodes to.
+    fn json_body(action: &str, extra: Value) -> Value {
+        match decoded(action, extra).what {
+            What::Method {
+                body: Body::Json(body),
+                ..
+            } => body,
+            other => panic!("not a JSON body: {other:?}"),
+        }
+    }
+
+    /// A scratch directory of this process and test, removed on drop.
+    struct Dir(std::path::PathBuf);
+
+    impl Dir {
+        fn new(tag: &str) -> Self {
+            let dir = std::env::temp_dir()
+                .join(format!("afkd-telegram-action-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+
+        fn file(&self, name: &str, bytes: &[u8]) -> String {
+            let path = self.0.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path.to_str().unwrap().to_string()
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
     #[test]
-    fn the_returning_actions_are_among_the_actions() {
-        assert!(RETURNING.iter().all(|a| ACTIONS.contains(a)));
+    fn a_call_names_its_bot_and_its_method() {
+        let call = decoded("send_message", json!({"chat_id": "42", "text": "klart"}));
+        assert_eq!(call.action, "send_message");
+        assert_eq!(call.creds.token, "7712345678:AAH");
+        assert_eq!(call.creds.base_url, "http://127.0.0.1:9");
+        let What::Method {
+            method, returns, ..
+        } = call.what
+        else {
+            panic!("not a method");
+        };
+        assert_eq!(method, "sendMessage");
+        assert_eq!(
+            returns,
+            Some(Returns {
+                ty: Ty::Struct("Message".into()),
+                optional: false
+            })
+        );
+        for (action, method) in [
+            ("get_me", "getMe"),
+            ("log_out", "logOut"),
+            ("close", "close"),
+            ("get_file", "getFile"),
+            ("get_updates", "getUpdates"),
+            ("set_webhook", "setWebhook"),
+            ("delete_webhook", "deleteWebhook"),
+            ("get_webhook_info", "getWebhookInfo"),
+            ("send_photo", "sendPhoto"),
+            ("send_audio", "sendAudio"),
+            ("send_document", "sendDocument"),
+            ("send_video", "sendVideo"),
+            ("send_voice", "sendVoice"),
+            ("set_message_reaction", "setMessageReaction"),
+            ("edit_message_text", "editMessageText"),
+            ("delete_message", "deleteMessage"),
+        ] {
+            let What::Method { method: got, .. } = decoded(action, json!({})).what else {
+                panic!("{action} is not a method");
+            };
+            assert_eq!(got, method, "{action}");
+        }
+    }
+
+    /// An enum, a list, a struct and a struct of structs each go as Telegram writes them, and
+    /// what is `nil` is not sent.
+    #[test]
+    fn every_kind_of_argument_is_encoded_as_telegram_takes_it() {
+        let body = json_body(
+            "send_message",
+            json!({
+                "chat_id": "-1001234567890",
+                "text": "*klart*",
+                "parse_mode": "Markdown_V2",
+                "entities": [{"type": "Bold", "offset": 0, "length": 5, "url": null,
+                              "user": null, "language": null, "custom_emoji_id": null}],
+                "link_preview_options": {"is_disabled": true, "url": null,
+                                         "prefer_small_media": null,
+                                         "prefer_large_media": null, "show_above_text": null},
+                "reply_parameters": {"message_id": 4711, "chat_id": null, "quote": "hej"},
+                "reply_markup": {"inline_keyboard": [[{"text": "Spela", "callback_game": true,
+                                                       "url": null}]]},
+                "disable_notification": true,
+                "message_thread_id": null,
+            }),
+        );
+        assert_eq!(
+            body,
+            json!({
+                "chat_id": "-1001234567890",
+                "text": "*klart*",
+                "parse_mode": "MarkdownV2",
+                "entities": [{"type": "bold", "offset": 0, "length": 5}],
+                "link_preview_options": {"is_disabled": true},
+                "reply_parameters": {"message_id": 4711, "quote": "hej"},
+                "reply_markup": {"inline_keyboard": [[{"text": "Spela", "callback_game": {}}]]},
+                "disable_notification": true,
+            })
+        );
+    }
+
+    #[test]
+    fn a_list_of_update_types_and_a_reaction_are_words_and_objects() {
+        assert_eq!(
+            json_body(
+                "get_updates",
+                json!({"offset": 870000001, "limit": 5,
+                       "allowed_updates": ["Message", "Edited_Message"]})
+            ),
+            json!({"offset": 870000001, "limit": 5,
+                   "allowed_updates": ["message", "edited_message"]})
+        );
+        assert_eq!(
+            json_body(
+                "set_message_reaction",
+                json!({"chat_id": "42", "message_id": 7, "is_big": true,
+                       "reaction": [{"type": "Emoji", "emoji": "👍", "custom_emoji_id": null},
+                                    {"type": "Custom_Emoji", "emoji": null,
+                                     "custom_emoji_id": "5368324170671202286"}]})
+            ),
+            json!({"chat_id": "42", "message_id": 7, "is_big": true,
+                   "reaction": [{"type": "emoji", "emoji": "👍"},
+                                {"type": "custom_emoji",
+                                 "custom_emoji_id": "5368324170671202286"}]})
+        );
+        assert_eq!(
+            json_body("delete_message", json!({"chat_id": "42", "message_id": 7})),
+            json!({"chat_id": "42", "message_id": 7})
+        );
+        assert_eq!(json_body("get_me", json!({})), json!({}));
+        assert_eq!(
+            json_body("delete_webhook", json!({"drop_pending_updates": true})),
+            json!({"drop_pending_updates": true})
+        );
+    }
+
+    /// An `InputFile or String` that is no absolute path is a file id or a URL, sent as the
+    /// plain string it is, in a JSON body.
+    #[test]
+    fn a_file_id_or_a_url_is_a_plain_parameter() {
+        for file in [
+            "AgACAgQAAxkDAAIBPWcS_large",
+            "https://example.com/a/dashboard.png",
+            "relative/a.png",
+        ] {
+            assert_eq!(
+                json_body(
+                    "send_photo",
+                    json!({"chat_id": "42", "photo": file, "caption": "bild"})
+                ),
+                json!({"chat_id": "42", "photo": file, "caption": "bild"}),
+                "{file}"
+            );
+        }
+    }
+
+    /// A path is uploaded under its own name, and every other argument becomes a field, a
+    /// non-string one JSON-encoded.
+    #[test]
+    fn a_path_is_uploaded_and_the_body_becomes_a_form() {
+        let dir = Dir::new("form");
+        let photo = dir.file("dashboard — 監視.png", b"\x89PNG\r\n\x00\xff");
+        let thumb = dir.file("t.jpg", b"\xff\xd8");
+        let What::Method { body, .. } = decoded(
+            "send_photo",
+            json!({"chat_id": "42", "photo": photo, "caption": "bild — ビルド",
+                   "has_spoiler": true, "message_thread_id": 9,
+                   "reply_parameters": {"message_id": 4711},
+                   "parse_mode": "Html"}),
+        )
+        .what
+        else {
+            panic!("not a method");
+        };
+        let Body::Form { fields, files } = body else {
+            panic!("a path makes a form");
+        };
+        let field = |name: &str| {
+            fields
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(field("chat_id"), Some("42"));
+        assert_eq!(field("caption"), Some("bild — ビルド"));
+        assert_eq!(field("has_spoiler"), Some("true"));
+        assert_eq!(field("message_thread_id"), Some("9"));
+        assert_eq!(field("reply_parameters"), Some(r#"{"message_id":4711}"#));
+        assert_eq!(field("parse_mode"), Some("HTML"));
+        assert_eq!(field("photo"), None, "the file is no field");
+        assert_eq!(
+            files,
+            [FilePart {
+                field: "photo".into(),
+                name: "dashboard — 監視.png".into(),
+                bytes: b"\x89PNG\r\n\x00\xff".to_vec()
+            }]
+        );
+
+        // Two files, each under its own parameter, beside a file id.
+        let What::Method { body, .. } = decoded(
+            "send_video",
+            json!({"chat_id": "42", "video": "BAACAgQ", "thumbnail": thumb,
+                   "cover": photo}),
+        )
+        .what
+        else {
+            panic!("not a method");
+        };
+        let Body::Form { fields, files } = body else {
+            panic!("a path makes a form");
+        };
+        assert!(fields.contains(&("video".into(), "BAACAgQ".into())));
+        assert_eq!(
+            files.iter().map(|f| f.field.as_str()).collect::<Vec<_>>(),
+            ["thumbnail", "cover"]
+        );
+    }
+
+    /// A plain `InputFile` is only ever a path.
+    #[test]
+    fn a_certificate_is_always_a_path() {
+        let dir = Dir::new("certificate");
+        let pem = dir.file("public.pem", b"-----BEGIN CERTIFICATE-----\n");
+        let What::Method {
+            body: Body::Form { fields, files },
+            ..
+        } = decoded(
+            "set_webhook",
+            json!({"url": "https://example.com/hook", "certificate": pem,
+                   "allowed_updates": ["Message"], "max_connections": 5}),
+        )
+        .what
+        else {
+            panic!("a certificate makes a form");
+        };
+        assert!(fields.contains(&("url".into(), "https://example.com/hook".into())));
+        assert!(fields.contains(&("allowed_updates".into(), r#"["message"]"#.into())));
+        assert!(fields.contains(&("max_connections".into(), "5".into())));
+        assert_eq!(files[0].name, "public.pem");
+
+        for (certificate, said) in [
+            ("public.pem", "`public.pem` is not an absolute path"),
+            ("/nowhere/public.pem", "cannot read /nowhere/public.pem"),
+        ] {
+            let e = from_call(
+                "set_webhook",
+                &with_bot(json!({"url": "https://example.com/hook", "certificate": certificate})),
+            )
+            .unwrap_err();
+            assert!(
+                e.starts_with("set_webhook: parameter certificate: ") && e.contains(said),
+                "{e}"
+            );
+        }
+        let e = from_call(
+            "set_webhook",
+            &with_bot(json!({"url": "https://example.com/hook",
+                             "certificate": dir.0.to_str().unwrap()})),
+        )
+        .unwrap_err();
+        assert!(e.contains("is not a file"), "{e}");
+    }
+
+    #[test]
+    fn download_file_decodes_its_path_and_its_destination() {
+        let call = decoded(
+            "download_file",
+            json!({"file_path": "documents/file_5.pdf", "to": "/tmp/x.pdf"}),
+        );
+        assert_eq!(
+            call.what,
+            What::Download {
+                file_path: "documents/file_5.pdf".into(),
+                to: "/tmp/x.pdf".into()
+            }
+        );
+        assert_eq!(call.creds.token, "7712345678:AAH");
+    }
+
+    #[test]
+    fn a_malformed_call_is_refused_naming_what_is_wrong() {
+        let bad = |action: &str, a: Value| from_call(action, &args(a)).unwrap_err();
+        assert!(bad("forward", json!({"bot": bot()})).starts_with("no action `forward`: "));
+        assert_eq!(
+            bad("send_message", json!({"chat_id": "1", "text": "x"})),
+            "send_message: parameter bot is required"
+        );
+        assert_eq!(
+            bad(
+                "send_message",
+                json!({"bot": {"token": "", "base_url": "http://x"}, "text": "x"})
+            ),
+            "send_message: bot.token is empty: a call needs the bot's token, as BotFather gave it"
+        );
+        assert_eq!(
+            bad("send_message", json!({"bot": "t", "text": "x"})),
+            "send_message: parameter bot must be a telegram.Bot"
+        );
+        assert_eq!(
+            bad("download_file", json!({"bot": bot(), "to": "/tmp/x"})),
+            "download_file: parameter file_path is required"
+        );
+        assert_eq!(
+            bad(
+                "download_file",
+                json!({"bot": bot(), "file_path": 5, "to": "/tmp/x"})
+            ),
+            "download_file: parameter file_path must be a string"
+        );
+        for (action, extra, said) in [
+            (
+                "send_message",
+                json!({"chat_id": "1", "text": "x", "parse_mode": "MarkdownV2"}),
+                "send_message: parameter parse_mode: the value is `MarkdownV2`, which is no member \
+                 of ParseMode",
+            ),
+            (
+                "send_message",
+                json!({"chat_id": "1", "text": "x", "reply_parameters": {"msg": 1}}),
+                "send_message: parameter reply_parameters: msg is no field of ReplyParameters",
+            ),
+            (
+                "send_message",
+                json!({"chat_id": "1", "text": "x", "entities": "bold"}),
+                "send_message: parameter entities: the value is not a list",
+            ),
+            (
+                "send_photo",
+                json!({"chat_id": "1", "photo": 7}),
+                "send_photo: parameter photo must be a string",
+            ),
+        ] {
+            let e = from_call(action, &with_bot(extra)).unwrap_err();
+            assert_eq!(e, said);
+        }
+    }
+
+    // ---- perform ---------------------------------------------------------------------------
+
+    /// A Bot API that answers each call from a script and records what it was asked.
+    struct Scripted {
+        answers: RefCell<Vec<Result<Value, ApiError>>>,
+        asked: RefCell<Vec<(String, Body)>>,
+        file: Result<Vec<u8>, ApiError>,
+    }
+
+    impl Scripted {
+        fn new(answers: Vec<Result<Value, ApiError>>) -> Self {
+            Self {
+                answers: RefCell::new(answers),
+                asked: RefCell::new(Vec::new()),
+                file: Ok(Vec::new()),
+            }
+        }
+    }
+
+    impl BotApi for Scripted {
+        fn set_deadline(&self, _: Option<Instant>) {}
+
+        fn get_updates(&self, _: Option<i64>, _: u32) -> Result<Vec<TgUpdate>, ApiError> {
+            unreachable!("an action reads no updates")
+        }
+
+        fn call(&self, method: &str, body: &Body) -> Result<Value, ApiError> {
+            self.asked
+                .borrow_mut()
+                .push((method.to_string(), body.clone()));
+            self.answers.borrow_mut().remove(0)
+        }
+
+        fn get_file(&self, _: &str) -> Result<TgFileInfo, ApiError> {
+            unreachable!("download_file asks for no file")
+        }
+
+        fn download(&self, _: &str, _: u64) -> Result<Vec<u8>, ApiError> {
+            self.file.clone()
+        }
+    }
+
+    /// A clock that sleeps by adding to its own time.
+    struct Slept {
+        now: RefCell<Instant>,
+        slept: RefCell<Vec<Duration>>,
+    }
+
+    impl Clock for Slept {
+        fn sleep(&self, d: Duration) {
+            self.slept.borrow_mut().push(d);
+            *self.now.borrow_mut() += d;
+        }
+
+        fn now(&self) -> Instant {
+            *self.now.borrow()
+        }
+    }
+
+    fn clock() -> (Slept, Instant) {
+        let start = Instant::now();
+        (
+            Slept {
+                now: RefCell::new(start),
+                slept: RefCell::new(Vec::new()),
+            },
+            start + Duration::from_secs(45),
+        )
+    }
+
+    fn refused(code: u16, description: &str, wait: Option<u64>) -> ApiError {
+        ApiError::Refused {
+            code,
+            description: description.into(),
+            retry_after: wait.map(Duration::from_secs),
+        }
+    }
+
+    fn message() -> Value {
+        json!({"message_id": 9, "date": 1, "text": "klart",
+               "chat": {"id": -1001234567890_i64, "type": "supergroup", "title": "Drift"}})
+    }
+
+    #[test]
+    fn a_result_is_shaped_to_its_type() {
+        let (clock, deadline) = clock();
+        let api = Scripted::new(vec![Ok(message())]);
+        let call = decoded("send_message", json!({"chat_id": "1", "text": "klart"}));
+        let Done::Value(sent) = perform(&call, &api, &clock, deadline).unwrap() else {
+            panic!("a value");
+        };
+        assert_eq!(sent["message_id"], 9);
+        assert_eq!(sent["chat"]["type"], "Supergroup");
+        assert_eq!(sent["photo"], Value::Null, "every declared field is there");
+        assert_eq!(api.asked.borrow()[0].0, "sendMessage");
+
+        // A result the type cannot read is refused naming the path.
+        let api = Scripted::new(vec![Ok(json!({"message_id": 9, "date": 1}))]);
+        let e = perform(&call, &api, &clock, deadline).unwrap_err();
+        assert_eq!(
+            e,
+            "send_message: Telegram's answer does not read as a Message: chat is missing"
+        );
+    }
+
+    #[test]
+    fn true_gives_nothing_and_nil_for_an_object_or_true() {
+        let (clock, deadline) = clock();
+        for action in ["delete_message", "log_out"] {
+            let api = Scripted::new(vec![Ok(json!(true))]);
+            let call = decoded(action, json!({"chat_id": "1", "message_id": 4}));
+            assert_eq!(
+                perform(&call, &api, &clock, deadline).unwrap(),
+                Done::Nothing
+            );
+        }
+        let edit = decoded(
+            "edit_message_text",
+            json!({"chat_id": "1", "message_id": 9, "text": "klart nu"}),
+        );
+        let api = Scripted::new(vec![Ok(json!(true))]);
+        assert_eq!(
+            perform(&edit, &api, &clock, deadline).unwrap(),
+            Done::Value(Value::Null)
+        );
+        let api = Scripted::new(vec![Ok(message())]);
+        let Done::Value(edited) = perform(&edit, &api, &clock, deadline).unwrap() else {
+            panic!("a value");
+        };
+        assert_eq!(edited["text"], "klart");
+    }
+
+    /// `get_updates` gives a handle per update: its id the `update_id`, its key the bot's.
+    #[test]
+    fn updates_are_handles_with_the_update_id_and_the_bots_key() {
+        let (clock, deadline) = clock();
+        let api = Scripted::new(vec![Ok(json!([
+            {"update_id": 870000001, "message": message()},
+            {"update_id": 870000002, "edited_message": message()},
+        ]))]);
+        let call = decoded("get_updates", json!({"limit": 2}));
+        let Done::Handles(handles) = perform(&call, &api, &clock, deadline).unwrap() else {
+            panic!("handles");
+        };
+        assert_eq!(handles.len(), 2);
+        assert_eq!(handles[0].id, "870000001");
+        assert_eq!(handles[0].key, "telegram:7712345678/870000001");
+        assert_eq!(handles[0].fields["message"]["text"], "klart");
+        assert_eq!(handles[0].fields["edited_message"], Value::Null);
+        assert_eq!(handles[1].fields["edited_message"]["message_id"], 9);
+
+        let api = Scripted::new(vec![Ok(json!([]))]);
+        assert_eq!(
+            perform(&call, &api, &clock, deadline).unwrap(),
+            Done::Handles(Vec::new())
+        );
+    }
+
+    #[test]
+    fn a_refusal_names_the_action_the_code_and_the_description() {
+        let (clock, deadline) = clock();
+        let api = Scripted::new(vec![Err(refused(400, "Bad Request: chat not found", None))]);
+        let call = decoded("send_message", json!({"chat_id": "9", "text": "hej"}));
+        assert_eq!(
+            perform(&call, &api, &clock, deadline).unwrap_err(),
+            "send_message: Telegram refused it (error_code 400): Bad Request: chat not found"
+        );
+    }
+
+    /// A 429 whose wait fits is waited out and the call goes again; one that does not is
+    /// refused with the wait Telegram asked for.
+    #[test]
+    fn a_429_is_waited_out_while_it_fits() {
+        let (clock, deadline) = clock();
+        let call = decoded("send_message", json!({"chat_id": "9", "text": "hej"}));
+        let api = Scripted::new(vec![
+            Err(refused(429, "Too Many Requests: retry after 3", Some(3))),
+            Ok(message()),
+        ]);
+        assert!(perform(&call, &api, &clock, deadline).is_ok());
+        assert_eq!(*clock.slept.borrow(), [Duration::from_secs(3)]);
+        assert_eq!(api.asked.borrow().len(), 2);
+
+        let api = Scripted::new(vec![Err(refused(
+            429,
+            "Too Many Requests: retry after 120",
+            Some(120),
+        ))]);
+        assert_eq!(
+            perform(&call, &api, &clock, deadline).unwrap_err(),
+            "send_message: Telegram rate-limited the bot for 120s"
+        );
+        assert_eq!(clock.slept.borrow().len(), 1, "it did not wait again");
+    }
+
+    #[test]
+    fn download_file_writes_the_bytes_where_to_says() {
+        let dir = Dir::new("download");
+        let (clock, deadline) = clock();
+        let to = dir.0.join("skärmbild.png");
+        let mut api = Scripted::new(Vec::new());
+        api.file = Ok(b"\x89PNG\r\n\x00".to_vec());
+        let call = decoded(
+            "download_file",
+            json!({"file_path": "photos/file_1.jpg", "to": to.to_str().unwrap()}),
+        );
+        assert_eq!(
+            perform(&call, &api, &clock, deadline).unwrap(),
+            Done::Nothing
+        );
+        assert_eq!(std::fs::read(&to).unwrap(), b"\x89PNG\r\n\x00");
+
+        for (to, said) in [
+            (
+                "out.png",
+                "download_file: `to` is `out.png`, not an absolute path",
+            ),
+            (
+                dir.0.join("missing/x.png").to_str().unwrap(),
+                "does not exist",
+            ),
+        ] {
+            let call = decoded(
+                "download_file",
+                json!({"file_path": "photos/file_1.jpg", "to": to}),
+            );
+            let e = perform(&call, &api, &clock, deadline).unwrap_err();
+            assert!(e.contains(said), "{e}");
+        }
+        api.file = Err(refused(400, "Bad Request: file is too big", None));
+        let call = decoded(
+            "download_file",
+            json!({"file_path": "videos/file_2.mp4", "to": to.to_str().unwrap()}),
+        );
+        assert_eq!(
+            perform(&call, &api, &clock, deadline).unwrap_err(),
+            "download_file: Telegram refused it (error_code 400): Bad Request: file is too big"
+        );
     }
 }
