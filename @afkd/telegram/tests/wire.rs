@@ -1478,6 +1478,76 @@ fn a_file_send_with_a_thumbnail_a_cover_and_structs_is_one_form() {
     end(plugin, &fake);
 }
 
+/// A photo, an audio, a voice note and a video each take the enum, the list and the struct
+/// beside their file as `send_document` does: `parse_mode` as Telegram's word, `caption_entities`
+/// and `reply_parameters` as JSON text in the form, and a `thumbnail` path as a second part.
+#[test]
+fn every_file_send_takes_its_enum_its_list_and_its_struct() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("send-file-optionals");
+    let (path, bytes) = upload_png(&dir);
+    let thumb = dir.path().join("thumb.jpg");
+    let thumb_bytes: &[u8] = b"\xff\xd8\xff\xe0 a thumbnail \r\n--";
+    std::fs::write(&thumb, thumb_bytes).unwrap();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+
+    for (action, method, kind, thumbnail) in [
+        ("send_photo", "sendPhoto", "photo", false),
+        ("send_audio", "sendAudio", "audio", true),
+        ("send_voice", "sendVoice", "voice", false),
+        ("send_video", "sendVideo", "video", true),
+    ] {
+        let mut args = json!({
+            "chat_id": GROUP.to_string(),
+            kind: path,
+            "caption": "the file",
+            "parse_mode": "Markdown_V2",
+            "caption_entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 0, "length": 3},
+            ])),
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+        });
+        if thumbnail {
+            args["thumbnail"] = json!(thumb.to_str().unwrap());
+        }
+        let sent = act(&mut plugin, &fake, action, args);
+        assert_eq!(sent["ok"], true, "{kind}: {sent}");
+        let call = fake.calls(method).pop().expect(method);
+        assert_eq!(call.content_type, "multipart/form-data", "{kind}");
+        let parts: Vec<(&str, &[u8])> = call
+            .files
+            .iter()
+            .map(|f| (f.field.as_str(), f.bytes.as_slice()))
+            .collect();
+        if thumbnail {
+            assert_eq!(
+                parts,
+                [(kind, bytes.as_slice()), ("thumbnail", thumb_bytes)],
+                "{kind}"
+            );
+        } else {
+            assert_eq!(parts, [(kind, bytes.as_slice())], "{kind}");
+        }
+        assert_eq!(call.params["parse_mode"], "MarkdownV2", "{kind}");
+        assert_eq!(
+            serde_json::from_str::<Value>(call.params["caption_entities"].as_str().unwrap())
+                .unwrap(),
+            json!([{"type": "bold", "offset": 0, "length": 3}]),
+            "{kind}"
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(call.params["reply_parameters"].as_str().unwrap())
+                .unwrap(),
+            json!({"message_id": 4711}),
+            "{kind}"
+        );
+        assert_typed("Message", &sent["value"]);
+        assert_eq!(sent["value"]["reply_to_message"]["message_id"], 4711);
+    }
+    end(plugin, &fake);
+}
+
 /// A relative path for a file that is sent by upload only is refused before a request; one for
 /// a file that may be an id goes as the id it is, for Telegram to refuse.
 #[test]

@@ -405,10 +405,12 @@ is refused naming its path (`message.chat.id is missing`), not passed on half re
 `tests/bot-api-complete.rs` reads the page by a scan of its own and holds the manifest to its
 own copy of the rules above: it fails naming every type, kind, field, field type, enum and
 enum member the manifest lacks or types otherwise. A method is done when the manifest has an
-action named for it in lower_snake (`send_message`) that takes `bot` first, and then every
-parameter must be Telegram's; any other method must be a line of
-`@afkd/telegram/bot-api/bot-api-pending.txt`, which holds every Bot API 10.5 method for now.
-The test fails on a pending name the page lacks and on one the manifest already has, so a
+action named for it in lower_snake (`send_message`) that takes `bot` first, then every
+parameter Telegram's, and gives back what the page's result sentences say (`Message`,
+`list[Update]`, nothing for `True`, `Message?` for a message or `True`); any other method
+must be a line of `@afkd/telegram/bot-api/bot-api-pending.txt`, which holds the methods this
+release leaves for a later one. The test fails on a pending name the page lacks and on one
+the manifest already has, so a
 method is done or owed and never lost. A second test runs the generator's `--check` against
 the kept page. The page is a test input and does not ship: `tools/pack-release` packs the
 manifest, the binary, the skill and the licences, and nothing else.
@@ -486,8 +488,8 @@ the agent's `skills`, as `@afkd/telegram/telegram`. The scripts read the env a
 handed with no argument but its text; a run of any other service sets the four variables in
 its `env`. The scripts are the skill's own, and keep their own rules: they split a long
 text, which the actions do not, print the id of every message they send for a later
-`edit.py` or `delete.py`, and wait out a 429 for the time Telegram asks, five tries in all. The skill reads no message: the run's brief holds the one
-it works.
+`edit.py` or `delete.py`, and wait out a 429 for the time Telegram asks, five tries in all.
+The skill reads no message: the run's brief holds the one it works.
 
 ## How it is tested
 
