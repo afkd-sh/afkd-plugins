@@ -1,18 +1,18 @@
 name = "@afkd/telegram"
-version = "0.7.0"
+version = "0.8.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
 exec = "afkd-telegram"
 
-# The one kind, `service(telegram)` in a config: messages to the bot, one per run, each
-# passed as the Bot API `Update` that carries it (`telegram.Update`) and confirmed to
-# Telegram before its run starts, so a run never starts twice for one message. A bot token's
-# updates have one reader, so one service per token. afkd's own claim keys, `every` and
-# `max_attempts`, are afkd's and not declared here.
+# The one kind, `service(telegram)` in a config: the updates the bot receives, of every kind
+# the Bot API has, one per run, each passed as the Bot API `Update` that carries it
+# (`telegram.Update`) and confirmed to Telegram before its run starts, so a run never starts
+# twice for one update. A bot token's updates have one reader, so one service per token.
+# afkd's own claim keys, `every` and `max_attempts`, are afkd's and not declared here.
 [[kind]]
 name = "message"
-doc = "Messages to the bot, one per run"
+doc = "Updates the bot receives, one per run"
 role = "trigger"
 main = true
 claims = true
@@ -24,27 +24,41 @@ claims = true
   type = "str"
   required = true
 
-  # The chat ids whose messages start a run; any other chat's are skipped, so a bot anyone
-  # can message runs nothing for a stranger.
+  # The ids of the chats and senders whose updates start a run: an update is taken by its
+  # chat where it has one, else by its sender, and any other's is skipped, so a bot anyone
+  # can message runs nothing for a stranger. An update with neither, a `poll`, is taken.
   [[kind.setting]]
   name = "chats"
-  doc = "The ids of the chats whose messages start a run"
+  doc = "The ids of the chats and senders whose updates start a run"
   type = "list[str]"
   required = true
+
+  # The kinds of update asked of Telegram, written as its enum, `Edited_Message`. Left out,
+  # Telegram's default: every kind but `Chat_Member`, `Message_Reaction` and
+  # `Message_Reaction_Count`.
+  [[kind.setting]]
+  name = "allowed_updates"
+  doc = "The kinds of update to take, Telegram's default when left out"
+  type = "list[UpdateType]"
 
   [[kind.setting]]
   name = "base_url"
   doc = "The Telegram API address, when not the public one"
   type = "str"
 
-  # The slots afkd runs, each passed the run and its update, and after the run its outcome.
+  # The slots afkd runs, each passed the run, the service's bot and the update, and after the
+  # run its outcome.
   [[kind.slot]]
   name = "on_run"
-  doc = "Runs for an update with a message to the bot, and does the work on it"
+  doc = "Runs for an update to the bot, and does the work on it"
 
     [[kind.slot.param]]
     name = "run"
     type = "afkd.Run"
+
+    [[kind.slot.param]]
+    name = "bot"
+    type = "Bot"
 
     [[kind.slot.param]]
     name = "update"
@@ -54,6 +68,10 @@ claims = true
   name = "on_claim"
   doc = "Runs once an update is taken, before the run starts"
   when = "pre"
+
+    [[kind.slot.param]]
+    name = "bot"
+    type = "Bot"
 
     [[kind.slot.param]]
     name = "update"
@@ -67,6 +85,10 @@ claims = true
     [[kind.slot.param]]
     name = "run"
     type = "afkd.Run"
+
+    [[kind.slot.param]]
+    name = "bot"
+    type = "Bot"
 
     [[kind.slot.param]]
     name = "update"
@@ -84,6 +106,10 @@ claims = true
     [[kind.slot.param]]
     name = "run"
     type = "afkd.Run"
+
+    [[kind.slot.param]]
+    name = "bot"
+    type = "Bot"
 
     [[kind.slot.param]]
     name = "update"

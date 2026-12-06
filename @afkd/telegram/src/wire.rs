@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::message::Handle;
 
@@ -63,14 +64,16 @@ pub(crate) enum Request {
     Unknown,
 }
 
-/// One work item handed over in a `poll` reply: the message's handle, and what its run
-/// gets.
+/// One work item handed over in a `poll` reply: the update's handle, and what its run gets.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct WireUnit {
     #[serde(flatten)]
     pub(crate) handle: Handle,
     pub(crate) thread: String,
     pub(crate) env: BTreeMap<String, String>,
+    /// The values every slot of the unit is passed beside the run and the update, by the
+    /// parameter's name: the service's `bot`.
+    pub(crate) args: serde_json::Map<String, Value>,
     pub(crate) files: Vec<WireFile>,
 }
 
@@ -160,7 +163,7 @@ mod tests {
     use crate::botapi::TgMessage;
     use crate::message::brief;
     use crate::shape::shape;
-    use serde_json::{json, Value};
+    use serde_json::json;
 
     /// `n` entities of a text, each a link, as Telegram sends them.
     fn entities(n: usize) -> Value {
@@ -200,7 +203,14 @@ mod tests {
             },
             thread: "telegram:-1001234567890".into(),
             env: BTreeMap::from([("TELEGRAM_CHAT_ID".into(), "-1001234567890".into())]),
-            files: vec![WireFile::text(crate::TASK_FILE, brief(&message, &[]))],
+            args: serde_json::Map::from_iter([(
+                "bot".to_string(),
+                json!({"token": "7712345678:secret", "base_url": "http://127.0.0.1:1"}),
+            )]),
+            files: vec![WireFile::text(
+                crate::TASK_FILE,
+                brief("message", &message, &[]),
+            )],
         }
     }
 
@@ -320,6 +330,8 @@ mod tests {
             "what broke?"
         );
         assert_eq!(unit["thread"], "telegram:-1001234567890");
+        assert_eq!(unit["args"]["bot"]["token"], "7712345678:secret");
+        assert_eq!(unit["args"]["bot"]["base_url"], "http://127.0.0.1:1");
         assert_eq!(unit["files"][0]["path"], "task/README.md");
         assert!(unit.get("handle").is_none(), "{unit}");
     }

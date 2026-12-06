@@ -7,7 +7,9 @@
 #
 # THE ENVIRONMENT is the one a `service(telegram)` puts on every run (src/common.rs):
 # TELEGRAM_BOT_TOKEN, the bot's token; TELEGRAM_API_URL, the Bot API's root; TELEGRAM_CHAT_ID,
-# the chat of the message the run works; and TELEGRAM_MESSAGE_ID, that message's id. Any other
+# the chat the update of the run is placed by, else its sender, unset for a `poll`; and
+# TELEGRAM_MESSAGE_ID, the id of the message the update is about, set only for a message kind,
+# a `callback_query` with a message and a `message_reaction`. Any other
 # service wires them through its `env`. TELEGRAM_API_URL defaults to Telegram's own root and is
 # also the seam the tests point at a fake Bot API. A script that needs one that is unset exits
 # 1 naming it, before any request.

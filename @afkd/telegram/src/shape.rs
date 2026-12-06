@@ -114,6 +114,28 @@ pub(crate) fn method(name: &str) -> Result<Option<&'static Method>, String> {
     Ok(schema()?.methods.get(name))
 }
 
+/// The names of the fields of the object the `Update` field `kind` holds, in the order the Bot
+/// API lists them; `None` for a kind the schema lacks, or one that holds no object.
+pub(crate) fn kind_fields(kind: &str) -> Option<Vec<&'static str>> {
+    let schema = schema().ok()?;
+    let field = schema
+        .structs
+        .get("Update")?
+        .iter()
+        .find(|field| field.name == kind)?;
+    let Ty::Struct(name) = &field.ty else {
+        return None;
+    };
+    Some(
+        schema
+            .structs
+            .get(name)?
+            .iter()
+            .map(|field| field.name.as_str())
+            .collect(),
+    )
+}
+
 /// The type the manifest writes as `text`, `list[ReactionType]`: how a test names one.
 #[cfg(test)]
 pub(crate) fn ty_of(text: &str) -> Result<Ty, String> {

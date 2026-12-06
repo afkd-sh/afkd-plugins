@@ -15,14 +15,18 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::multipart::FilePart;
+use crate::update::{is_message_like, kind_of};
 
-/// One `getUpdates` result: its id, the typed `message` the trigger filters and briefs with,
-/// and the raw update, which [`crate::shape::shape`] turns into the `Update` a config reads.
-/// Only a message is asked for (`allowed_updates`), so an update without one is a kind a
-/// later Telegram sends anyway.
+/// One `getUpdates` result: its id, the kind of update it is, the typed `message` the trigger
+/// briefs and downloads files with, and the raw update, which [`crate::shape::shape`] turns
+/// into the `Update` a config reads. The service asks for the kinds its `allowed_updates`
+/// lists, any kind of `Update`, so `message` is set only where the kind carries a `Message`
+/// ([`crate::update::is_message_like`]): a `message`, an `edited_message`, a `channel_post`,
+/// and so on. `kind` is `None` for an update with no field beside its id.
 #[derive(Debug, Clone)]
 pub(crate) struct TgUpdate {
     pub(crate) update_id: i64,
+    pub(crate) kind: Option<String>,
     pub(crate) message: Option<TgMessage>,
     pub(crate) raw: Value,
 }
@@ -31,8 +35,6 @@ pub(crate) struct TgUpdate {
 #[derive(Deserialize)]
 struct UpdateHead {
     update_id: i64,
-    #[serde(default)]
-    message: Option<TgMessage>,
 }
 
 impl TgUpdate {
@@ -40,12 +42,19 @@ impl TgUpdate {
     pub(crate) fn from_raw(raw: Value) -> Result<Self, ApiError> {
         let head: UpdateHead =
             serde_json::from_value(raw.clone()).map_err(|e| ApiError::Decode(e.to_string()))?;
-        let mut message = head.message;
-        if let Some(message) = &mut message {
-            message.raw = raw["message"].clone();
-        }
+        let kind = kind_of(&raw).map(str::to_string);
+        let message = match kind.as_deref().filter(|kind| is_message_like(kind)) {
+            Some(kind) => {
+                let mut message: TgMessage = serde_json::from_value(raw[kind].clone())
+                    .map_err(|e| ApiError::Decode(format!("{kind}: {e}")))?;
+                message.raw = raw[kind].clone();
+                Some(message)
+            }
+            None => None,
+        };
         Ok(Self {
             update_id: head.update_id,
+            kind,
             message,
             raw,
         })
@@ -202,9 +211,15 @@ pub(crate) trait BotApi {
     /// clip.
     fn set_deadline(&self, deadline: Option<Instant>);
 
-    /// `getUpdates`: up to `limit` messages at `offset` on, every update below `offset`
-    /// confirmed by the asking. Never a long poll.
-    fn get_updates(&self, offset: Option<i64>, limit: u32) -> Result<Vec<TgUpdate>, ApiError>;
+    /// `getUpdates`: up to `limit` updates at `offset` on, of the kinds `allowed` names in
+    /// Telegram's words (`[]` for Telegram's default), every update below `offset` confirmed
+    /// by the asking. Never a long poll.
+    fn get_updates(
+        &self,
+        offset: Option<i64>,
+        limit: u32,
+        allowed: &[String],
+    ) -> Result<Vec<TgUpdate>, ApiError>;
 
     /// Any Bot API method: `method` with `body` as its parameters, and the `result` Telegram
     /// answers with, as it is.
@@ -215,4 +230,45 @@ pub(crate) trait BotApi {
 
     /// The bytes at a `getFile` path, at most `cap` of them.
     fn download(&self, file_path: &str, cap: u64) -> Result<Vec<u8>, ApiError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// The `message` of an update is the object of whichever message-like kind it carries,
+    /// and a kind that carries none has the kind alone.
+    #[test]
+    fn a_message_like_kind_decodes_its_message_and_another_kind_none() {
+        let chat = json!({"id": -1001234567890_i64, "title": "Drift", "type": "supergroup"});
+        let edited = TgUpdate::from_raw(json!({"update_id": 9001, "edited_message": {
+            "message_id": 4711, "chat": chat, "date": 1, "text": "fixed"}}))
+        .unwrap();
+        assert_eq!(edited.kind.as_deref(), Some("edited_message"));
+        let message = edited.message.unwrap();
+        assert_eq!(
+            (message.message_id, message.text.as_deref()),
+            (4711, Some("fixed"))
+        );
+        assert_eq!(message.raw["text"], "fixed");
+
+        let post = TgUpdate::from_raw(json!({"update_id": 9002, "channel_post": {
+            "message_id": 12, "chat": {"id": -1009, "title": "Ops", "type": "channel"},
+            "date": 1, "text": "released"}}))
+        .unwrap();
+        assert_eq!(post.kind.as_deref(), Some("channel_post"));
+        assert_eq!(post.message.unwrap().chat.id, -1009);
+
+        let answer = TgUpdate::from_raw(json!({"update_id": 9003, "poll_answer": {
+            "poll_id": "5", "user": {"id": 1, "is_bot": false, "first_name": "Ola"},
+            "option_ids": [0]}}))
+        .unwrap();
+        assert_eq!(answer.update_id, 9003);
+        assert_eq!(answer.kind.as_deref(), Some("poll_answer"));
+        assert!(answer.message.is_none());
+
+        let bare = TgUpdate::from_raw(json!({"update_id": 9004})).unwrap();
+        assert_eq!(bare.kind, None);
+    }
 }

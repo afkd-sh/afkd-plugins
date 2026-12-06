@@ -5,24 +5,30 @@ allowed-tools: Bash(*/send.py *), Bash(*/reply.py *), Bash(*/react.py *), Bash(*
 requires-executables: [python3]
 ---
 
-## The message this run works
+## The update this run works
 
-A run of a `service(telegram)` starts on one message the bot received, and its brief,
-`task/README.md`, holds it: who sent it, in which chat, when, what it replies to, its text, and a
-line per file it carries with its file id. The files themselves are already in `task/`, and the
-brief links each by its relative path, `![photo.jpg](<photo.jpg>)` or `[report.pdf](<report.pdf>)`:
-read them there. A file the brief lists by its id alone was not downloaded (over 20 MB, or one
-Telegram refused), and `fetch_file.py` takes that id. That brief is the only way
-to read an incoming message: Telegram hands a bot's messages to one reader, the service, so
-this skill reads none. The service also sets the env every script reads, so you pass no
-credential:
+A run of a `service(telegram)` starts on one update the bot received, of any kind the service
+asks for: a message, an edited message, a channel post, a button pressed (`callback_query`), a
+reaction, a poll answer, an inline query and the rest. Its brief, `task/README.md`, holds it.
+For a message kind (`message`, `edited_message`, `channel_post` and the like) the brief holds
+who sent it, in which chat, when, what it replies to, its text, and a line per file it carries
+with its file id. For any other kind it names the kind and the update id, the chat and the
+sender where it has them, and one `field: value` line per field of the update. The files of a
+message are already in `task/`, and the brief links each by its relative path,
+`![photo.jpg](<photo.jpg>)` or `[report.pdf](<report.pdf>)`: read them there. A file the brief
+lists by its id alone was not downloaded (over 20 MB, or one Telegram refused), and
+`fetch_file.py` takes that id. That brief is the only way to read an incoming update: Telegram
+hands a bot's updates to one reader, the service, so this skill reads none. The service also
+sets the env every script reads, so you pass no credential:
 
 - `TELEGRAM_BOT_TOKEN` — the bot's token.
 - `TELEGRAM_API_URL` — the Bot API's root.
-- `TELEGRAM_CHAT_ID` — the message's chat, where every script acts unless you pass
-  `--chat-id ID`.
-- `TELEGRAM_MESSAGE_ID` — the message's id, which `reply.py` and `react.py` act on unless
-  you pass `--message ID`.
+- `TELEGRAM_CHAT_ID` — the chat the update is placed by, else its sender (a `callback_query`
+  by its message's chat, a `poll_answer` by its `voter_chat`, else its user); every script acts
+  there unless you pass `--chat-id ID`. Unset for a `poll`, which has neither.
+- `TELEGRAM_MESSAGE_ID` — the id of the message the update is about, which `reply.py` and
+  `react.py` act on unless you pass `--message ID`. Set only for a message kind, a
+  `callback_query` that has a message, and a `message_reaction`; unset for every other kind.
 
 A run of any other service has them only when its config sets them in `env`. A script that
 needs one that is unset exits 1 naming it.

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use common::fake::{
-    png, recorded, FakeTelegram, Webhook, BOT_ID, ELSEWHERE, GROUP, PRIVATE, TOKEN,
+    png, recorded, recorded_update, FakeTelegram, Webhook, BOT_ID, ELSEWHERE, GROUP, PRIVATE, TOKEN,
 };
 use common::{Plugin, TempDir, MAX_LINE};
 
@@ -288,14 +288,13 @@ fn hello_refuses_what_it_cannot_arm_naming_it() {
 
 /// The photo with a caption that replies to an earlier message, from a listed chat, is
 /// handed over with every field, the chat's thread, the env a run reaches Telegram with and a
-/// brief listing its file. The sticker before it and the stranger's message are skipped,
-/// each with a line naming its chat and never its text. The message is confirmed before the
+/// brief listing its file. The stranger's message before it is skipped, with a line naming its
+/// kind, its update and its chat and never its text. The message is confirmed before the
 /// reply arrives, so a fresh child on the same bot never gets it again.
 #[test]
 fn a_poll_hands_over_the_first_message_a_listed_chat_sent() {
     let fake = FakeTelegram::start();
-    deliver(&fake, GROUP, 4709);
-    deliver(&fake, ELSEWHERE, 77);
+    let stranger = deliver(&fake, ELSEWHERE, 77);
     let photo = deliver(&fake, GROUP, 4711);
     let document = deliver(&fake, GROUP, 4712);
     let mut plugin = Plugin::armed(settings(&fake));
@@ -344,6 +343,7 @@ fn a_poll_hands_over_the_first_message_a_listed_chat_sent() {
             "TELEGRAM_MESSAGE_ID": "4711",
         })
     );
+    assert_eq!(unit["args"], json!({"bot": bot(&fake)}), "every slot's bot");
     let brief = unit["files"][0]["text"].as_str().unwrap();
     assert_eq!(unit["files"][0]["path"], "task/README.md");
     assert!(brief.starts_with(&format!(
@@ -372,13 +372,9 @@ fn a_poll_hands_over_the_first_message_a_listed_chat_sent() {
     assert_eq!(plugin.poll()["unit"]["id"], document.to_string());
     let stderr = end(plugin, &fake);
     assert!(
-        stderr.contains(
-            "skipped message 4709 in chat -1001234567890: it carries neither text nor a file"
-        ),
-        "{stderr}"
-    );
-    assert!(
-        stderr.contains("skipped message 77 in chat -1009876543210, which `chats` does not list"),
+        stderr.contains(&format!(
+            "skipped message update {stranger}: its chat {ELSEWHERE} is not listed in `chats`"
+        )),
         "{stderr}"
     );
     assert!(
@@ -389,6 +385,257 @@ fn a_poll_hands_over_the_first_message_a_listed_chat_sent() {
     let mut fresh = Plugin::armed(settings(&fake));
     assert_eq!(fresh.poll(), json!({"fire": false}));
     end(fresh, &fake);
+}
+
+/// A sticker in a listed chat has neither text nor a file, and starts a run all the same: the
+/// service takes the update as it is, and `allowed_updates` is the operator's filter. Its brief
+/// says there is no text.
+#[test]
+fn a_sticker_in_a_listed_chat_starts_a_run() {
+    let fake = FakeTelegram::start();
+    let sticker = deliver(&fake, GROUP, 4709);
+    let mut plugin = Plugin::armed(settings(&fake));
+    let reply = plugin.poll();
+    assert_eq!(reply["fire"], true, "{reply}");
+    let unit = &reply["unit"];
+    assert_eq!(unit["id"], sticker.to_string());
+    assert_handle_shape(unit);
+    assert_eq!(unit["fields"]["message"]["sticker"]["emoji"], "😅");
+    assert_eq!(unit["env"]["TELEGRAM_MESSAGE_ID"], "4709");
+    let brief = unit["files"][0]["text"].as_str().unwrap();
+    assert!(brief.contains("(no text)"), "{brief}");
+    assert_eq!(unit["files"].as_array().unwrap().len(), 1, "no file");
+    let stderr = end(plugin, &fake);
+    assert!(!stderr.contains("skipped"), "{stderr}");
+}
+
+// ---- every kind of update ---------------------------------------------------------------
+
+/// The channel the recorded channel post is in.
+const CHANNEL: i64 = -1_001_500_000_001;
+
+/// The kinds the legs below ask for, in Ada_Case as a config writes them, and in Telegram's
+/// words.
+const ASKED: [(&str, &str); 9] = [
+    ("Message", "message"),
+    ("Edited_Message", "edited_message"),
+    ("Channel_Post", "channel_post"),
+    ("Callback_Query", "callback_query"),
+    ("Message_Reaction", "message_reaction"),
+    ("Poll_Answer", "poll_answer"),
+    ("Chat_Member", "chat_member"),
+    ("Chat_Join_Request", "chat_join_request"),
+    ("Inline_Query", "inline_query"),
+];
+
+/// What a kind's unit holds: the kind, the chat or sender it is placed by, the message id its
+/// env names, the start of its brief (`{}` for the update's id), and one field of its object.
+type Expected<'a> = (&'a str, &'a str, Option<&'a str>, String, (&'a str, Value));
+
+/// The service's settings asking for `ASKED`, and listing the group, Anna's private chat and
+/// the channel.
+fn every_kind_settings(fake: &FakeTelegram) -> Value {
+    let mut s = settings(fake);
+    s["chats"] = json!([[GROUP.to_string(), PRIVATE.to_string(), CHANNEL.to_string()]]);
+    s["allowed_updates"] = json!([ASKED.map(|(member, _)| member)]);
+    s
+}
+
+/// Each of the nine kinds asked for starts one run: its unit holds the object under its own
+/// field of the `Update`, the service's bot in `args`, and the thread, env and brief the README
+/// says for its kind. A `poll` and a `shipping_query` that are not asked for are never handed
+/// over, and `getUpdates` never names them.
+#[test]
+fn every_kind_asked_for_hands_over_one_unit_and_the_others_none() {
+    let fake = FakeTelegram::start();
+    let delivered: Vec<(&str, i64)> = ASKED
+        .iter()
+        .map(|(_, kind)| {
+            let object = match *kind {
+                "message" => recorded(PRIVATE, 513),
+                kind => recorded_update(kind),
+            };
+            (*kind, fake.deliver_update(kind, object))
+        })
+        .collect();
+    fake.deliver_update("poll", recorded_update("poll"));
+    fake.deliver_update("shipping_query", recorded_update("shipping_query"));
+    let mut plugin = Plugin::armed(every_kind_settings(&fake));
+
+    let mut units = Vec::new();
+    for _ in 0..ASKED.len() {
+        let reply = plugin.poll();
+        assert_eq!(reply["fire"], true, "{reply}");
+        units.push(reply["unit"].clone());
+    }
+    assert_eq!(
+        plugin.poll(),
+        json!({"fire": false}),
+        "nothing else is handed over"
+    );
+
+    let group = GROUP.to_string();
+    let anna = PRIVATE.to_string();
+    let channel = CHANNEL.to_string();
+    // The kind, the chat or sender it is placed by, the message id it names, the start of its
+    // brief, and a field of its object.
+    let expected: [Expected; 9] = [
+        (
+            "message",
+            anna.as_str(),
+            Some("513"),
+            format!("# Telegram message 513 in chat {PRIVATE}\n"),
+            ("message_id", json!(513)),
+        ),
+        (
+            "edited_message",
+            group.as_str(),
+            Some("4711"),
+            format!("# Telegram edited_message 4711 in chat {GROUP} (Drift 🚀)\n"),
+            ("edit_date", json!(1794218520)),
+        ),
+        (
+            "channel_post",
+            channel.as_str(),
+            Some("31"),
+            format!("# Telegram channel_post 31 in chat {CHANNEL} (Drift releases)\n"),
+            ("text", json!("v0.8.0 is out")),
+        ),
+        (
+            "callback_query",
+            group.as_str(),
+            Some("4715"),
+            format!(
+                "# Telegram callback_query update {{}}\n\nChat: {GROUP}\nFrom: user {PRIVATE}\n\n"
+            ),
+            ("data", json!("deploy:yes")),
+        ),
+        (
+            "message_reaction",
+            group.as_str(),
+            Some("4711"),
+            format!("# Telegram message_reaction update {{}}\n\nChat: {GROUP}\n\n"),
+            ("date", json!(1794218760)),
+        ),
+        (
+            "poll_answer",
+            anna.as_str(),
+            None,
+            format!("# Telegram poll_answer update {{}}\n\nFrom: user {PRIVATE}\n\n"),
+            ("option_ids", json!([1])),
+        ),
+        (
+            "chat_member",
+            group.as_str(),
+            None,
+            format!("# Telegram chat_member update {{}}\n\nChat: {GROUP}\n\n"),
+            ("date", json!(1794218820)),
+        ),
+        (
+            "chat_join_request",
+            group.as_str(),
+            None,
+            format!("# Telegram chat_join_request update {{}}\n\nChat: {GROUP}\n\n"),
+            ("bio", json!("SRE, night shift")),
+        ),
+        (
+            "inline_query",
+            anna.as_str(),
+            None,
+            format!("# Telegram inline_query update {{}}\n\nFrom: user {PRIVATE}\n\n"),
+            ("query", json!("deploy status")),
+        ),
+    ];
+    for ((kind, update), unit) in delivered.iter().zip(&units) {
+        let (_, placed, message_id, heading, (field, value)) =
+            expected.iter().find(|e| e.0 == *kind).unwrap();
+        assert_eq!(unit["id"], update.to_string(), "{kind}");
+        assert_eq!(unit["key"], key_of(*update), "{kind}");
+        assert_handle_shape(unit);
+        // The object is under its own field of the `Update`, and no other kind's is.
+        assert_eq!(unit["fields"][*kind][*field], *value, "{kind}");
+        for (_, other) in ASKED.iter().filter(|(_, other)| other != kind) {
+            assert_eq!(unit["fields"][*other], Value::Null, "{kind}: {other}");
+        }
+        assert_eq!(
+            unit["args"],
+            json!({"bot": bot(&fake)}),
+            "{kind}: the service's bot"
+        );
+        assert_eq!(unit["thread"], format!("telegram:{placed}"), "{kind}");
+        let mut env = json!({
+            "TELEGRAM_BOT_TOKEN": TOKEN,
+            "TELEGRAM_API_URL": fake.base_url(),
+            "TELEGRAM_CHAT_ID": placed,
+        });
+        if let Some(id) = message_id {
+            env["TELEGRAM_MESSAGE_ID"] = json!(id);
+        }
+        assert_eq!(unit["env"], env, "{kind}");
+        let brief = unit["files"][0]["text"].as_str().unwrap();
+        assert_eq!(unit["files"][0]["path"], "task/README.md");
+        assert!(
+            brief.starts_with(&heading.replace("{}", &update.to_string())),
+            "{kind}: {brief}"
+        );
+    }
+    // A field of a kind that is no message is a line of its brief, a scalar as it is.
+    let query = units[8]["files"][0]["text"].as_str().unwrap();
+    assert!(query.contains("\nquery: deploy status\n"), "{query}");
+    let callback = units[3]["files"][0]["text"].as_str().unwrap();
+    assert!(callback.contains("\ndata: deploy:yes\n"), "{callback}");
+
+    // Only the kinds asked for were: every `getUpdates` named exactly them.
+    let want: Vec<String> = ASKED.iter().map(|(_, kind)| kind.to_string()).collect();
+    let asked = fake.asked_updates();
+    assert!(!asked.is_empty());
+    for words in &asked {
+        assert_eq!(words, &want);
+        assert!(!words.iter().any(|w| w == "poll" || w == "shipping_query"));
+    }
+    let stderr = end(plugin, &fake);
+    assert!(!stderr.contains("skipped"), "{stderr}");
+}
+
+/// An update from a chat or a sender `chats` does not list fires nothing, whatever its kind: a
+/// reaction in a group that is not listed, and an inline query from a user who is not. Each is
+/// said once, with its kind, its update and the id, never its content, and confirmed.
+#[test]
+fn an_update_from_an_unlisted_chat_or_sender_fires_nothing() {
+    let fake = FakeTelegram::start();
+    let mut reaction = recorded_update("message_reaction");
+    reaction["chat"] = json!({"id": ELSEWHERE, "title": "Elsewhere", "type": "supergroup"});
+    let reacted = fake.deliver_update("message_reaction", reaction);
+    let mut query = recorded_update("inline_query");
+    query["from"] = json!({"id": 333333333, "is_bot": false, "first_name": "Stranger",
+                           "username": "stranger_x"});
+    let queried = fake.deliver_update("inline_query", query);
+    let mut plugin = Plugin::armed(every_kind_settings(&fake));
+
+    assert_eq!(plugin.poll(), json!({"fire": false}));
+    let first = plugin.stderr_lines_soon(2);
+    assert_eq!(first.lines().count(), 2, "{first}");
+    assert!(
+        first.contains(&format!(
+            "skipped message_reaction update {reacted}: its chat {ELSEWHERE} is not listed in `chats`"
+        )),
+        "{first}"
+    );
+    assert!(
+        first.contains(&format!(
+            "skipped inline_query update {queried}: its sender 333333333 is not listed in `chats`"
+        )),
+        "{first}"
+    );
+    assert!(
+        !first.contains("deploy status") && !first.contains("stranger_x"),
+        "{first}"
+    );
+
+    assert_eq!(plugin.poll(), json!({"fire": false}));
+    assert!(fake.pending().is_empty(), "both are confirmed");
+    let stderr = end(plugin, &fake);
+    assert_eq!(stderr, first, "no second skip line");
 }
 
 // ---- files ------------------------------------------------------------------------------
@@ -663,7 +910,8 @@ fn with_no_state_dir_nothing_is_fetched() {
     assert!(fake.calls("getFile").is_empty());
     let said = plugin.stderr_soon("no state_dir");
     assert!(
-        said.contains("message 4711") && said.contains("its files are not downloaded"),
+        said.contains(&format!("message update {update}"))
+            && said.contains("its files are not downloaded"),
         "{said}"
     );
     let key = key_of(update);
@@ -677,7 +925,8 @@ fn with_no_state_dir_nothing_is_fetched() {
     end(unarmed, &fake);
 }
 
-/// Nothing pending is an idle beat.
+/// Nothing pending is an idle beat. `getUpdates` asks for `[]`, Telegram's default of kinds,
+/// when `allowed_updates` is left out, and for the words of the kinds when it lists them.
 #[test]
 fn a_poll_with_nothing_pending_is_idle() {
     let fake = FakeTelegram::start();
@@ -687,11 +936,27 @@ fn a_poll_with_nothing_pending_is_idle() {
     assert_eq!(calls.len(), 1);
     assert_eq!(
         calls[0].params,
-        json!({"limit": 100, "timeout": 0, "allowed_updates": ["message"]})
+        json!({"limit": 100, "timeout": 0, "allowed_updates": []})
             .as_object()
             .unwrap()
             .clone(),
-        "no long poll, and no offset before the first read"
+        "no long poll, no offset before the first read, and Telegram's default of kinds"
+    );
+    end(plugin, &fake);
+
+    let fake = FakeTelegram::start();
+    let mut listed = settings(&fake);
+    listed["allowed_updates"] = json!([["Message", "Edited_Message", "Callback_Query"]]);
+    let mut plugin = Plugin::armed(listed);
+    assert_eq!(plugin.poll(), json!({"fire": false}));
+    assert_eq!(
+        fake.calls("getUpdates")[0].params["allowed_updates"],
+        json!(["message", "edited_message", "callback_query"]),
+        "Telegram's words, not the enum's members"
+    );
+    assert_eq!(
+        fake.asked_updates(),
+        [["message", "edited_message", "callback_query"]]
     );
     end(plugin, &fake);
 }
@@ -701,8 +966,11 @@ fn a_poll_with_nothing_pending_is_idle() {
 #[test]
 fn a_batch_with_nothing_to_hand_over_moves_the_offset_past_it() {
     let fake = FakeTelegram::start();
-    deliver(&fake, ELSEWHERE, 77);
-    let sticker = deliver(&fake, GROUP, 4709);
+    let stranger = recorded(ELSEWHERE, 77);
+    fake.deliver(stranger.clone());
+    let mut again = stranger;
+    again["message_id"] = json!(78);
+    let last = fake.deliver(again);
     let mut plugin = Plugin::armed(settings(&fake));
     assert_eq!(plugin.poll(), json!({"fire": false}));
     let first = plugin.stderr_lines_soon(2);
@@ -711,7 +979,7 @@ fn a_batch_with_nothing_to_hand_over_moves_the_offset_past_it() {
     assert_eq!(plugin.poll(), json!({"fire": false}));
     let calls = fake.calls("getUpdates");
     assert_eq!(calls.len(), 2);
-    assert_eq!(calls[1].params["offset"], sticker + 1);
+    assert_eq!(calls[1].params["offset"], last + 1);
     assert!(fake.pending().is_empty(), "both are confirmed");
     let stderr = end(plugin, &fake);
     assert_eq!(stderr, first, "no second skip line");
@@ -841,8 +1109,11 @@ fn a_message_whose_confirm_fails_waits_for_the_next_poll() {
     let stderr = end(plugin, &fake);
     assert!(
         stderr.contains(
-            "telegram poll: message 513 in chat 111111111 could not be confirmed, so it waits \
-             for the next poll: Telegram rate-limited the bot for 7s"
+            format!(
+                "telegram poll: message update {update} could not be confirmed, so it waits \
+                 for the next poll: Telegram rate-limited the bot for 7s"
+            )
+            .as_str()
         ),
         "{stderr}"
     );

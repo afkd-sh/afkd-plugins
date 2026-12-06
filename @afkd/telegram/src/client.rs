@@ -101,8 +101,13 @@ impl BotApi for TelegramClient {
         self.http.set_deadline(deadline);
     }
 
-    fn get_updates(&self, offset: Option<i64>, limit: u32) -> Result<Vec<TgUpdate>, ApiError> {
-        let mut params = json!({"limit": limit, "timeout": 0, "allowed_updates": ["message"]});
+    fn get_updates(
+        &self,
+        offset: Option<i64>,
+        limit: u32,
+        allowed: &[String],
+    ) -> Result<Vec<TgUpdate>, ApiError> {
+        let mut params = json!({"limit": limit, "timeout": 0, "allowed_updates": allowed});
         if let Some(offset) = offset {
             params["offset"] = json!(offset);
         }
