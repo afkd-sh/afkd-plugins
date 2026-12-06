@@ -14,8 +14,13 @@
 //! - **A file** goes as an upload when the parameter is a plain `InputFile`, always, and when it
 //!   is an `InputFile or String` and the argument is an absolute path; any other argument of
 //!   the latter is a file id or a URL and goes as the plain string it is. An upload is read
-//!   here, whole, and sent under its own file name. One upload makes the body a form, each
+//!   here, whole, and sent under its own file name. A field Telegram fills with `attach://`,
+//!   at any depth of an argument (`media` of a media group's items, an option's `media` of a
+//!   poll), that holds an absolute path is uploaded too, as the part `file0`, `file1`, …
+//!   (numbered across the call) that the field then refers to as `attach://file0`; a file id,
+//!   a URL or a relative path there goes as it is. One upload makes the body a form, each
 //!   other argument a field and a non-string one JSON-encoded; with none the body is JSON.
+//!   A path that is not there is refused before anything is sent, naming where it was.
 //! - **The result** is Telegram's `result` made the value the action returns: shaped to its
 //!   type, `nil` where an object-or-`True` answers `True`, and for `get_updates` a handle for
 //!   each update, `update_id` its id and `telegram:<bot id>/<update_id>` its key.
@@ -114,10 +119,13 @@ pub(crate) fn from_call(action: &str, args: &Map<String, Value>) -> Result<Call,
 fn encode(action: &str, def: &Method, args: &Map<String, Value>) -> Result<Body, String> {
     let mut params: Vec<(String, Value)> = Vec::new();
     let mut files = Vec::new();
+    // The files in the fields of a parameter are numbered across the whole call.
+    let mut attached = 0;
     for param in &def.params {
         let Some(value) = args.get(&param.name).filter(|v| !v.is_null()) else {
             continue;
         };
+        let refuse = |why: String| format!("{action}: parameter {}: {why}", param.name);
         if let Some(kind) = param.file {
             let Value::String(path) = value else {
                 return Err(format!(
@@ -126,12 +134,17 @@ fn encode(action: &str, def: &Method, args: &Map<String, Value>) -> Result<Body,
                 ));
             };
             if kind == FileParam::Path || Path::new(path).is_absolute() {
-                files.push(upload(action, &param.name, path)?);
+                files.push(upload(&param.name, path).map_err(refuse)?);
                 continue;
             }
         }
-        let sent = unshape(&param.ty, value)
-            .map_err(|e| format!("{action}: parameter {}: {e}", param.name))?;
+        let mut attach = |path: &str| -> Result<String, String> {
+            let part = format!("file{attached}");
+            files.push(upload(&part, path)?);
+            attached += 1;
+            Ok(part)
+        };
+        let sent = unshape(&param.ty, value, &mut attach).map_err(refuse)?;
         params.push((param.name.clone(), sent));
     }
     if files.is_empty() {
@@ -147,24 +160,24 @@ fn encode(action: &str, def: &Method, args: &Map<String, Value>) -> Result<Body,
     Ok(Body::Form { fields, files })
 }
 
-/// The file at the absolute `path`, read to be sent as the part `param`, or the sentence
-/// refusing it before anything is sent: a relative path, a file that is not there.
-fn upload(action: &str, param: &str, path: &str) -> Result<FilePart, String> {
-    let refuse = |why: String| format!("{action}: parameter {param}: {why}");
+/// The file at the absolute `path`, read to be sent as the part `part`, or the reason it is
+/// refused before anything is sent (the caller says whose it is): a relative path, a file that
+/// is not there.
+fn upload(part: &str, path: &str) -> Result<FilePart, String> {
     if !Path::new(path).is_absolute() {
-        return Err(refuse(format!("`{path}` is not an absolute path")));
+        return Err(format!("`{path}` is not an absolute path"));
     }
-    let meta = std::fs::metadata(path).map_err(|e| refuse(format!("cannot read {path}: {e}")))?;
+    let meta = std::fs::metadata(path).map_err(|e| format!("cannot read {path}: {e}"))?;
     if !meta.is_file() {
-        return Err(refuse(format!("{path} is not a file")));
+        return Err(format!("{path} is not a file"));
     }
-    let bytes = std::fs::read(path).map_err(|e| refuse(format!("cannot read {path}: {e}")))?;
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {path}: {e}"))?;
     let name = Path::new(path)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     Ok(FilePart {
-        field: param.to_string(),
+        field: part.to_string(),
         name,
         bytes,
     })
@@ -413,6 +426,28 @@ mod tests {
             ("set_message_reaction", "setMessageReaction"),
             ("edit_message_text", "editMessageText"),
             ("delete_message", "deleteMessage"),
+            ("forward_message", "forwardMessage"),
+            ("forward_messages", "forwardMessages"),
+            ("copy_message", "copyMessage"),
+            ("copy_messages", "copyMessages"),
+            ("send_live_photo", "sendLivePhoto"),
+            ("send_animation", "sendAnimation"),
+            ("send_video_note", "sendVideoNote"),
+            ("send_widget", "sendWidget"),
+            ("send_shared_widget", "sendSharedWidget"),
+            ("send_paid_media", "sendPaidMedia"),
+            ("send_media_group", "sendMediaGroup"),
+            ("send_location", "sendLocation"),
+            ("send_venue", "sendVenue"),
+            ("send_contact", "sendContact"),
+            ("send_poll", "sendPoll"),
+            ("send_checklist", "sendChecklist"),
+            ("send_dice", "sendDice"),
+            ("send_message_draft", "sendMessageDraft"),
+            ("send_chat_action", "sendChatAction"),
+            ("get_user_profile_photos", "getUserProfilePhotos"),
+            ("get_user_profile_audios", "getUserProfileAudios"),
+            ("set_user_emoji_status", "setUserEmojiStatus"),
         ] {
             let What::Method { method: got, .. } = decoded(action, json!({})).what else {
                 panic!("{action} is not a method");
@@ -573,6 +608,142 @@ mod tests {
         assert_eq!(
             files.iter().map(|f| f.field.as_str()).collect::<Vec<_>>(),
             ["thumbnail", "cover"]
+        );
+    }
+
+    /// The form a call encodes to: its fields and its parts.
+    fn form(action: &str, extra: Value) -> (Vec<(String, String)>, Vec<FilePart>) {
+        match decoded(action, extra).what {
+            What::Method {
+                body: Body::Form { fields, files },
+                ..
+            } => (fields, files),
+            other => panic!("not a form: {other:?}"),
+        }
+    }
+
+    /// A photo by path in a media group is the part `file0` its item refers to as
+    /// `attach://file0`; a video by id stays an id, and the group's JSON is one field.
+    #[test]
+    fn a_media_group_uploads_a_path_as_an_attach_part() {
+        let dir = Dir::new("group");
+        let photo = dir.file("skärmbild.png", b"\x89PNG\r\n\x00\xff");
+        let (fields, files) = form(
+            "send_media_group",
+            json!({"chat_id": "42", "disable_notification": true,
+                   "media": [{"type": "Photo", "media": photo, "caption": "före"},
+                             {"type": "Video", "media": "BAACAgQ", "thumbnail": null}]}),
+        );
+        let field = |name: &str| {
+            fields
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(field("chat_id"), Some("42"));
+        assert_eq!(field("disable_notification"), Some("true"));
+        let media: Value = serde_json::from_str(field("media").unwrap()).unwrap();
+        assert_eq!(
+            media,
+            json!([{"type": "photo", "media": "attach://file0", "caption": "före"},
+                   {"type": "video", "media": "BAACAgQ"}])
+        );
+        assert_eq!(
+            files,
+            [FilePart {
+                field: "file0".into(),
+                name: "skärmbild.png".into(),
+                bytes: b"\x89PNG\r\n\x00\xff".to_vec()
+            }]
+        );
+    }
+
+    /// A poll takes files in three places, `media`, `explanation_media` and an option's
+    /// `media`; each is a part of its own, numbered across the call.
+    #[test]
+    fn a_poll_uploads_the_files_of_its_media_its_explanation_and_an_option() {
+        let dir = Dir::new("poll");
+        let a = dir.file("a.png", b"A");
+        let b = dir.file("b.png", b"B");
+        let c = dir.file("c.png", b"C");
+        let (fields, files) = form(
+            "send_poll",
+            json!({"chat_id": "42", "question": "Vilken?", "type": "Quiz",
+                   "options": [{"text": "ett"},
+                               {"text": "två", "media": {"type": "Photo", "media": c}}],
+                   "media": {"type": "Photo", "media": a},
+                   "explanation_media": {"type": "Photo", "media": b}}),
+        );
+        let json_of = |name: &str| -> Value {
+            let text = fields.iter().find(|(n, _)| n == name).unwrap();
+            serde_json::from_str(&text.1).unwrap()
+        };
+        // The parameters are numbered in the order the Bot API lists them.
+        let numbered: Vec<(&str, &[u8])> = files
+            .iter()
+            .map(|f| (f.field.as_str(), f.bytes.as_slice()))
+            .collect();
+        assert_eq!(numbered.len(), 3);
+        for (n, (field, _)) in numbered.iter().enumerate() {
+            assert_eq!(*field, format!("file{n}"));
+        }
+        let part_of = |bytes: &[u8]| {
+            format!(
+                "attach://{}",
+                numbered.iter().find(|(_, b)| *b == bytes).unwrap().0
+            )
+        };
+        assert_eq!(json_of("media")["media"], part_of(b"A"));
+        assert_eq!(json_of("explanation_media")["media"], part_of(b"B"));
+        assert_eq!(json_of("options")[1]["media"]["media"], part_of(b"C"));
+        assert_eq!(json_of("options")[0], json!({"text": "ett"}));
+        assert_eq!(json_of("media")["type"], "photo");
+        assert!(fields.contains(&("type".into(), "quiz".into())));
+    }
+
+    /// A media group of ids only is a plain JSON body.
+    #[test]
+    fn a_media_group_of_ids_is_a_json_body() {
+        assert_eq!(
+            json_body(
+                "send_media_group",
+                json!({"chat_id": "42",
+                       "media": [{"type": "Photo", "media": "AgACAgQ"},
+                                 {"type": "Video", "media": "https://example.com/a.mp4"}]})
+            ),
+            json!({"chat_id": "42",
+                   "media": [{"type": "photo", "media": "AgACAgQ"},
+                             {"type": "video", "media": "https://example.com/a.mp4"}]})
+        );
+    }
+
+    /// A path that is not there is refused before anything is sent, naming the parameter and
+    /// where in it the path was.
+    #[test]
+    fn a_missing_attach_path_is_refused_naming_its_position() {
+        let e = from_call(
+            "send_media_group",
+            &with_bot(json!({"chat_id": "42",
+                             "media": [{"type": "Photo", "media": "AgACAgQ"},
+                                       {"type": "Photo", "media": "/nowhere/a.png"}]})),
+        )
+        .unwrap_err();
+        assert!(
+            e.starts_with(
+                "send_media_group: parameter media: [1].media: cannot read /nowhere/a.png"
+            ),
+            "{e}"
+        );
+        let e = from_call(
+            "send_poll",
+            &with_bot(json!({"chat_id": "42", "question": "?",
+                             "options": [{"text": "a", "media": {"type": "Photo",
+                                                                 "media": "/nowhere/b.png"}}]})),
+        )
+        .unwrap_err();
+        assert!(
+            e.starts_with("send_poll: parameter options: [0].media.media: cannot read "),
+            "{e}"
         );
     }
 

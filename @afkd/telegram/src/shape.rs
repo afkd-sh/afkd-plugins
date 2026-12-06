@@ -24,7 +24,9 @@
 //! [`unshape`] goes the other way, for an argument afkd bound to an action's parameter: an
 //! enum's member is Telegram's word again, a struct is only its fields that are not `null`
 //! (Telegram takes an absent field, not a `null` one), a field-less object's `true` is `{}`,
-//! and a list goes item by item. The schema's `methods` say which method an action is, which
+//! and a list goes item by item; a field Telegram fills with `attach://` (the generator marks
+//! it `attach`) that holds an absolute path is uploaded through a hook of the caller's, and is
+//! `attach://` and the part's name instead. The schema's `methods` say which method an action is, which
 //! parameters it takes, which of them hold a file and what it gives back.
 
 use std::collections::{HashMap, HashSet};
@@ -49,15 +51,21 @@ pub(crate) enum Ty {
     List(Box<Ty>),
 }
 
-/// One field of a struct: its name, its type, whether it is optional (`T?`) and whether it is a
-/// type Telegram gives no fields, which it writes `{}`.
+/// One field of a struct: its name, its type, whether it is optional (`T?`), whether it is a
+/// type Telegram gives no fields, which it writes `{}`, and whether Telegram fills it with
+/// `attach://<name>` for a file uploaded in the same request.
 #[derive(Debug)]
 struct Field {
     name: String,
     ty: Ty,
     optional: bool,
     fieldless: bool,
+    attach: bool,
 }
+
+/// What [`unshape`] calls for an absolute path in a field that takes `attach://`: it uploads
+/// the file as a part of the request and gives the part's name, or the sentence refusing it.
+pub(crate) type Upload<'a> = &'a mut dyn FnMut(&str) -> Result<String, String>;
 
 /// How an action's parameter that takes a file is sent: a plain `InputFile` is only ever a
 /// path, and an `InputFile or String` is a path or, when it is not one, a file id or a URL.
@@ -229,6 +237,7 @@ fn read_schema(text: &str) -> Result<Schema, String> {
                 ty,
                 optional,
                 fieldless: field["fieldless"].as_bool().unwrap_or(false),
+                attach: field["attach"].as_bool().unwrap_or(false),
             });
         }
         schema.structs.insert(name.clone(), out);
@@ -286,9 +295,12 @@ pub(crate) fn shape_as(ty: &Ty, raw: &Value) -> Result<Value, String> {
 /// The argument `value` afkd bound to a parameter of the manifest type `ty`, as the JSON Telegram
 /// takes: an enum's member is Telegram's word, a struct holds only its fields that are not
 /// `null`, a field-less one's `true` is `{}` (and its `false` nothing), and a list is each of its
-/// items so.
-pub(crate) fn unshape(ty: &Ty, value: &Value) -> Result<Value, String> {
-    unshaped(schema()?, ty, value, &mut Vec::new())
+/// items so. A field Telegram fills with `attach://` that holds an absolute path is handed to
+/// `upload`, and is `attach://` and the part's name it gave; any other value of it (a file id, a
+/// URL, a relative path) goes as it is. A refusal of `upload` is prefixed with the path of the
+/// field in the value, `[0].media`.
+pub(crate) fn unshape(ty: &Ty, value: &Value, upload: Upload) -> Result<Value, String> {
+    unshaped(schema()?, ty, value, &mut Vec::new(), upload)
 }
 
 fn unshaped(
@@ -296,6 +308,7 @@ fn unshaped(
     ty: &Ty,
     raw: &Value,
     path: &mut Vec<String>,
+    upload: Upload,
 ) -> Result<Value, String> {
     let wrong = |path: &[String], what: &str| Err(format!("{} is not {what}", at(path)));
     match ty {
@@ -319,7 +332,7 @@ fn unshaped(
             let mut out = Vec::with_capacity(items.len());
             for (n, element) in items.iter().enumerate() {
                 path.push(format!("[{n}]"));
-                out.push(unshaped(schema, item, element, path)?);
+                out.push(unshaped(schema, item, element, path, upload)?);
                 path.pop();
             }
             Ok(Value::Array(out))
@@ -349,8 +362,17 @@ fn unshaped(
                         Value::Bool(false) => {}
                         _ => return wrong(path, "a bool"),
                     }
+                } else if let (true, Value::String(file)) = (field.attach, raw) {
+                    let sent = if std::path::Path::new(file).is_absolute() {
+                        let part = upload(file).map_err(|e| format!("{}: {e}", at(path)))?;
+                        format!("attach://{part}")
+                    } else {
+                        file.clone()
+                    };
+                    out.insert(field.name.clone(), Value::String(sent));
                 } else {
-                    out.insert(field.name.clone(), unshaped(schema, &field.ty, raw, path)?);
+                    let sent = unshaped(schema, &field.ty, raw, path, upload)?;
+                    out.insert(field.name.clone(), sent);
                 }
                 path.pop();
             }
@@ -460,6 +482,20 @@ fn value(schema: &Schema, ty: &Ty, raw: &Value, path: &mut Vec<String>) -> Resul
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// [`super::unshape`] with a hook that panics: a value that holds no path uploads nothing.
+    fn unshape(ty: &Ty, value: &Value) -> Result<Value, String> {
+        super::unshape(ty, value, &mut |path| panic!("uploaded {path}"))
+    }
+
+    /// The fields of the struct `name` that carry the `attach` mark.
+    fn attached(name: &str) -> Vec<&'static str> {
+        schema().unwrap().structs[name]
+            .iter()
+            .filter(|f| f.attach)
+            .map(|f| f.name.as_str())
+            .collect()
+    }
 
     /// A photo of a supergroup's message, as Telegram sends one, replying to a text with
     /// entities.
@@ -741,12 +777,139 @@ mod tests {
         );
     }
 
+    /// The generator marks the fields whose description says `attach://`, and a merged struct
+    /// carries the mark of any kind it merges; a caption has none.
+    #[test]
+    fn the_attach_mark_is_on_the_fields_telegram_fills_with_attach() {
+        assert_eq!(attached("InputMediaPhoto"), ["media"]);
+        assert_eq!(attached("InputMediaVideo"), ["media", "thumbnail", "cover"]);
+        assert_eq!(attached("InputMediaLivePhoto"), ["media", "photo"]);
+        assert!(attached("SendMediaGroupMedia").contains(&"media"));
+        assert!(attached("SendMediaGroupMedia").contains(&"thumbnail"));
+        assert!(attached("InputPaidMedia").contains(&"media"));
+        assert!(attached("InputPaidMedia").contains(&"photo"));
+        assert!(attached("InputPollMedia").contains(&"media"));
+        assert!(attached("InputPollOptionMedia").contains(&"media"));
+        for name in [
+            "InputMediaPhoto",
+            "InputMediaVideo",
+            "SendMediaGroupMedia",
+            "InputPaidMedia",
+            "InputPollMedia",
+            "InputPollOptionMedia",
+        ] {
+            assert!(!attached(name).contains(&"caption"), "{name}");
+            assert!(!attached(name).contains(&"type"), "{name}");
+        }
+    }
+
+    /// A path in a field that takes `attach://` is uploaded once, as the part the hook names;
+    /// a file id, a URL or a relative path stays as it is.
+    #[test]
+    fn a_path_in_an_attach_field_is_uploaded_and_anything_else_is_sent_as_it_is() {
+        let group = ty_of("list[SendMediaGroupMedia]").unwrap();
+        let mut uploaded = Vec::new();
+        let sent = super::unshape(
+            &group,
+            &json!([{"type": "Photo", "media": "/tmp/dashboard.png", "caption": "bild"},
+                    {"type": "Video", "media": "BAACAgQAAxk", "thumbnail": null}]),
+            &mut |path| {
+                uploaded.push(path.to_string());
+                Ok(format!("file{}", uploaded.len() - 1))
+            },
+        )
+        .unwrap();
+        assert_eq!(uploaded, ["/tmp/dashboard.png"]);
+        assert_eq!(
+            sent,
+            json!([{"type": "photo", "media": "attach://file0", "caption": "bild"},
+                   {"type": "video", "media": "BAACAgQAAxk"}])
+        );
+        let single = ty_of("InputMediaVideo").unwrap();
+        for file in [
+            "https://example.com/a.mp4",
+            "a/relative.mp4",
+            "attach://file9",
+        ] {
+            let sent = unshape(&single, &json!({"type": "Video", "media": file})).unwrap();
+            assert_eq!(sent, json!({"type": "video", "media": file}));
+        }
+    }
+
+    /// An option of a poll holds its file two structs down; every refusal of the hook names
+    /// where in the parameter the path was.
+    #[test]
+    fn a_poll_options_media_is_reached_and_a_refusal_names_its_path() {
+        let options = ty_of("list[InputPollOption]").unwrap();
+        let mut next = 0;
+        let sent = super::unshape(
+            &options,
+            &json!([{"text": "a"},
+                    {"text": "b", "media": {"type": "Photo", "media": "/tmp/b.png",
+                                            "thumbnail": "/tmp/t.jpg"}}]),
+            &mut |_| {
+                next += 1;
+                Ok(format!("file{}", next - 1))
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            sent,
+            json!([{"text": "a"},
+                   {"text": "b", "media": {"type": "photo", "media": "attach://file0",
+                                           "thumbnail": "attach://file1"}}])
+        );
+        let refused = super::unshape(
+            &options,
+            &json!([{"text": "a"},
+                    {"text": "b", "media": {"type": "Photo", "media": "/nowhere/b.png"}}]),
+            &mut |path| Err(format!("cannot read {path}")),
+        )
+        .unwrap_err();
+        assert_eq!(refused, "[1].media.media: cannot read /nowhere/b.png");
+        let group = ty_of("list[SendMediaGroupMedia]").unwrap();
+        let refused = super::unshape(
+            &group,
+            &json!([{"type": "Photo", "media": "/nowhere/a.png"}]),
+            &mut |path| Err(format!("cannot read {path}")),
+        )
+        .unwrap_err();
+        assert_eq!(refused, "[0].media: cannot read /nowhere/a.png");
+    }
+
     /// Every action has the method it calls, its parameters typed with types the schema has, and
     /// a file parameter only where it is a `str`.
     #[test]
     fn the_methods_read_whole() {
         let schema = schema().unwrap();
-        assert_eq!(schema.methods.len(), 17);
+        assert_eq!(schema.methods.len(), 39);
+        let returns = |action: &str| schema.methods[action].returns.as_ref().map(|r| &r.ty);
+        assert_eq!(
+            returns("send_media_group"),
+            Some(&Ty::List(Box::new(Ty::Struct("Message".into()))))
+        );
+        assert_eq!(
+            returns("copy_message"),
+            Some(&Ty::Struct("MessageId".into()))
+        );
+        assert_eq!(
+            returns("forward_messages"),
+            Some(&Ty::List(Box::new(Ty::Struct("MessageId".into()))))
+        );
+        assert_eq!(returns("send_chat_action"), None);
+        let param_ty = |action: &str, param: &str| {
+            schema.methods[action]
+                .params
+                .iter()
+                .find(|p| p.name == param)
+                .map(|p| p.ty.clone())
+        };
+        assert_eq!(param_ty("send_chat_action", "action"), Some(Ty::Str));
+        assert_eq!(
+            param_ty("send_poll", "type"),
+            Some(Ty::Enum("PollType".into()))
+        );
+        assert_eq!(param_ty("send_message_draft", "chat_id"), Some(Ty::Int));
         let get = &schema.methods["get_updates"];
         assert_eq!(get.method, "getUpdates");
         assert_eq!(
@@ -769,6 +932,11 @@ mod tests {
         assert_eq!(file("set_webhook", "certificate"), Some(FileParam::Path));
         assert_eq!(file("send_photo", "photo"), Some(FileParam::PathOrId));
         assert_eq!(file("send_video", "cover"), Some(FileParam::PathOrId));
+        assert_eq!(
+            file("send_live_photo", "live_photo"),
+            Some(FileParam::PathOrId)
+        );
+        assert_eq!(file("send_live_photo", "photo"), Some(FileParam::PathOrId));
         assert_eq!(file("send_message", "text"), None);
         for (action, method) in &schema.methods {
             for param in &method.params {

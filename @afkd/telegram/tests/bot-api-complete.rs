@@ -515,14 +515,19 @@ fn has_word(haystack: &str, word: &str) -> bool {
 }
 
 /// The words a description lists as the values of its `String`: two or more distinct quoted
-/// words, the first after "one of", "can be", "either", "must be" or "currently".
+/// words, the first after "one of", "can be", "either", "must be" or "currently", or the first
+/// two joined by "or" (`“quiz” or “regular”`).
 fn listed_values(doc: &str) -> Option<Vec<String>> {
     let first = doc.find('“')?;
     let before = doc[..first].to_lowercase();
-    if !["one of", "can be", "either", "must be", "currently"]
+    let said = ["one of", "can be", "either", "must be", "currently"]
         .iter()
-        .any(|p| has_word(&before, p))
-    {
+        .any(|p| has_word(&before, p));
+    let after = &doc[first + '“'.len_utf8()..];
+    let joined = after
+        .find('”')
+        .is_some_and(|close| after[close + '”'.len_utf8()..].starts_with(" or “"));
+    if !said && !joined {
         return None;
     }
     let mut values: Vec<String> = Vec::new();
@@ -1569,12 +1574,33 @@ fn a_methods_result_is_read_from_its_sentences() {
     assert_eq!(returns("getFile").as_deref(), Some("File"));
     assert_eq!(returns("getWebhookInfo").as_deref(), Some("WebhookInfo"));
     assert_eq!(returns("editMessageText").as_deref(), Some("Message?"));
+    assert_eq!(returns("forwardMessage").as_deref(), Some("Message"));
+    assert_eq!(returns("copyMessage").as_deref(), Some("MessageId"));
+    assert_eq!(
+        returns("forwardMessages").as_deref(),
+        Some("list[MessageId]")
+    );
+    assert_eq!(returns("copyMessages").as_deref(), Some("list[MessageId]"));
+    assert_eq!(returns("sendMediaGroup").as_deref(), Some("list[Message]"));
+    assert_eq!(returns("sendPaidMedia").as_deref(), Some("Message"));
+    assert_eq!(returns("sendPoll").as_deref(), Some("Message"));
+    assert_eq!(
+        returns("getUserProfilePhotos").as_deref(),
+        Some("UserProfilePhotos")
+    );
+    assert_eq!(
+        returns("getUserProfileAudios").as_deref(),
+        Some("UserProfileAudios")
+    );
     for nothing in [
         "logOut",
         "close",
         "setWebhook",
         "deleteWebhook",
         "deleteMessage",
+        "sendMessageDraft",
+        "sendChatAction",
+        "setUserEmojiStatus",
     ] {
         assert_eq!(returns(nothing), None, "{nothing}");
     }

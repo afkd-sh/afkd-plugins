@@ -108,7 +108,9 @@ pub(crate) fn message_config(settings: &Value) -> Result<MessageConfig, String> 
 /// `edited_message`, or the sentence refusing a member that has none (`Unknown` among them).
 fn update_word(member: &str) -> Result<String, String> {
     let ty = Ty::Enum("UpdateType".into());
-    match unshape(&ty, &Value::String(member.into())) {
+    // An enum's member holds no file, so nothing is ever uploaded.
+    let upload = &mut |_: &str| Err(format!("`{member}` is no file"));
+    match unshape(&ty, &Value::String(member.into()), upload) {
         Ok(Value::String(word)) => Ok(word),
         Ok(_) => Err(format!("setting `allowed_updates`: `{member}` is no word")),
         Err(e) => Err(format!(
