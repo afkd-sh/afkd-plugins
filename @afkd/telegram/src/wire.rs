@@ -48,17 +48,15 @@ pub(crate) enum Request {
     /// so there is nothing to release but the folder.
     Release { key: String },
     /// One action a config calls, by its own name, and the arguments afkd bound to its
-    /// parameters, by name. A child started for this one call gets no `hello`: the request
-    /// carries the `proto` a `hello` would have, and the plugin's own settings file, typed
-    /// by the manifest's `[config]`.
+    /// parameters, by name, the `bot` it is made as among them. A child started for this one
+    /// call gets no `hello`: the request carries the `proto` a `hello` would have. The plugin
+    /// has no settings of its own, so there is nothing else to read.
     Call {
         action: String,
         #[serde(default)]
         args: serde_json::Map<String, serde_json::Value>,
         #[serde(default)]
         proto: Option<u32>,
-        #[serde(default)]
-        settings: Option<serde_json::Value>,
     },
     /// A call from a later afkd.
     #[serde(other)]
@@ -136,6 +134,21 @@ pub(crate) fn value_line(value: &serde_json::Value) -> Result<String, String> {
     Ok(line)
 }
 
+/// The reply to an action that returns a list of handles: one `ok` line holding each, or the
+/// sentence refusing a list that would not fit afkd's line.
+pub(crate) fn handles_line(handles: &[Handle]) -> Result<String, String> {
+    let line = serde_json::json!({ "ok": true, "handles": handles }).to_string();
+    if line.len() > MAX_REPLY {
+        return Err(format!(
+            "the {} handles are {} bytes, over the {MAX_REPLY} afkd's plugin line holds; ask for \
+             fewer with `limit`",
+            handles.len(),
+            line.len()
+        ));
+    }
+    Ok(line)
+}
+
 /// The reply refusing a call with `error`.
 pub(crate) fn refusal_line(error: &str) -> String {
     serde_json::json!({ "ok": false, "error": error }).to_string()
@@ -193,7 +206,7 @@ mod tests {
 
     /// afkd's own request shapes decode, an extra field from a later afkd ignored: the
     /// `hello` with who is asking beside the settings, a `finish` with its facts, a `call`
-    /// on the armed child, and a child's one `call` with its `proto` and settings.
+    /// on the armed child, and a child's one `call` with its `proto`.
     #[test]
     fn afkd_requests_decode() {
         let hello: Request = serde_json::from_str(
@@ -215,8 +228,9 @@ mod tests {
         assert!(matches!(finish, Request::Finish { key } if key == "telegram:-100/4711"));
 
         let armed: Request = serde_json::from_str(
-            r#"{"call":"call","action":"reply",
-                "args":{"message":{"id":"4711","key":"telegram:-100/4711"},"text":"klart ✓"},
+            r#"{"call":"call","action":"send_message",
+                "args":{"bot":{"token":"7712345678:AAH","base_url":"https://api.telegram.org"},
+                        "chat_id":"-100","text":"klart ✓"},
                 "later":1}"#,
         )
         .unwrap();
@@ -224,24 +238,21 @@ mod tests {
             action,
             args,
             proto,
-            settings,
         } = armed
         else {
             panic!("not a call: {armed:?}");
         };
-        assert_eq!(action, "reply");
+        assert_eq!(action, "send_message");
         assert_eq!(args["text"], "klart ✓");
-        assert_eq!((proto, settings), (None, None));
+        assert_eq!(args["bot"]["token"], "7712345678:AAH");
+        assert_eq!(proto, None);
 
         let child: Request = serde_json::from_str(
-            r#"{"call":"call","proto":2,"action":"send","args":{"chat":"-100","text":"ビルド"},
-                "settings":{"token":"t"}}"#,
+            r#"{"call":"call","proto":2,"action":"send_message",
+                "args":{"bot":{"token":"t"},"chat_id":"-100","text":"ビルド"}}"#,
         )
         .unwrap();
-        assert!(matches!(
-            child,
-            Request::Call { proto: Some(2), settings: Some(s), .. } if s["token"] == "t"
-        ));
+        assert!(matches!(child, Request::Call { proto: Some(2), .. }));
         let later: Request = serde_json::from_str(r#"{"call":"renew","key":"k"}"#).unwrap();
         assert!(matches!(later, Request::Unknown));
     }
@@ -342,5 +353,28 @@ mod tests {
         assert_eq!(line, r#"{"ok":true,"value":{"message_id":4}}"#);
         let e = value_line(&json!({"text": "x".repeat(MAX_REPLY)})).unwrap_err();
         assert!(e.contains("over the"), "{e}");
+    }
+
+    /// A list of handles is one `ok` line with each flat, unless it would not fit afkd's line.
+    #[test]
+    fn a_handles_line_holds_the_handles_or_refuses_them() {
+        let handle = |id: i64, text: &str| Handle {
+            id: id.to_string(),
+            key: format!("telegram:7712345678/{id}"),
+            fields: json!({"update_id": id, "text": text}),
+        };
+        let line = handles_line(&[handle(1, "hej"), handle(2, "ビルド")]).unwrap();
+        let reply: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(reply["ok"], true);
+        assert_eq!(reply["handles"][1]["id"], "2");
+        assert_eq!(reply["handles"][1]["key"], "telegram:7712345678/2");
+        assert_eq!(reply["handles"][1]["fields"]["text"], "ビルド");
+        assert_eq!(
+            handles_line(&[]).unwrap(),
+            r#"{"handles":[],"ok":true}"#,
+            "no update is an empty list"
+        );
+        let e = handles_line(&[handle(1, &"x".repeat(MAX_REPLY))]).unwrap_err();
+        assert!(e.contains("over the") && e.contains("limit"), "{e}");
     }
 }

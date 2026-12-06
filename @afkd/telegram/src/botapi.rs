@@ -1,16 +1,20 @@
-//! The Bot API as the plugin uses it: the objects it reads (core.telegram.org/bots/api,
+//! The Bot API as the plugin uses it: the objects the trigger reads (core.telegram.org/bots/api,
 //! "Available types"), the error a request comes back with, and [`BotApi`], the one trait
 //! every call is written against — the real client ([`crate::client`]) in the running
 //! plugin.
 //!
 //! Only the members the plugin reads are decoded, and none is `deny_unknown_fields`:
-//! Telegram adds members to its objects with every Bot API version.
+//! Telegram adds members to its objects with every Bot API version. An action's own calls are
+//! not decoded here at all: [`BotApi::call`] sends a method's parameters and gives back the raw
+//! `result`, which [`crate::shape`] makes the value the config reads.
 
 use std::fmt;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use serde_json::Value;
+
+use crate::multipart::FilePart;
 
 /// One `getUpdates` result: its id, the typed `message` the trigger filters and briefs with,
 /// and the raw update, which [`crate::shape::shape`] turns into the `Update` a config reads.
@@ -48,8 +52,8 @@ impl TgUpdate {
     }
 }
 
-/// A `Message`: one the bot received, or the one a send gave back, decoded as far as the
-/// plugin reads it, and kept whole in `raw`.
+/// A `Message` the bot received, decoded as far as the plugin reads it, and kept whole in
+/// `raw`.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct TgMessage {
     /// The message as Telegram sent it; `null` for a nested one, whose parent holds it.
@@ -82,6 +86,7 @@ pub(crate) struct TgMessage {
     pub(crate) reply_to_message: Option<Box<TgMessage>>,
 }
 
+#[cfg(test)]
 impl TgMessage {
     /// The message `raw` is, decoded as far as the plugin reads it, and kept whole beside.
     pub(crate) fn from_raw(raw: Value) -> Result<Self, ApiError> {
@@ -142,87 +147,19 @@ pub(crate) struct TgFileInfo {
     pub(crate) file_path: Option<String>,
 }
 
-/// A binary megabyte, the unit Telegram's file caps are counted in here.
-pub(crate) const MIB: u64 = 1024 * 1024;
-
 /// The most a bot may fetch of a file it received: Telegram's `getFile` hands over files of
 /// up to 20 MB.
-pub(crate) const FETCH_CAP: u64 = 20 * MIB;
+pub(crate) const FETCH_CAP: u64 = 20 * 1024 * 1024;
 
-/// What a file is sent as: the Bot API method that sends it, and the name of the part its
-/// bytes go in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum FileKind {
-    Document,
-    Photo,
-    Video,
-    Audio,
-    Voice,
-}
-
-impl FileKind {
-    /// Every kind, in the order the manifest's `values` lists them.
-    pub(crate) const ALL: [FileKind; 5] = [
-        FileKind::Document,
-        FileKind::Photo,
-        FileKind::Video,
-        FileKind::Audio,
-        FileKind::Voice,
-    ];
-
-    /// The member a config writes and afkd sends, `Photo`.
-    pub(crate) fn member(self) -> &'static str {
-        match self {
-            FileKind::Document => "Document",
-            FileKind::Photo => "Photo",
-            FileKind::Video => "Video",
-            FileKind::Audio => "Audio",
-            FileKind::Voice => "Voice",
-        }
-    }
-
-    /// The kind a config's member names.
-    pub(crate) fn from_member(member: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.member() == member)
-    }
-
-    /// The part of the Bot API's form the bytes go in, `photo`.
-    pub(crate) fn part(self) -> &'static str {
-        match self {
-            FileKind::Document => "document",
-            FileKind::Photo => "photo",
-            FileKind::Video => "video",
-            FileKind::Audio => "audio",
-            FileKind::Voice => "voice",
-        }
-    }
-
-    /// The Bot API method that sends it.
-    pub(crate) fn method(self) -> &'static str {
-        match self {
-            FileKind::Document => "sendDocument",
-            FileKind::Photo => "sendPhoto",
-            FileKind::Video => "sendVideo",
-            FileKind::Audio => "sendAudio",
-            FileKind::Voice => "sendVoice",
-        }
-    }
-
-    /// The most Telegram takes from a bot of it: 10 MB for a photo, 50 MB for the rest, in
-    /// the binary megabytes afkd's own skill guarded with.
-    pub(crate) fn cap(self) -> u64 {
-        match self {
-            FileKind::Photo => 10 * MIB,
-            _ => 50 * MIB,
-        }
-    }
-}
-
-/// A file to send: the name Telegram shows, and its bytes.
+/// What a call sends: its parameters as a JSON object, or as a form when a file goes with them,
+/// each parameter that is not a file a text field.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Upload {
-    pub(crate) name: String,
-    pub(crate) bytes: Vec<u8>,
+pub(crate) enum Body {
+    Json(Value),
+    Form {
+        fields: Vec<(String, String)>,
+        files: Vec<FilePart>,
+    },
 }
 
 /// What a Bot API request came back with when it did not give its result.
@@ -241,13 +178,6 @@ pub(crate) enum ApiError {
     Decode(String),
 }
 
-impl ApiError {
-    /// Whether Telegram refused with exactly this `description`, its code aside.
-    pub(crate) fn says(&self, description: &str) -> bool {
-        matches!(self, ApiError::Refused { description: d, .. } if d == description)
-    }
-}
-
 impl fmt::Display for ApiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -256,17 +186,14 @@ impl fmt::Display for ApiError {
                 retry_after: Some(wait),
                 ..
             } => write!(f, "Telegram rate-limited the bot for {}s", wait.as_secs()),
-            ApiError::Refused { description, .. } => {
-                write!(f, "Telegram refused it: {description}")
-            }
+            ApiError::Refused {
+                code, description, ..
+            } => write!(f, "Telegram refused it (error_code {code}): {description}"),
             ApiError::Transport(reason) => write!(f, "Telegram is out of reach: {reason}"),
             ApiError::Decode(reason) => write!(f, "Telegram's answer did not read: {reason}"),
         }
     }
 }
-
-/// A chat as a request names it: its id, or `@channel` for a public chat.
-pub(crate) type Chat<'a> = &'a str;
 
 /// The Bot API, one method per request the plugin sends. Every method that can be refused
 /// says so as an [`ApiError`]; none retries.
@@ -279,36 +206,9 @@ pub(crate) trait BotApi {
     /// confirmed by the asking. Never a long poll.
     fn get_updates(&self, offset: Option<i64>, limit: u32) -> Result<Vec<TgUpdate>, ApiError>;
 
-    /// `sendMessage`: `text` to `chat`, as a reply to `reply_to` there when given.
-    fn send_message(
-        &self,
-        chat: Chat,
-        text: &str,
-        reply_to: Option<i64>,
-    ) -> Result<TgMessage, ApiError>;
-
-    /// `sendDocument` and its kin: `upload` to `chat` as `kind`, `caption` under it unless
-    /// empty.
-    fn send_file(
-        &self,
-        chat: Chat,
-        kind: FileKind,
-        upload: &Upload,
-        caption: &str,
-    ) -> Result<TgMessage, ApiError>;
-
-    /// `setMessageReaction`: the bot's reaction to `message` set to `emoji`, or taken off
-    /// with `None`.
-    fn set_reaction(&self, chat: Chat, message: i64, emoji: Option<&str>) -> Result<(), ApiError>;
-
-    /// `editMessageText`.
-    fn edit_text(&self, chat: Chat, message: i64, text: &str) -> Result<(), ApiError>;
-
-    /// `editMessageCaption`.
-    fn edit_caption(&self, chat: Chat, message: i64, caption: &str) -> Result<(), ApiError>;
-
-    /// `deleteMessage`.
-    fn delete(&self, chat: Chat, message: i64) -> Result<(), ApiError>;
+    /// Any Bot API method: `method` with `body` as its parameters, and the `result` Telegram
+    /// answers with, as it is.
+    fn call(&self, method: &str, body: &Body) -> Result<Value, ApiError>;
 
     /// `getFile`.
     fn get_file(&self, file_id: &str) -> Result<TgFileInfo, ApiError>;

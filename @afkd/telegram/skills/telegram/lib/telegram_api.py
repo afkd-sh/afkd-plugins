@@ -2,8 +2,8 @@
 #
 # Each script parses its arguments and prints; this module holds the rest, once: the
 # environment a run carries, the Bot API requests with their 429 waits, the multipart body an
-# upload is sent in, and the caps and the cut of a long text into messages that the plugin's
-# own calls keep.
+# upload is sent in, and the caps and the cut of a long text into messages, which are the
+# skill's own rules.
 #
 # THE ENVIRONMENT is the one a `service(telegram)` puts on every run (src/common.rs):
 # TELEGRAM_BOT_TOKEN, the bot's token; TELEGRAM_API_URL, the Bot API's root; TELEGRAM_CHAT_ID,
@@ -19,10 +19,10 @@
 # up to MAX_ATTEMPTS tries: a script has no deadline, where the plugin's calls do. The token is
 # in every URL, so no failure says the URL, and the token is taken out of every reason.
 #
-# THE CUT OF A LONG TEXT ports src/message.rs's `split_text`, and tests/skills.rs sends the same
-# texts through both and holds the messages each sent to be the same. Telegram counts its caps
-# in UTF-16 code units and Python counts characters, so the units are counted here, and the
-# whitespace Rust's `trim` takes is spelled out as Rust defines it.
+# THE CUT OF A LONG TEXT is the skill's own rule: the plugin's actions send what they are given
+# and neither cut nor check it. Telegram counts its caps in UTF-16 code units and Python counts
+# characters, so the units are counted here, and the whitespace that makes a text blank is
+# spelled out.
 #
 # Python 3.9 or newer, and the standard library only. Not executable: the scripts import it.
 
@@ -196,7 +196,7 @@ def split_text(text, cap=TEXT_CAP):
     """`text` cut into the messages Telegram takes, each at most `cap` UTF-16 units: a part
     ends after the last newline inside its window, or at the cap when the window holds none,
     and never inside a character. A part that is only whitespace is not sent, and a text with
-    nothing else is refused, as src/message.rs's `split_text` does."""
+    nothing else is refused."""
     parts = []
     rest = text
     while utf16_len(rest) > cap:

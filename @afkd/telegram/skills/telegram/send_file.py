@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # send_file.py — send a file to the run's Telegram chat.
 #
-# The skill's half of the plugin's `send_file`: it sends the file at its one argument, its
-# bytes as they are under its own name, to the chat the run works in, or to --chat-id, as a
+# It sends the file at its one argument, its bytes as they are under its own name, to the
+# chat the run works in, or to --chat-id, through the Bot API's `sendDocument` and its kin, as a
 # --kind (document, the default, photo, video, audio or voice), with --caption under it. A
 # caption over Telegram's 1024 UTF-16 units is refused, not cut, and so is a file over 50 MB,
 # or a photo over 10 MB, each before anything is sent; a 429 is waited out. It prints the id

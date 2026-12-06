@@ -14,13 +14,28 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use common::fake::{
-    png, recorded, utf16_len, FakeTelegram, BOT_ID, ELSEWHERE, GROUP, PRIVATE, TOKEN,
+    png, recorded, FakeTelegram, Webhook, BOT_ID, ELSEWHERE, GROUP, PRIVATE, TOKEN,
 };
 use common::{Plugin, TempDir, MAX_LINE};
 
-/// The sentence a call that finds no token is refused with.
-const NO_TOKEN: &str =
-    "no bot token: set token in plugins/@afkd/telegram.afk, or call from a service(telegram)";
+/// The `telegram.Bot` afkd passes a call: the token and the API root of `fake`.
+fn bot(fake: &FakeTelegram) -> Value {
+    json!({"token": TOKEN, "base_url": fake.base_url()})
+}
+
+/// `action` called as afkd calls it: the bot first, then the arguments by their names.
+fn act(plugin: &mut Plugin, fake: &FakeTelegram, action: &str, args: Value) -> Value {
+    let mut all = json!({"bot": bot(fake)});
+    if let (Some(all), Some(args)) = (all.as_object_mut(), args.as_object()) {
+        all.extend(args.clone());
+    }
+    plugin.act(action, all)
+}
+
+/// A child for one call, which every action leg speaks to.
+fn child() -> Plugin {
+    Plugin::spawn()
+}
 
 /// The service's settings, lowered to JSON as afkd lowers them: a scalar as a string, a list
 /// as an array holding the array written, afkd's own `every` along for the ride, and no slot,
@@ -49,12 +64,6 @@ fn end(plugin: Plugin, fake: &FakeTelegram) -> String {
 /// Deliver the recorded message of `id` in `chat`, returning its update's id.
 fn deliver(fake: &FakeTelegram, chat: i64, id: i64) -> i64 {
     fake.deliver(recorded(chat, id))
-}
-
-/// The `Message` struct afkd sends back for message `id` in `chat`: what an action reads of
-/// one, its `message_id` and its `chat.id`.
-fn message(chat: i64, id: i64) -> Value {
-    json!({"message_id": id, "chat": {"id": chat}})
 }
 
 /// The manifest's handle fields, structs and enums, read by a line scan, which a value is held
@@ -110,6 +119,30 @@ impl Manifest {
             }
         }
         manifest
+    }
+
+    /// `value`, a struct or a list of them, as afkd binds it to the manifest type `ty` before
+    /// it calls: every declared field of a struct present, `null` for the one not given.
+    fn bind(&self, ty: &str, value: &Value) -> Value {
+        let base = ty.strip_suffix('?').unwrap_or(ty);
+        if let Some(item) = base.strip_prefix("list[").and_then(|b| b.strip_suffix(']')) {
+            return match value.as_array() {
+                Some(items) => Value::Array(items.iter().map(|v| self.bind(item, v)).collect()),
+                None => value.clone(),
+            };
+        }
+        match (self.structs.get(base), value.as_object()) {
+            (Some(fields), Some(given)) => Value::Object(
+                fields
+                    .iter()
+                    .map(|(name, ty)| {
+                        let bound = given.get(name).map_or(Value::Null, |v| self.bind(ty, v));
+                        (name.clone(), bound)
+                    })
+                    .collect(),
+            ),
+            _ => value.clone(),
+        }
     }
 
     /// Whether `value` is a value of the manifest type `ty`, or the sentence saying where not.
@@ -170,6 +203,11 @@ impl Manifest {
             }
         }
     }
+}
+
+/// `value`, as afkd binds it to the struct or list `ty` of the manifest.
+fn bound(ty: &str, value: Value) -> Value {
+    Manifest::read().bind(ty, &value)
 }
 
 /// `value` is a `ty` of the manifest, in full.
@@ -556,7 +594,8 @@ fn a_file_over_the_cap_is_left_out_and_the_message_is_still_handed_over() {
     assert_eq!(unit["files"].as_array().unwrap().len(), 1, "{unit}");
     let brief = unit["files"][0]["text"].as_str().unwrap();
     assert!(brief.contains(": BQACundeclared\n"), "{brief}");
-    let said = plugin.stderr_soon("Telegram refused it: Bad Request: file is too big");
+    let said =
+        plugin.stderr_soon("Telegram refused it (error_code 400): Bad Request: file is too big");
     assert!(said.contains("the document BQACundeclared"), "{said}");
     assert!(said.contains("message 4712"), "{said}");
     end(plugin, &fake);
@@ -590,7 +629,7 @@ fn a_file_telegram_will_not_hand_over_is_left_out_with_a_line() {
     for id in [PHOTO_ID, PDF_ID] {
         assert!(
             said.contains(&format!("{id} is not downloaded"))
-                && said.contains("Telegram refused it: Internal Server Error"),
+                && said.contains("Telegram refused it (error_code 500): Internal Server Error"),
             "{said}"
         );
     }
@@ -811,158 +850,211 @@ fn a_message_whose_confirm_fails_waits_for_the_next_poll() {
 
 // ---- actions ----------------------------------------------------------------------------
 
-/// A child armed on `fake`, with the recorded photo reply polled, as a service's hooks call
-/// actions: the `Message` is the one the update it was handed holds.
-fn polled(fake: &FakeTelegram) -> (Plugin, Value) {
-    deliver(fake, GROUP, 4711);
-    let mut plugin = Plugin::armed(settings(fake));
-    let reply = plugin.poll();
-    let message = reply["unit"]["fields"]["message"].clone();
-    (plugin, message)
-}
+// The legs below call each action as afkd calls it: `bot` first, then Telegram's parameters by
+// Telegram's names, a struct bound with every declared field and `null` for the one not given
+// ([`bound`]). Most go to a child started for the one call; `an_armed_child_...` shows an armed
+// one answers the same.
 
-/// A text over Telegram's cap, of wide CJK and emoji, with lines: two messages, cut after a
-/// newline, and the handle given back is the second, of the shape a polled message has.
-#[test]
-fn send_splits_a_long_text_and_gives_back_the_last_message() {
-    let fake = FakeTelegram::start();
-    let mut plugin = Plugin::armed(settings(&fake));
-    let line = "ビルド 🚀 — the deploy of staging finished, see the log\n";
-    let text = line.repeat(5000 / line.chars().count() + 1);
-    assert!(utf16_len(&text) > 4096);
-    let reply = plugin.act("send", json!({"chat": GROUP.to_string(), "text": text}));
-    assert_eq!(reply["ok"], true, "{reply}");
-    let sent = fake.calls("sendMessage");
-    assert_eq!(sent.len(), 2);
-    let parts: Vec<&str> = sent
-        .iter()
-        .map(|c| c.params["text"].as_str().unwrap())
-        .collect();
-    assert!(
-        parts[0].ends_with('\n') && utf16_len(parts[0]) <= 4096,
-        "cut after a newline"
-    );
-    assert_eq!(parts.concat(), text, "nothing lost or doubled");
-    assert!(sent
-        .iter()
-        .all(|c| c.params.get("reply_parameters").is_none()));
-
-    let value = &reply["value"];
-    assert_typed("Message", value);
-    let last = fake
-        .message(GROUP, value["message_id"].as_i64().unwrap())
-        .unwrap();
-    assert_eq!(
-        last["text"], parts[1],
-        "the last message is the one given back"
-    );
-    assert_eq!(value["text"], parts[1]);
-    assert_eq!(value["from"]["id"], BOT_ID);
-    assert_eq!(value["from"]["first_name"], "afkd");
-    assert_eq!(value["reply_to_message"], Value::Null);
-    end(plugin, &fake);
-}
-
-/// Each kind goes to its own method, its bytes exactly as on disk under the part named for
-/// it, and the handle given back holds the file id Telegram gave it, which fetches the same
-/// bytes.
-#[test]
-fn send_file_sends_every_kind_with_its_exact_bytes() {
-    let fake = FakeTelegram::start();
-    let dir = TempDir::new("send-file");
+/// The bytes of a file a leg uploads, in a folder of its own, under a name with a space, a dash
+/// and CJK in it.
+fn upload_png(dir: &TempDir) -> (String, Vec<u8>) {
     let bytes = png();
     let path = dir.path().join("dashboard — 監視.png");
     std::fs::write(&path, &bytes).unwrap();
-    let mut plugin = Plugin::armed(settings(&fake));
-    for (member, kind, method) in [
-        ("Document", "document", "sendDocument"),
-        ("Photo", "photo", "sendPhoto"),
-        ("Video", "video", "sendVideo"),
-        ("Audio", "audio", "sendAudio"),
-        ("Voice", "voice", "sendVoice"),
-    ] {
-        let reply = plugin.act(
-            "send_file",
-            json!({"chat": GROUP.to_string(), "path": path.to_str().unwrap(), "kind": member,
-                   "caption": format!("the {kind} — ビルド")}),
-        );
-        assert_eq!(reply["ok"], true, "{kind}: {reply}");
-        let call = fake.calls(method).pop().expect(method);
-        assert_eq!(call.content_type, "multipart/form-data");
-        assert_eq!(call.files.len(), 1);
-        assert_eq!(call.files[0].field, kind);
-        assert_eq!(call.files[0].filename, "dashboard — 監視.png");
-        assert_eq!(call.files[0].bytes, bytes, "{kind}: the exact bytes");
-        assert_eq!(call.params["chat_id"], GROUP.to_string());
-        assert_eq!(call.params["caption"], format!("the {kind} — ビルド"));
-        let sent = &reply["value"];
-        assert_typed("Message", sent);
-        // The file Telegram holds under the kind's field: a photo is a list of sizes.
-        let held = match kind {
-            "photo" => sent["photo"]
-                .as_array()
-                .and_then(|sizes| sizes.last())
-                .cloned(),
-            _ => Some(sent[kind].clone()),
-        }
-        .unwrap_or_default();
-        assert_eq!(
-            fake.file(held["file_id"].as_str().expect(kind)),
-            Some(bytes.clone()),
-            "{kind}"
-        );
-        assert_eq!(sent["caption"], format!("the {kind} — ビルド"));
-    }
-    // No caption: none is sent.
-    plugin.act(
-        "send_file",
-        json!({"chat": GROUP.to_string(), "path": path.to_str().unwrap()}),
-    );
-    assert!(fake
-        .calls("sendDocument")
-        .pop()
-        .unwrap()
-        .params
-        .get("caption")
-        .is_none());
+    (path.to_str().unwrap().to_string(), bytes)
+}
+
+/// `get_me` gives the bot's own user, in full, and asks for nothing.
+#[test]
+fn get_me_gives_the_bots_user() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let reply = act(&mut plugin, &fake, "get_me", json!({}));
+    assert_eq!(reply["ok"], true, "{reply}");
+    let me = &reply["value"];
+    assert_typed("BotFullInfo", me);
+    assert_eq!(me["id"], BOT_ID);
+    assert_eq!(me["username"], "afkd_drift_bot");
+    assert_eq!(me["can_join_groups"], true);
+    let call = fake.calls("getMe").pop().unwrap();
+    assert!(call.token_ok && call.params.is_empty());
+    assert_eq!(fake.seen().len(), 1);
     end(plugin, &fake);
 }
 
-/// A relative path, a file that is not there, a caption over Telegram's 1024 and a photo over
-/// its 10 MB are each refused before anything is uploaded.
+/// `log_out` and `close` give nothing: `{"ok":true}`.
 #[test]
-fn send_file_refuses_before_uploading() {
+fn log_out_and_close_give_nothing() {
     let fake = FakeTelegram::start();
-    let dir = TempDir::new("send-file-refused");
-    let small = dir.path().join("a.png");
-    std::fs::write(&small, png()).unwrap();
-    // A sparse file one byte over 10 MB: its size is what is checked.
-    let big = dir.path().join("big.png");
-    std::fs::File::create(&big)
-        .unwrap()
-        .set_len(10 * 1024 * 1024 + 1)
-        .unwrap();
-    let mut plugin = Plugin::armed(settings(&fake));
-    let chat = GROUP.to_string();
-    for (args, needle) in [
+    let mut plugin = child();
+    for (action, method) in [("log_out", "logOut"), ("close", "close")] {
+        assert_eq!(
+            act(&mut plugin, &fake, action, json!({})),
+            json!({"ok": true}),
+            "{action}"
+        );
+        assert!(fake.calls(method).pop().unwrap().params.is_empty());
+    }
+    end(plugin, &fake);
+}
+
+/// A webhook is set with its certificate uploaded and every optional one given, read back by
+/// `get_webhook_info`, refuses `get_updates` as Telegram does, and goes with `delete_webhook`,
+/// which drops what was pending.
+#[test]
+fn a_webhook_is_set_read_and_deleted() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("webhook");
+    let cert = dir.path().join("public.pem");
+    std::fs::write(
+        &cert,
+        "-----BEGIN CERTIFICATE-----\nMIIB…\n-----END CERTIFICATE-----\n",
+    )
+    .unwrap();
+    let mut plugin = child();
+
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_webhook",
+        json!({
+            "url": "https://example.com/hook",
+            "certificate": cert.to_str().unwrap(),
+            "ip_address": "203.0.113.7",
+            "max_connections": 40,
+            "allowed_updates": ["Message", "Callback_Query"],
+            "drop_pending_updates": true,
+            "secret_token": "s3cret_token",
+        }),
+    );
+    assert_eq!(set, json!({"ok": true}), "{set}");
+    let call = fake.calls("setWebhook").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(call.files.len(), 1);
+    assert_eq!(call.files[0].field, "certificate");
+    assert_eq!(call.files[0].filename, "public.pem");
+    assert_eq!(
+        call.files[0].bytes,
+        std::fs::read(&cert).unwrap(),
+        "the certificate's exact bytes"
+    );
+    assert_eq!(call.params["url"], "https://example.com/hook");
+    assert_eq!(call.params["ip_address"], "203.0.113.7");
+    assert_eq!(call.params["max_connections"], "40");
+    assert_eq!(call.params["drop_pending_updates"], "true");
+    assert_eq!(call.params["secret_token"], "s3cret_token");
+    assert_eq!(
+        serde_json::from_str::<Value>(call.params["allowed_updates"].as_str().unwrap()).unwrap(),
+        json!(["message", "callback_query"]),
+        "the enum members are Telegram's words"
+    );
+    assert_eq!(
+        fake.webhook(),
+        Some(Webhook {
+            url: "https://example.com/hook".into(),
+            certificate: Some(std::fs::read(&cert).unwrap()),
+            ip_address: Some("203.0.113.7".into()),
+            max_connections: Some(40),
+            allowed_updates: Some(json!(["message", "callback_query"])),
+            secret_token: Some("s3cret_token".into()),
+        })
+    );
+
+    let info = act(&mut plugin, &fake, "get_webhook_info", json!({}));
+    assert_eq!(info["ok"], true, "{info}");
+    assert_typed("WebhookInfo", &info["value"]);
+    assert_eq!(info["value"]["url"], "https://example.com/hook");
+    assert_eq!(info["value"]["has_custom_certificate"], true);
+    assert_eq!(info["value"]["ip_address"], "203.0.113.7");
+    assert_eq!(info["value"]["max_connections"], 40);
+    assert_eq!(
+        info["value"]["allowed_updates"],
+        json!(["Message", "Callback_Query"])
+    );
+
+    // Telegram's own 409, with its code and its words.
+    let polled = act(&mut plugin, &fake, "get_updates", json!({}));
+    assert_eq!(polled["ok"], false);
+    let error = polled["error"].as_str().unwrap();
+    assert!(
+        error.starts_with("get_updates: Telegram refused it (error_code 409): Conflict: "),
+        "{error}"
+    );
+    assert!(error.contains("webhook is active"), "{error}");
+
+    // Without a certificate the body is plain JSON, and a URL that is not https is Telegram's
+    // to refuse.
+    let plain = act(
+        &mut plugin,
+        &fake,
+        "set_webhook",
+        json!({"url": "https://example.com/other"}),
+    );
+    assert_eq!(plain, json!({"ok": true}));
+    let call = fake.calls("setWebhook").pop().unwrap();
+    assert_eq!(call.content_type, "application/json");
+    assert_eq!(
+        Value::Object(call.params),
+        json!({"url": "https://example.com/other"})
+    );
+    let insecure = act(
+        &mut plugin,
+        &fake,
+        "set_webhook",
+        json!({"url": "http://example.com/hook"}),
+    );
+    assert_eq!(
+        insecure["error"],
+        "set_webhook: Telegram refused it (error_code 400): Bad Request: bad webhook: HTTPS url \
+         must be provided for webhook"
+    );
+
+    deliver(&fake, GROUP, 4711);
+    assert_eq!(fake.pending().len(), 1);
+    let deleted = act(
+        &mut plugin,
+        &fake,
+        "delete_webhook",
+        json!({"drop_pending_updates": true}),
+    );
+    assert_eq!(deleted, json!({"ok": true}));
+    assert_eq!(
+        Value::Object(fake.calls("deleteWebhook").pop().unwrap().params),
+        json!({"drop_pending_updates": true})
+    );
+    assert!(fake.webhook().is_none());
+    assert!(fake.pending().is_empty(), "the pending updates are dropped");
+    let again = act(&mut plugin, &fake, "get_webhook_info", json!({}));
+    assert_eq!(again["value"]["url"], "");
+    assert_eq!(again["value"]["has_custom_certificate"], false);
+    end(plugin, &fake);
+}
+
+/// A certificate that is no absolute path, or no file, is refused before anything is sent.
+#[test]
+fn a_certificate_that_cannot_be_uploaded_is_refused_before_any_request() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("certificate");
+    let mut plugin = child();
+    let gone = dir.path().join("gone.pem");
+    let folder = dir.path().to_str().unwrap().to_string();
+    for (path, needle) in [
         (
-            json!({"chat": chat, "path": "a.png"}),
-            "send_file: path `a.png` is not absolute",
+            "public.pem".to_string(),
+            "set_webhook: parameter certificate: `public.pem` is not an absolute path",
         ),
         (
-            json!({"chat": chat, "path": dir.path().join("gone.png").to_str().unwrap()}),
-            "send_file: cannot read",
+            gone.to_str().unwrap().to_string(),
+            "set_webhook: parameter certificate: cannot read",
         ),
-        (
-            json!({"chat": chat, "path": small.to_str().unwrap(), "caption": "監".repeat(1025)}),
-            "send_file: the caption is 1025 UTF-16 units, over the 1024 Telegram takes",
-        ),
-        (
-            json!({"chat": chat, "path": big.to_str().unwrap(), "kind": "Photo"}),
-            "bytes, over the 10485760 bytes Telegram takes in a photo",
-        ),
+        (folder, "is not a file"),
     ] {
-        let reply = plugin.act("send_file", args);
+        let reply = act(
+            &mut plugin,
+            &fake,
+            "set_webhook",
+            json!({"url": "https://example.com/hook", "certificate": path}),
+        );
         assert_eq!(reply["ok"], false);
         assert!(reply["error"].as_str().unwrap().contains(needle), "{reply}");
     }
@@ -970,198 +1062,126 @@ fn send_file_refuses_before_uploading() {
     end(plugin, &fake);
 }
 
-/// A reply replies to the polled message, and gives back a message that says so.
+/// `get_updates` gives a handle per update, of the shape a `service(telegram)` hands over,
+/// with every optional one on the wire in Telegram's words; an offset confirms what it passes.
 #[test]
-fn reply_replies_to_the_message_it_is_passed() {
+fn get_updates_gives_the_updates_as_handles() {
     let fake = FakeTelegram::start();
-    let (mut plugin, msg) = polled(&fake);
-    let reply = plugin.act("reply", json!({"message": msg, "text": "deploying 4711 …"}));
+    let first = deliver(&fake, GROUP, 4711);
+    let second = deliver(&fake, PRIVATE, 513);
+    let mut plugin = child();
+
+    let reply = act(
+        &mut plugin,
+        &fake,
+        "get_updates",
+        json!({"limit": 1, "timeout": 0, "allowed_updates": ["Message"]}),
+    );
     assert_eq!(reply["ok"], true, "{reply}");
-    let call = fake.calls("sendMessage").pop().unwrap();
-    assert_eq!(call.params["chat_id"], GROUP);
-    assert_eq!(call.params["reply_parameters"], json!({"message_id": 4711}));
-    assert_typed("Message", &reply["value"]);
-    assert_eq!(reply["value"]["reply_to_message"]["message_id"], 4711);
-    assert_eq!(reply["value"]["text"], "deploying 4711 …");
+    let handles = reply["handles"].as_array().unwrap();
+    assert_eq!(handles.len(), 1, "{reply}");
+    assert_handle_shape(&handles[0]);
+    assert_eq!(handles[0]["id"], first.to_string());
+    assert_eq!(handles[0]["fields"]["message"]["message_id"], 4711);
+    assert_eq!(
+        Value::Object(fake.calls("getUpdates")[0].params.clone()),
+        json!({"limit": 1, "timeout": 0, "allowed_updates": ["message"]})
+    );
+
+    let rest = act(
+        &mut plugin,
+        &fake,
+        "get_updates",
+        json!({"offset": first + 1}),
+    );
+    let handles = rest["handles"].as_array().unwrap();
+    assert_eq!(handles.len(), 1, "{rest}");
+    assert_handle_shape(&handles[0]);
+    assert_eq!(handles[0]["id"], second.to_string());
+    assert_eq!(fake.confirmed(), first + 1);
+
+    let none = act(
+        &mut plugin,
+        &fake,
+        "get_updates",
+        json!({"offset": second + 1}),
+    );
+    assert_eq!(none, json!({"ok": true, "handles": []}));
     end(plugin, &fake);
 }
 
-/// A long reply replies with its first part only.
+/// A batch whose handles do not fit afkd's line is refused whole, not cut.
 #[test]
-fn a_long_reply_replies_with_its_first_part() {
+fn a_batch_over_the_line_is_refused() {
     let fake = FakeTelegram::start();
-    let (mut plugin, msg) = polled(&fake);
-    let reply = plugin.act("reply", json!({"message": msg, "text": "x".repeat(5000)}));
-    let sent = fake.calls("sendMessage");
-    assert_eq!(sent.len(), 2);
-    assert_eq!(
-        sent[0].params["reply_parameters"],
-        json!({"message_id": 4711})
-    );
-    assert!(sent[1].params.get("reply_parameters").is_none());
-    assert_eq!(
-        reply["value"]["reply_to_message"],
-        Value::Null,
-        "the last part replies to nothing"
-    );
-    end(plugin, &fake);
-}
-
-/// One of Telegram's reaction emoji is set, and "" takes it off; ✅ is not one, and
-/// Telegram's own refusal comes back.
-#[test]
-fn react_sets_and_clears_and_passes_telegrams_refusal_through() {
-    let fake = FakeTelegram::start();
-    let (mut plugin, msg) = polled(&fake);
-    assert_eq!(
-        plugin.act("react", json!({"message": msg, "emoji": "👍"})),
-        json!({"ok": true})
-    );
-    assert_eq!(fake.reaction(GROUP, 4711), ["👍"]);
-    assert_eq!(
-        fake.calls("setMessageReaction")[0].params["reaction"],
-        json!([{"type": "emoji", "emoji": "👍"}])
-    );
-    assert_eq!(
-        plugin.act("react", json!({"message": msg, "emoji": ""})),
-        json!({"ok": true})
-    );
-    assert!(fake.reaction(GROUP, 4711).is_empty());
-    assert_eq!(
-        fake.calls("setMessageReaction")[1].params["reaction"],
-        json!([])
-    );
-
-    let refused = plugin.act("react", json!({"message": msg, "emoji": "✅"}));
-    assert_eq!(
-        refused,
-        json!({"ok": false, "error": "react: Telegram refused it: Bad Request: REACTION_INVALID"})
-    );
-    end(plugin, &fake);
-}
-
-/// A sent text is edited; a sent file's caption is edited through Telegram's "no text" answer;
-/// a text over 4096 is refused before anything is sent.
-#[test]
-fn edit_replaces_a_text_or_a_caption() {
-    let fake = FakeTelegram::start();
-    let dir = TempDir::new("edit");
-    let path = dir.path().join("report.txt");
-    std::fs::write(&path, "all green\n").unwrap();
-    let mut plugin = Plugin::armed(settings(&fake));
-    let sent = plugin.act(
-        "send",
-        json!({"chat": GROUP.to_string(), "text": "deploying …"}),
-    );
-    assert_typed("Message", &sent["value"]);
-    let text_msg = sent["value"].clone();
-    assert_eq!(
-        plugin.act(
-            "edit",
-            json!({"message": text_msg, "text": "deployed ✓ — 完了"})
-        ),
-        json!({"ok": true})
-    );
-    let id = sent["value"]["message_id"].as_i64().unwrap();
-    assert_eq!(
-        fake.message(GROUP, id).unwrap()["text"],
-        "deployed ✓ — 完了"
-    );
-
-    let file = plugin.act(
-        "send_file",
-        json!({"chat": GROUP.to_string(), "path": path.to_str().unwrap(), "caption": "the report"}),
-    );
-    assert_typed("Message", &file["value"]);
-    let file_msg = file["value"].clone();
-    assert_eq!(
-        plugin.act(
-            "edit",
-            json!({"message": file_msg, "text": "the report, final"})
-        ),
-        json!({"ok": true})
-    );
-    let file_id = file["value"]["message_id"].as_i64().unwrap();
-    assert_eq!(
-        fake.message(GROUP, file_id).unwrap()["caption"],
-        "the report, final"
-    );
-    assert_eq!(fake.calls("editMessageCaption").len(), 1);
-
-    let before = fake.seen().len();
-    let over = plugin.act(
-        "edit",
-        json!({"message": text_msg, "text": "x".repeat(4097)}),
-    );
-    assert_eq!(over["ok"], false);
+    for n in 0..30 {
+        let mut m = recorded(PRIVATE, 513);
+        m["message_id"] = json!(1000 + n);
+        m["text"] = json!("x".repeat(4000));
+        fake.deliver(m);
+    }
+    let mut plugin = child();
+    let reply = act(&mut plugin, &fake, "get_updates", json!({}));
+    assert_eq!(reply["ok"], false);
     assert!(
-        over["error"]
+        reply["error"]
             .as_str()
             .unwrap()
-            .contains("4097 UTF-16 units, over the 4096"),
-        "{over}"
-    );
-    assert_eq!(
-        fake.seen().len(),
-        before,
-        "refused before anything was sent"
+            .starts_with("get_updates: "),
+        "{reply}"
     );
     end(plugin, &fake);
 }
 
-/// A message is deleted.
+/// `get_file` gives the `File`, and `download_file` writes the bytes its `file_path` names
+/// where `to` says; a relative `to`, a folder that is not there and a file over the 20 MB a
+/// bot may fetch are each refused.
 #[test]
-fn delete_deletes_the_message() {
+fn get_file_and_download_file_fetch_a_files_bytes() {
     let fake = FakeTelegram::start();
-    let mut plugin = Plugin::armed(settings(&fake));
-    let sent = plugin.act(
-        "send",
-        json!({"chat": PRIVATE.to_string(), "text": "tillfälligt"}),
-    );
-    assert_typed("Message", &sent["value"]);
-    let id = sent["value"]["message_id"].as_i64().unwrap();
-    assert!(fake.message(PRIVATE, id).is_some());
-    assert_eq!(
-        plugin.act("delete", json!({"message": sent["value"]})),
-        json!({"ok": true})
-    );
-    assert!(fake.message(PRIVATE, id).is_none());
-    let again = plugin.act("delete", json!({"message": message(PRIVATE, id)}));
-    assert_eq!(
-        again["error"],
-        "delete: Telegram refused it: Bad Request: message to delete not found"
-    );
-    end(plugin, &fake);
-}
-
-/// A received file's bytes are written where `to` says; a relative `to` is refused, and so,
-/// in Telegram's words, is a file over the 20 MB a bot may fetch.
-#[test]
-fn fetch_file_writes_the_files_bytes() {
-    let fake = FakeTelegram::start();
-    let (mut plugin, _) = polled(&fake);
     let bytes = png();
     fake.seed_file("AgACAgQAAxkBAAISZ2cvPhoto_x", &bytes);
     let dir = TempDir::new("fetch");
     let to = dir.path().join("skärmbild.png");
-    assert_eq!(
-        plugin.act(
-            "fetch_file",
-            json!({"file": "AgACAgQAAxkBAAISZ2cvPhoto_x", "to": to.to_str().unwrap()})
-        ),
-        json!({"ok": true})
+    let mut plugin = child();
+
+    let got = act(
+        &mut plugin,
+        &fake,
+        "get_file",
+        json!({"file_id": "AgACAgQAAxkBAAISZ2cvPhoto_x"}),
     );
+    assert_eq!(got["ok"], true, "{got}");
+    assert_typed("File", &got["value"]);
+    assert_eq!(got["value"]["file_id"], "AgACAgQAAxkBAAISZ2cvPhoto_x");
+    assert_eq!(got["value"]["file_size"], bytes.len());
+    let file_path = got["value"]["file_path"].as_str().unwrap();
+
+    let written = act(
+        &mut plugin,
+        &fake,
+        "download_file",
+        json!({"file_path": file_path, "to": to.to_str().unwrap()}),
+    );
+    assert_eq!(written, json!({"ok": true}));
     assert_eq!(std::fs::read(&to).unwrap(), bytes);
 
-    let relative = plugin.act("fetch_file", json!({"file": "x", "to": "out.png"}));
+    let relative = act(
+        &mut plugin,
+        &fake,
+        "download_file",
+        json!({"file_path": file_path, "to": "out.png"}),
+    );
     assert_eq!(
         relative["error"],
-        "fetch_file: `to` is `out.png`, not an absolute path"
+        "download_file: `to` is `out.png`, not an absolute path"
     );
     let nowhere = dir.path().join("missing").join("x.png");
-    let no_dir = plugin.act(
-        "fetch_file",
-        json!({"file": "x", "to": nowhere.to_str().unwrap()}),
+    let no_dir = act(
+        &mut plugin,
+        &fake,
+        "download_file",
+        json!({"file_path": file_path, "to": nowhere.to_str().unwrap()}),
     );
     assert!(
         no_dir["error"].as_str().unwrap().contains("does not exist"),
@@ -1169,80 +1189,706 @@ fn fetch_file_writes_the_files_bytes() {
     );
 
     fake.seed_big_file("BAACAgQAAxkBAAISaWcvVideo");
-    let big = plugin.act(
-        "fetch_file",
-        json!({"file": "BAACAgQAAxkBAAISaWcvVideo", "to": to.to_str().unwrap()}),
+    let big = act(
+        &mut plugin,
+        &fake,
+        "get_file",
+        json!({"file_id": "BAACAgQAAxkBAAISaWcvVideo"}),
     );
     assert_eq!(
         big["error"],
-        "fetch_file: Telegram refused it: Bad Request: file is too big"
+        "get_file: Telegram refused it (error_code 400): Bad Request: file is too big"
+    );
+    let unknown = act(&mut plugin, &fake, "get_file", json!({"file_id": "nope"}));
+    assert_eq!(
+        unknown["error"],
+        "get_file: Telegram refused it (error_code 400): Bad Request: invalid file_id"
     );
     end(plugin, &fake);
 }
 
-/// An action the plugin does not have, a message that names no chat and a chat Telegram does
-/// not know are refusals, each naming what is wrong.
+/// `send_message` with the required ones only is a plain JSON body of exactly them; the
+/// message given back is Telegram's, the shape of a polled one.
 #[test]
-fn a_call_that_cannot_be_done_is_refused() {
+fn send_message_sends_what_it_is_given_and_gives_the_message_back() {
     let fake = FakeTelegram::start();
-    let mut plugin = Plugin::armed(settings(&fake));
-    let forward = plugin.act("forward", json!({"chat": "1"}));
+    let mut plugin = child();
+    let text = "ビルド 🚀 — the deploy of staging finished\n(see the log)";
+    let reply = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": GROUP.to_string(), "text": text}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let call = fake.calls("sendMessage").pop().unwrap();
+    assert_eq!(call.content_type, "application/json");
+    assert!(call.files.is_empty());
     assert_eq!(
-        forward["error"],
-        "no action `forward`; @afkd/telegram has send, send_file, reply, react, edit, delete, \
-         fetch_file"
+        Value::Object(call.params),
+        json!({"chat_id": GROUP.to_string(), "text": text})
     );
-    let foreign = plugin.act(
-        "edit",
-        json!({"message": {"id": "ENG-1", "key": "c#m"}, "text": "x"}),
+    let value = &reply["value"];
+    assert_typed("Message", value);
+    assert_eq!(value["text"], text);
+    assert_eq!(value["from"]["id"], BOT_ID);
+    assert_eq!(value["chat"]["id"], GROUP);
+    assert_eq!(value["reply_to_message"], Value::Null);
+    let held = fake
+        .message(GROUP, value["message_id"].as_i64().unwrap())
+        .unwrap();
+    assert_eq!(held["text"], text);
+    end(plugin, &fake);
+}
+
+/// Every kind of optional of `send_message` goes as Telegram takes it: an enum as its word, a
+/// struct with only the fields given, a list item by item, a flag as `true`.
+#[test]
+fn send_message_sends_every_kind_of_optional() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let reply = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({
+            "chat_id": GROUP.to_string(),
+            "text": "see *this*",
+            "message_thread_id": 7,
+            "parse_mode": "Markdown_V2",
+            "entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 4, "length": 6},
+                {"type": "Bold", "offset": 0, "length": 3},
+            ])),
+            "link_preview_options": bound("LinkPreviewOptions", json!({"is_disabled": true})),
+            "disable_notification": true,
+            "protect_content": false,
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "reply_markup": bound("ReplyMarkup", json!({"inline_keyboard": [[
+                {"text": "Open", "url": "https://example.com/log"},
+            ]]})),
+        }),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let call = fake.calls("sendMessage").pop().unwrap();
+    assert_eq!(call.content_type, "application/json");
+    assert_eq!(
+        Value::Object(call.params),
+        json!({
+            "chat_id": GROUP.to_string(),
+            "text": "see *this*",
+            "message_thread_id": 7,
+            "parse_mode": "MarkdownV2",
+            "entities": [
+                {"type": "bold", "offset": 4, "length": 6},
+                {"type": "bold", "offset": 0, "length": 3},
+            ],
+            "link_preview_options": {"is_disabled": true},
+            "disable_notification": true,
+            "protect_content": false,
+            "reply_parameters": {"message_id": 4711},
+            "reply_markup": {"inline_keyboard": [[
+                {"text": "Open", "url": "https://example.com/log"},
+            ]]},
+        })
+    );
+    assert_typed("Message", &reply["value"]);
+    assert_eq!(reply["value"]["reply_to_message"]["message_id"], 4711);
+    end(plugin, &fake);
+}
+
+/// Each file send, by path, is a multipart body with the file's exact bytes under the part
+/// named for the kind and the rest as form fields; the same by the file id Telegram gave, or
+/// by a URL, is a plain JSON body carrying it as it is. A text is JSON either way.
+#[test]
+fn a_file_by_path_goes_multipart_and_by_id_or_url_goes_json() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("send-file");
+    let (path, bytes) = upload_png(&dir);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    for (action, method, kind) in [
+        ("send_document", "sendDocument", "document"),
+        ("send_photo", "sendPhoto", "photo"),
+        ("send_video", "sendVideo", "video"),
+        ("send_audio", "sendAudio", "audio"),
+        ("send_voice", "sendVoice", "voice"),
+    ] {
+        let caption = format!("the {kind} — ビルド");
+        let sent = act(
+            &mut plugin,
+            &fake,
+            action,
+            json!({"chat_id": chat, kind: path, "caption": caption, "disable_notification": true}),
+        );
+        assert_eq!(sent["ok"], true, "{kind}: {sent}");
+        let call = fake.calls(method).pop().expect(method);
+        assert_eq!(call.content_type, "multipart/form-data", "{kind}");
+        assert_eq!(call.files.len(), 1, "{kind}");
+        assert_eq!(call.files[0].field, kind);
+        assert_eq!(call.files[0].filename, "dashboard — 監視.png");
+        assert_eq!(call.files[0].bytes, bytes, "{kind}: the exact bytes");
+        assert_eq!(call.params["chat_id"], chat);
+        assert_eq!(call.params["caption"], caption);
+        assert_eq!(call.params["disable_notification"], "true");
+        assert!(
+            call.params.get(kind).is_none(),
+            "{kind}: sent once, as a file"
+        );
+        let message = &sent["value"];
+        assert_typed("Message", message);
+        assert_eq!(message["caption"], caption);
+
+        // The file Telegram holds under the kind's field: a photo is a list of sizes.
+        let held = match kind {
+            "photo" => message["photo"].as_array().and_then(|s| s.last()).cloned(),
+            _ => Some(message[kind].clone()),
+        }
+        .unwrap_or_default();
+        let file_id = held["file_id"].as_str().expect(kind).to_string();
+        assert_eq!(fake.file(&file_id), Some(bytes.clone()), "{kind}");
+
+        // By the file id: a plain value in a JSON body.
+        let again = act(
+            &mut plugin,
+            &fake,
+            action,
+            json!({"chat_id": chat, kind: file_id, "caption": caption}),
+        );
+        assert_eq!(again["ok"], true, "{kind} by id: {again}");
+        let call = fake.calls(method).pop().expect(method);
+        assert_eq!(call.content_type, "application/json", "{kind} by id");
+        assert!(call.files.is_empty());
+        assert_eq!(
+            Value::Object(call.params),
+            json!({"chat_id": chat, kind: file_id, "caption": caption})
+        );
+        assert_typed("Message", &again["value"]);
+
+        // By URL: the same.
+        let url = format!("https://example.com/{kind}/shot.png");
+        let by_url = act(
+            &mut plugin,
+            &fake,
+            action,
+            json!({"chat_id": chat, kind: url}),
+        );
+        assert_eq!(by_url["ok"], true, "{kind} by URL: {by_url}");
+        let call = fake.calls(method).pop().expect(method);
+        assert_eq!(call.content_type, "application/json", "{kind} by URL");
+        assert!(call.files.is_empty());
+        assert_eq!(
+            Value::Object(call.params),
+            json!({"chat_id": chat, kind: url})
+        );
+    }
+    let text = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "plain"}),
+    );
+    assert_eq!(text["ok"], true, "{text}");
+    assert_eq!(
+        fake.calls("sendMessage").pop().unwrap().content_type,
+        "application/json"
+    );
+    end(plugin, &fake);
+}
+
+/// Optionals beside a file: a thumbnail by path is a second part, a cover by file id is a
+/// form field of the upload, a list and a struct are JSON text in the form.
+#[test]
+fn a_file_send_with_a_thumbnail_a_cover_and_structs_is_one_form() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("send-file-extras");
+    let (path, bytes) = upload_png(&dir);
+    let thumb = dir.path().join("thumb.jpg");
+    std::fs::write(&thumb, b"\xff\xd8\xff\xe0 not really a jpeg \r\n--").unwrap();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+
+    let sent = act(
+        &mut plugin,
+        &fake,
+        "send_document",
+        json!({
+            "chat_id": GROUP.to_string(),
+            "document": path,
+            "thumbnail": thumb.to_str().unwrap(),
+            "caption": "the report",
+            "parse_mode": "Html",
+            "caption_entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 0, "length": 3},
+            ])),
+            "disable_content_type_detection": true,
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+        }),
+    );
+    assert_eq!(sent["ok"], true, "{sent}");
+    let call = fake.calls("sendDocument").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    let parts: Vec<(&str, &[u8])> = call
+        .files
+        .iter()
+        .map(|f| (f.field.as_str(), f.bytes.as_slice()))
+        .collect();
+    assert_eq!(
+        parts,
+        [
+            ("document", bytes.as_slice()),
+            (
+                "thumbnail",
+                b"\xff\xd8\xff\xe0 not really a jpeg \r\n--".as_slice()
+            )
+        ]
+    );
+    assert_eq!(call.params["parse_mode"], "HTML");
+    assert_eq!(call.params["disable_content_type_detection"], "true");
+    assert_eq!(
+        serde_json::from_str::<Value>(call.params["caption_entities"].as_str().unwrap()).unwrap(),
+        json!([{"type": "bold", "offset": 0, "length": 3}])
     );
     assert_eq!(
-        foreign["error"],
-        "edit: parameter message must be a Message with a message_id and a chat.id"
+        serde_json::from_str::<Value>(call.params["reply_parameters"].as_str().unwrap()).unwrap(),
+        json!({"message_id": 4711})
     );
-    let unknown = plugin.act("send", json!({"chat": "-100999", "text": "hej"}));
+    assert_eq!(sent["value"]["reply_to_message"]["message_id"], 4711);
+
+    // A video by path with a cover that is a file id: the video is the one part.
+    let video = act(
+        &mut plugin,
+        &fake,
+        "send_video",
+        json!({
+            "chat_id": GROUP.to_string(),
+            "video": path,
+            "cover": "AgACAgQAAxkBAAISbWcvShot_x",
+            "duration": 12, "width": 640, "height": 360,
+            "supports_streaming": true, "has_spoiler": true,
+        }),
+    );
+    assert_eq!(video["ok"], true, "{video}");
+    let call = fake.calls("sendVideo").pop().unwrap();
+    assert_eq!(call.files.len(), 1);
+    assert_eq!(call.params["cover"], "AgACAgQAAxkBAAISbWcvShot_x");
+    assert_eq!(call.params["duration"], "12");
+    assert_eq!(call.params["supports_streaming"], "true");
+    end(plugin, &fake);
+}
+
+/// A photo, an audio, a voice note and a video each take the enum, the list and the struct
+/// beside their file as `send_document` does: `parse_mode` as Telegram's word, `caption_entities`
+/// and `reply_parameters` as JSON text in the form, and a `thumbnail` path as a second part.
+#[test]
+fn every_file_send_takes_its_enum_its_list_and_its_struct() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("send-file-optionals");
+    let (path, bytes) = upload_png(&dir);
+    let thumb = dir.path().join("thumb.jpg");
+    let thumb_bytes: &[u8] = b"\xff\xd8\xff\xe0 a thumbnail \r\n--";
+    std::fs::write(&thumb, thumb_bytes).unwrap();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+
+    for (action, method, kind, thumbnail) in [
+        ("send_photo", "sendPhoto", "photo", false),
+        ("send_audio", "sendAudio", "audio", true),
+        ("send_voice", "sendVoice", "voice", false),
+        ("send_video", "sendVideo", "video", true),
+    ] {
+        let mut args = json!({
+            "chat_id": GROUP.to_string(),
+            kind: path,
+            "caption": "the file",
+            "parse_mode": "Markdown_V2",
+            "caption_entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 0, "length": 3},
+            ])),
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+        });
+        if thumbnail {
+            args["thumbnail"] = json!(thumb.to_str().unwrap());
+        }
+        let sent = act(&mut plugin, &fake, action, args);
+        assert_eq!(sent["ok"], true, "{kind}: {sent}");
+        let call = fake.calls(method).pop().expect(method);
+        assert_eq!(call.content_type, "multipart/form-data", "{kind}");
+        let parts: Vec<(&str, &[u8])> = call
+            .files
+            .iter()
+            .map(|f| (f.field.as_str(), f.bytes.as_slice()))
+            .collect();
+        if thumbnail {
+            assert_eq!(
+                parts,
+                [(kind, bytes.as_slice()), ("thumbnail", thumb_bytes)],
+                "{kind}"
+            );
+        } else {
+            assert_eq!(parts, [(kind, bytes.as_slice())], "{kind}");
+        }
+        assert_eq!(call.params["parse_mode"], "MarkdownV2", "{kind}");
+        assert_eq!(
+            serde_json::from_str::<Value>(call.params["caption_entities"].as_str().unwrap())
+                .unwrap(),
+            json!([{"type": "bold", "offset": 0, "length": 3}]),
+            "{kind}"
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(call.params["reply_parameters"].as_str().unwrap())
+                .unwrap(),
+            json!({"message_id": 4711}),
+            "{kind}"
+        );
+        assert_typed("Message", &sent["value"]);
+        assert_eq!(sent["value"]["reply_to_message"]["message_id"], 4711);
+    }
+    end(plugin, &fake);
+}
+
+/// A relative path for a file that is sent by upload only is refused before a request; one for
+/// a file that may be an id goes as the id it is, for Telegram to refuse.
+#[test]
+fn a_relative_path_is_an_id_for_telegram_to_refuse() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let relative = act(
+        &mut plugin,
+        &fake,
+        "send_photo",
+        json!({"chat_id": chat, "photo": "shot.png"}),
+    );
+    assert_eq!(
+        relative["error"],
+        "send_photo: Telegram refused it (error_code 400): Bad Request: invalid file_id"
+    );
+    assert_eq!(
+        Value::Object(fake.calls("sendPhoto").pop().unwrap().params),
+        json!({"chat_id": chat, "photo": "shot.png"})
+    );
+    end(plugin, &fake);
+}
+
+/// `set_message_reaction` sets an emoji, a custom emoji and none, with the flag; the refusal
+/// of an emoji Telegram does not allow comes back with its code.
+#[test]
+fn set_message_reaction_sets_reactions_of_every_kind() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let thumbs = act(
+        &mut plugin,
+        &fake,
+        "set_message_reaction",
+        json!({
+            "chat_id": chat, "message_id": 4711, "is_big": true,
+            "reaction": bound("list[ReactionType]", json!([{"type": "Emoji", "emoji": "👍"}])),
+        }),
+    );
+    assert_eq!(thumbs, json!({"ok": true}));
+    assert_eq!(fake.reaction(GROUP, 4711), ["👍"]);
+    assert!(fake.reaction_is_big(GROUP, 4711));
+    assert_eq!(
+        Value::Object(fake.calls("setMessageReaction")[0].params.clone()),
+        json!({"chat_id": chat, "message_id": 4711, "is_big": true,
+               "reaction": [{"type": "emoji", "emoji": "👍"}]})
+    );
+
+    let custom = act(
+        &mut plugin,
+        &fake,
+        "set_message_reaction",
+        json!({
+            "chat_id": chat, "message_id": 4711,
+            "reaction": bound("list[ReactionType]",
+                json!([{"type": "Custom_Emoji", "custom_emoji_id": "5368324170671202286"}])),
+        }),
+    );
+    assert_eq!(custom, json!({"ok": true}));
+    assert_eq!(fake.reaction(GROUP, 4711), ["custom:5368324170671202286"]);
+    assert!(!fake.reaction_is_big(GROUP, 4711));
+
+    // An empty list takes the reaction off, and none given is the same on the wire.
+    let cleared = act(
+        &mut plugin,
+        &fake,
+        "set_message_reaction",
+        json!({"chat_id": chat, "message_id": 4711, "reaction": []}),
+    );
+    assert_eq!(cleared, json!({"ok": true}));
+    assert!(fake.reaction(GROUP, 4711).is_empty());
+    assert_eq!(
+        fake.calls("setMessageReaction")[2].params["reaction"],
+        json!([])
+    );
+    let bare = act(
+        &mut plugin,
+        &fake,
+        "set_message_reaction",
+        json!({"chat_id": chat, "message_id": 4711}),
+    );
+    assert_eq!(bare, json!({"ok": true}));
+    assert!(fake.calls("setMessageReaction")[3]
+        .params
+        .get("reaction")
+        .is_none());
+
+    let refused = act(
+        &mut plugin,
+        &fake,
+        "set_message_reaction",
+        json!({
+            "chat_id": chat, "message_id": 4711,
+            "reaction": bound("list[ReactionType]", json!([{"type": "Emoji", "emoji": "✅"}])),
+        }),
+    );
+    assert_eq!(
+        refused,
+        json!({"ok": false, "error":
+            "set_message_reaction: Telegram refused it (error_code 400): Bad Request: \
+             REACTION_INVALID"})
+    );
+    end(plugin, &fake);
+}
+
+/// `edit_message_text` gives back the edited message, with its optionals as Telegram takes
+/// them; Telegram's refusals come back with their codes.
+#[test]
+fn edit_message_text_edits_and_gives_the_message_back() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("edit");
+    let (path, _) = upload_png(&dir);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let sent = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "deploying …"}),
+    );
+    let id = sent["value"]["message_id"].as_i64().unwrap();
+
+    let edited = act(
+        &mut plugin,
+        &fake,
+        "edit_message_text",
+        json!({
+            "chat_id": chat, "message_id": id, "text": "deployed ✓ — 完了",
+            "parse_mode": "Html",
+            "entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 0, "length": 8},
+            ])),
+            "link_preview_options": bound("LinkPreviewOptions", json!({"is_disabled": true})),
+            "reply_markup": bound("InlineKeyboardMarkup", json!({"inline_keyboard": [[
+                {"text": "Log", "url": "https://example.com/log"},
+            ]]})),
+        }),
+    );
+    assert_eq!(edited["ok"], true, "{edited}");
+    assert_typed("Message", &edited["value"]);
+    assert_eq!(edited["value"]["text"], "deployed ✓ — 完了");
+    assert_eq!(edited["value"]["message_id"], id);
+    assert!(edited["value"]["edit_date"].is_i64());
+    assert_eq!(
+        fake.message(GROUP, id).unwrap()["text"],
+        "deployed ✓ — 完了"
+    );
+    assert_eq!(
+        Value::Object(fake.calls("editMessageText").pop().unwrap().params),
+        json!({
+            "chat_id": chat, "message_id": id, "text": "deployed ✓ — 完了",
+            "parse_mode": "HTML",
+            "entities": [{"type": "bold", "offset": 0, "length": 8}],
+            "link_preview_options": {"is_disabled": true},
+            "reply_markup": {"inline_keyboard": [[
+                {"text": "Log", "url": "https://example.com/log"},
+            ]]},
+        })
+    );
+
+    let same = act(
+        &mut plugin,
+        &fake,
+        "edit_message_text",
+        json!({"chat_id": chat, "message_id": id, "text": "deployed ✓ — 完了"}),
+    );
+    assert!(
+        same["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("edit_message_text: Telegram refused it (error_code 400): Bad Request: message is not modified"),
+        "{same}"
+    );
+
+    // A message with no text is Telegram's to refuse.
+    let photo = act(
+        &mut plugin,
+        &fake,
+        "send_photo",
+        json!({"chat_id": chat, "photo": path}),
+    );
+    let photo_id = photo["value"]["message_id"].as_i64().unwrap();
+    let no_text = act(
+        &mut plugin,
+        &fake,
+        "edit_message_text",
+        json!({"chat_id": chat, "message_id": photo_id, "text": "x"}),
+    );
+    assert_eq!(
+        no_text["error"],
+        "edit_message_text: Telegram refused it (error_code 400): Bad Request: there is no text \
+         in the message to edit"
+    );
+    end(plugin, &fake);
+}
+
+/// `delete_message` deletes the message and gives nothing; one that is gone is Telegram's
+/// refusal.
+#[test]
+fn delete_message_deletes_the_message() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = PRIVATE.to_string();
+    let sent = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "tillfälligt"}),
+    );
+    let id = sent["value"]["message_id"].as_i64().unwrap();
+    assert!(fake.message(PRIVATE, id).is_some());
+    let deleted = act(
+        &mut plugin,
+        &fake,
+        "delete_message",
+        json!({"chat_id": chat, "message_id": id}),
+    );
+    assert_eq!(deleted, json!({"ok": true}));
+    assert_eq!(
+        Value::Object(fake.calls("deleteMessage").pop().unwrap().params),
+        json!({"chat_id": chat, "message_id": id})
+    );
+    assert!(fake.message(PRIVATE, id).is_none());
+    let again = act(
+        &mut plugin,
+        &fake,
+        "delete_message",
+        json!({"chat_id": chat, "message_id": id}),
+    );
+    assert_eq!(
+        again["error"],
+        "delete_message: Telegram refused it (error_code 400): Bad Request: message to delete \
+         not found"
+    );
+    end(plugin, &fake);
+}
+
+/// A refusal carries Telegram's code and its description, whichever method it came from.
+#[test]
+fn a_refusal_carries_telegrams_code_and_description() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": "-100999", "text": "hej"}),
+    );
     assert_eq!(
         unknown,
-        json!({"ok": false, "error": "send: Telegram refused it: Bad Request: chat not found"})
+        json!({"ok": false, "error":
+            "send_message: Telegram refused it (error_code 400): Bad Request: chat not found"})
+    );
+    let wrong = plugin.act(
+        "get_me",
+        json!({"bot": {"token": "1:wrong", "base_url": fake.base_url()}}),
+    );
+    assert_eq!(
+        wrong,
+        json!({"ok": false, "error": "get_me: Telegram refused it (error_code 401): Unauthorized"})
     );
     end(plugin, &fake);
 }
 
-/// A call made outside a `service(telegram)` comes to a child of its own, with no `hello`:
-/// it sends as the bot the plugin's settings file names, and with no token there it is
-/// refused, naming the file.
+/// A call that cannot be made is refused naming what is wrong, with nothing sent: an action
+/// that is not a method, a bot that is missing or has no token, a foreign protocol.
 #[test]
-fn a_child_for_one_call_reads_the_settings_file() {
+fn a_call_that_cannot_be_made_is_refused() {
     let fake = FakeTelegram::start();
-    let mut plugin = Plugin::spawn();
-    let reply = plugin.call(json!({
-        "call": "call", "proto": 2, "action": "send",
-        "args": {"chat": GROUP.to_string(), "text": "nightly build — ビルド started"},
-        "settings": {"token": TOKEN, "base_url": fake.base_url()},
-    }));
-    assert_eq!(reply["ok"], true, "{reply}");
-    assert_typed("Message", &reply["value"]);
-    assert!(fake.seen().iter().all(|s| s.token_ok));
-    end(plugin, &fake);
-
-    let mut plugin = Plugin::spawn();
-    let reply = plugin.call(json!({
-        "call": "call", "proto": 2, "action": "send",
-        "args": {"chat": GROUP.to_string(), "text": "x"}, "settings": {},
-    }));
-    assert_eq!(reply, json!({"ok": false, "error": NO_TOKEN}));
-    end(plugin, &fake);
-
-    let mut plugin = Plugin::spawn();
-    let reply = plugin.call(json!({
-        "call": "call", "proto": 3, "action": "send",
-        "args": {"chat": GROUP.to_string(), "text": "x"}, "settings": {"token": TOKEN},
+    let mut plugin = child();
+    for old in [
+        "send",
+        "send_file",
+        "reply",
+        "react",
+        "edit",
+        "delete",
+        "fetch_file",
+    ] {
+        let reply = act(&mut plugin, &fake, old, json!({"chat": "1", "text": "x"}));
+        assert_eq!(reply["ok"], false);
+        assert!(
+            reply["error"]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("no action `{old}`: ")),
+            "{reply}"
+        );
+    }
+    let no_bot = plugin.act("send_message", json!({"chat_id": "1", "text": "x"}));
+    assert_eq!(
+        no_bot,
+        json!({"ok": false, "error": "send_message: parameter bot is required"})
+    );
+    let no_token = plugin.act(
+        "send_message",
+        json!({"bot": {"token": "", "base_url": fake.base_url()}, "chat_id": "1", "text": "x"}),
+    );
+    assert_eq!(no_token["ok"], false);
+    assert!(
+        no_token["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("send_message: bot.token is empty"),
+        "{no_token}"
+    );
+    let foreign = plugin.call(json!({
+        "call": "call", "proto": 3, "action": "get_me", "args": {"bot": bot(&fake)},
     }));
     assert_eq!(
-        reply["error"],
+        foreign["error"],
         "afkd speaks plugin protocol 3, and this plugin speaks 2"
     );
+    assert!(fake.seen().is_empty(), "nothing was sent");
     end(plugin, &fake);
+}
+
+/// A child armed for a service answers a call as the bot the call names, not the service's.
+#[test]
+fn an_armed_child_calls_as_the_bot_it_is_passed() {
+    let service = FakeTelegram::start();
+    let other = FakeTelegram::start();
+    let mut plugin = Plugin::armed(settings(&service));
+    let reply = act(
+        &mut plugin,
+        &other,
+        "send_message",
+        json!({"chat_id": GROUP.to_string(), "text": "elsewhere"}),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_typed("Message", &reply["value"]);
+    assert_eq!(other.calls("sendMessage").len(), 1);
+    assert!(
+        service.seen().is_empty(),
+        "the service's bot was not called"
+    );
+    end(plugin, &other);
+    assert!(service.invalid_requests().is_empty());
 }
 
 /// A 429 whose wait fits the call is waited out, and the send lands; one that does not is
@@ -1250,10 +1896,11 @@ fn a_child_for_one_call_reads_the_settings_file() {
 #[test]
 fn a_rate_limit_is_waited_out_while_it_fits_the_call() {
     let fake = FakeTelegram::start();
-    let mut plugin = Plugin::armed(settings(&fake));
+    let mut plugin = child();
+    let args = json!({"chat_id": GROUP.to_string(), "text": "klart"});
     fake.rate_limit("sendMessage", 1, 1);
     let started = Instant::now();
-    let reply = plugin.act("send", json!({"chat": GROUP.to_string(), "text": "klart"}));
+    let reply = act(&mut plugin, &fake, "send_message", args.clone());
     assert_eq!(reply["ok"], true, "{reply}");
     assert!(
         started.elapsed() >= Duration::from_secs(1),
@@ -1264,31 +1911,14 @@ fn a_rate_limit_is_waited_out_while_it_fits_the_call() {
 
     fake.rate_limit("sendMessage", 1, 120);
     let started = Instant::now();
-    let reply = plugin.act("send", json!({"chat": GROUP.to_string(), "text": "klart"}));
+    let reply = act(&mut plugin, &fake, "send_message", args);
     assert_eq!(
         reply,
-        json!({"ok": false, "error": "send: Telegram rate-limited the bot for 120s"})
+        json!({"ok": false, "error": "send_message: Telegram rate-limited the bot for 120s"})
     );
     assert!(
         started.elapsed() < Duration::from_secs(5),
         "refused at once"
-    );
-    end(plugin, &fake);
-}
-
-/// A part refused after others went out says how many did.
-#[test]
-fn a_split_send_refused_midway_says_how_far_it_got() {
-    let fake = FakeTelegram::start();
-    let mut plugin = Plugin::armed(settings(&fake));
-    fake.rate_limit_after("sendMessage", 1, 1, 120);
-    let reply = plugin.act(
-        "send",
-        json!({"chat": GROUP.to_string(), "text": "y".repeat(9000)}),
-    );
-    assert_eq!(
-        reply["error"],
-        "send: sent 1 of 3 parts, then: Telegram rate-limited the bot for 120s"
     );
     end(plugin, &fake);
 }
@@ -1298,13 +1928,18 @@ fn a_split_send_refused_midway_says_how_far_it_got() {
 #[test]
 fn an_unreachable_telegram_is_a_refusal() {
     let fake = FakeTelegram::start();
-    let mut plugin = Plugin::armed(settings(&fake));
+    let mut plugin = child();
     fake.outage();
-    let reply = plugin.act("send", json!({"chat": GROUP.to_string(), "text": "klart"}));
+    let reply = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": GROUP.to_string(), "text": "klart"}),
+    );
     assert_eq!(reply["ok"], false);
     let error = reply["error"].as_str().unwrap();
     assert!(
-        error.starts_with("send: Telegram is out of reach: "),
+        error.starts_with("send_message: Telegram is out of reach: "),
         "{error}"
     );
     assert!(!error.contains(TOKEN), "{error}");

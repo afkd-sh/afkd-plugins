@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 # edit.py — replace the text of a message the bot sent.
 #
-# The skill's half of the plugin's `edit`: it replaces the text of the message whose id is its
-# first argument, one send.py or reply.py printed, with its second, or the message's caption
+# It replaces the text (`editMessageText`) of the message whose id is its first argument, one send.py or reply.py printed, with its second, or the message's caption
 # when it carries a file. It is never split: a text over Telegram's 4096 UTF-16 units, or a
 # caption over 1024, is refused before it is sent. It reads TELEGRAM_BOT_TOKEN,
 # TELEGRAM_API_URL and TELEGRAM_CHAT_ID. It refuses SKILL.md's placeholder (exit 2) before any
