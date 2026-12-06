@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # fetch_file.py — download a file a message carries.
 #
-# The skill's half of the plugin's `fetch_file`: it writes the file of the Telegram file id
-# that is its first argument, one the run's brief lists, to the path that is its second,
+# It writes (`getFile`, then the download, as the plugin's `download_file` does) the file of the
+# Telegram file id that is its first argument, one the run's brief lists, to the path that is its second,
 # whose directory must exist, through a temp file renamed into place, and prints the path
 # written. Telegram hands a bot files of up to 20 MB and refuses a larger one, which it passes
 # on. It reads TELEGRAM_BOT_TOKEN and TELEGRAM_API_URL, and exits 1 naming any failure.

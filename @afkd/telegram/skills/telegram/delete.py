@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 # delete.py — delete a message.
 #
-# The skill's half of the plugin's `delete`: it deletes the message whose id is its one
-# argument, one send.py or reply.py printed, in the run's chat or --chat-id. It reads
+# It deletes (`deleteMessage`) the message whose id is its one argument, one send.py or reply.py printed, in the run's chat or --chat-id. It reads
 # TELEGRAM_BOT_TOKEN, TELEGRAM_API_URL and TELEGRAM_CHAT_ID, and exits 1 naming any failure.
 
 import argparse
