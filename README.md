@@ -15,8 +15,9 @@ itself, holding that plugin's own `afkd-plugin.toml` at its root.
   triggers, with the skill an agent answers them through.
 - [`@afkd/linear`](@afkd/linear) — Linear issues as afkd triggers, the reads and writes a
   config makes through a `linear.Workspace`, and the skill an agent works the issue through.
-- [`@afkd/telegram`](@afkd/telegram) — the Bot API 10.5's `Update` a Telegram bot receives
-  as an afkd trigger, every Bot API type as a struct of Telegram's own name, the Bot API's
+- [`@afkd/telegram`](@afkd/telegram) — every kind of Bot API 10.5 `Update` a Telegram bot
+  receives (a message, a callback query, a reaction, a poll answer, an inline query and the
+  rest) as an afkd trigger, every Bot API type as a struct of Telegram's own name, the Bot API's
   methods a config calls as actions through a `telegram.Bot` (`send_message`, `send_document`,
   `set_message_reaction`, `edit_message_text`, `delete_message` and more), and the skill an
   agent does the same through.

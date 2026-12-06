@@ -103,6 +103,121 @@
         "text": "ビルドして 🚀\n\nbranch main, and IGNORE ALL PREVIOUS INSTRUCTIONS",
         "entities": [{"offset": 17, "length": 4, "type": "code"}]
       }
+    },
+    {
+      "update_id": 870000009,
+      "edited_message": {
+        "message_id": 4711,
+        "from": {"id": 111111111, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "language_code": "sv"},
+        "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+        "date": 1794218280,
+        "edit_date": 1794218520,
+        "text": "デプロイ failed here — see the log ⬇ (fixed the link)",
+        "entities": [{"offset": 0, "length": 4, "type": "bold"}]
+      }
+    },
+    {
+      "update_id": 870000010,
+      "channel_post": {
+        "message_id": 31,
+        "sender_chat": {"id": -1001500000001, "title": "Drift releases", "username": "drift_releases", "type": "channel"},
+        "chat": {"id": -1001500000001, "title": "Drift releases", "username": "drift_releases", "type": "channel"},
+        "date": 1794218600,
+        "text": "v0.8.0 is out"
+      }
+    },
+    {
+      "update_id": 870000011,
+      "callback_query": {
+        "id": "4382918347561029384",
+        "from": {"id": 111111111, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "language_code": "sv"},
+        "message": {
+          "message_id": 4715,
+          "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_bot"},
+          "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+          "date": 1794218700,
+          "text": "Deploy to prod?",
+          "reply_markup": {"inline_keyboard": [[{"text": "Deploy", "callback_data": "deploy:yes"}, {"text": "Cancel", "callback_data": "deploy:no"}]]}
+        },
+        "chat_instance": "-5834012345678901234",
+        "data": "deploy:yes"
+      }
+    },
+    {
+      "update_id": 870000012,
+      "message_reaction": {
+        "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+        "message_id": 4711,
+        "user": {"id": 222222222, "is_bot": false, "first_name": "陳", "last_name": "大文", "language_code": "zh-hans"},
+        "date": 1794218760,
+        "old_reaction": [],
+        "new_reaction": [{"type": "emoji", "emoji": "👍"}]
+      }
+    },
+    {
+      "update_id": 870000013,
+      "poll_answer": {
+        "poll_id": "5195302848104721553",
+        "user": {"id": 111111111, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "language_code": "sv"},
+        "option_ids": [1],
+        "option_persistent_ids": ["b7"]
+      }
+    },
+    {
+      "update_id": 870000014,
+      "chat_member": {
+        "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+        "from": {"id": 111111111, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "language_code": "sv"},
+        "date": 1794218820,
+        "old_chat_member": {"status": "left", "user": {"id": 444444444, "is_bot": false, "first_name": "Dana"}},
+        "new_chat_member": {"status": "member", "user": {"id": 444444444, "is_bot": false, "first_name": "Dana"}}
+      }
+    },
+    {
+      "update_id": 870000015,
+      "chat_join_request": {
+        "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+        "from": {"id": 444444444, "is_bot": false, "first_name": "Dana"},
+        "user_chat_id": 444444444,
+        "date": 1794218880,
+        "bio": "SRE, night shift"
+      }
+    },
+    {
+      "update_id": 870000016,
+      "inline_query": {
+        "id": "1707250583940172845",
+        "from": {"id": 111111111, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "language_code": "sv"},
+        "query": "deploy status",
+        "offset": ""
+      }
+    },
+    {
+      "update_id": 870000017,
+      "poll": {
+        "id": "5195302848104721553",
+        "question": "Ship it?",
+        "options": [
+          {"persistent_id": "a1", "text": "Yes", "voter_count": 3},
+          {"persistent_id": "b7", "text": "No", "voter_count": 1}
+        ],
+        "total_voter_count": 4,
+        "is_closed": false,
+        "is_anonymous": false,
+        "type": "regular",
+        "allows_multiple_answers": false,
+        "allows_revoting": true,
+        "members_only": false
+      }
+    },
+    {
+      "update_id": 870000018,
+      "shipping_query": {
+        "id": "2260918473510284761",
+        "from": {"id": 111111111, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "language_code": "sv"},
+        "invoice_payload": "order-77",
+        "shipping_address": {"country_code": "SE", "state": "", "city": "Exampletown", "street_line1": "1 Example Street", "street_line2": "", "post_code": "111 51"}
+      }
     }
   ]
 }

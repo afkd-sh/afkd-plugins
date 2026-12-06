@@ -7,8 +7,9 @@
 //! service log under `[@afkd/telegram:err]`.
 //!
 //! The `message` kind ([`trigger`]) — `service(telegram)` in a config — hands over the
-//! updates that carry a message to the bot in the chats it lists, one per run, each as the
-//! Bot API's own `Update` and confirmed to Telegram before it is handed over. The actions
+//! updates of the kinds it asks for ([`update`]) from the chats and senders it lists, one per
+//! run, each as the Bot API's own `Update` and confirmed to Telegram before it is handed
+//! over. The actions
 //! ([`action`]) send a text or a file, reply, react, edit, delete and fetch a file. What
 //! Telegram sends is made the value afkd checks by [`shape`], from the schema the generator
 //! writes (`bot_api.json`), and every call speaks Telegram's Bot API ([`client`]) through one
@@ -34,6 +35,7 @@ mod plugin;
 mod settings;
 mod shape;
 mod trigger;
+mod update;
 mod wire;
 
 use std::io::{BufRead, Write};

@@ -1,7 +1,7 @@
-//! A Telegram message as the run sees it: the facts of a Bot API `Message` the trigger and
+//! A Telegram update as the run sees it: the facts of a Bot API `Message` the trigger and
 //! the brief read (its chat, sender, text, reply and files), the `Update` handle's id and key,
-//! and the brief a run reads. The `Update` a config reads is [`crate::shape::shape`] of
-//! Telegram's own JSON, not made here.
+//! and the brief a run reads, of a message and of any other kind of update. The `Update` a
+//! config reads is [`crate::shape::shape`] of Telegram's own JSON, not made here.
 
 use std::fmt::Write as _;
 
@@ -10,6 +10,8 @@ use serde_json::Value;
 
 use crate::botapi::{TgFile, TgMessage};
 use crate::file::FetchedFile;
+use crate::shape::kind_fields;
+use crate::update::Placed;
 
 /// The prefix every key carries.
 const KEY_PREFIX: &str = "telegram:";
@@ -150,22 +152,66 @@ pub(crate) fn files_of(message: &TgMessage) -> Vec<FileRef> {
     files
 }
 
-/// Whether `message` carries anything a run can work: a text, a caption or a file. A
-/// sticker or a service message carries none of them.
-pub(crate) fn has_content(message: &TgMessage) -> bool {
-    !text_of(message).is_empty() || !files_of(message).is_empty()
+/// The brief a run reads in `task/README.md` for the update `raw`, of kind `kind`, placed at
+/// `placed`. A kind that carries a message (`message` is its `TgMessage`) gives [`brief`]: the
+/// message's text and files. Any other kind gives its own fields: a heading naming the kind and
+/// the update's id, the chat and the sender it is placed by, and a `field: value` line for each
+/// field the kind's object has, in the order the Bot API lists them, a scalar as it is and an
+/// object or a list as compact JSON.
+pub(crate) fn brief_of(
+    kind: Option<&str>,
+    raw: &Value,
+    placed: &Placed,
+    message: Option<&TgMessage>,
+    fetched: &[FetchedFile],
+) -> String {
+    if let Some(message) = message {
+        return brief(kind.unwrap_or("message"), message, fetched);
+    }
+    let id = raw["update_id"].as_i64().unwrap_or_default();
+    let mut out = match kind {
+        Some(kind) => format!("# Telegram {kind} update {id}\n\n"),
+        None => format!("# Telegram update {id}\n\n"),
+    };
+    if let Some(chat) = &placed.chat {
+        let _ = writeln!(out, "Chat: {chat}");
+    }
+    if let Some(sender) = &placed.sender {
+        let _ = writeln!(out, "From: user {sender}");
+    }
+    if placed.chat.is_some() || placed.sender.is_some() {
+        out.push('\n');
+    }
+    let object = kind
+        .and_then(|kind| raw.get(kind))
+        .and_then(Value::as_object);
+    if let (Some(kind), Some(object)) = (kind, object) {
+        // The fields the Bot API lists for the kind; a kind it does not know yet, its own.
+        let names =
+            kind_fields(kind).unwrap_or_else(|| object.keys().map(String::as_str).collect());
+        for name in names {
+            let Some(value) = object.get(name).filter(|v| !v.is_null()) else {
+                continue;
+            };
+            let _ = match value {
+                Value::String(text) => writeln!(out, "{name}: {text}"),
+                other => writeln!(out, "{name}: {other}"),
+            };
+        }
+    }
+    out
 }
 
-/// The brief a run reads in `task/README.md`: who sent the message, where and when, what it
-/// replies to, its text, and a line per file with what `get_file` takes. A file in
-/// `fetched` is in the folder beside the brief, and its line links it by its relative name,
-/// a photo embedded `![name](<name>)` and any other file linked `[name](<name>)`; the line
-/// of a file that is not there is the file id alone. afkd frames the brief as data before
-/// writing it.
-pub(crate) fn brief(message: &TgMessage, fetched: &[FetchedFile]) -> String {
+/// The brief of a `message` of kind `kind` (`message`, `edited_message`, `channel_post`, …): who
+/// sent it, where and when, what it replies to, its text, and a line per file with what
+/// `get_file` takes. A file in `fetched` is in the folder beside the brief, and its line links
+/// it by its relative name, a photo embedded `![name](<name>)` and any other file linked
+/// `[name](<name>)`; the line of a file that is not there is the file id alone. afkd frames
+/// the brief as data before writing it.
+pub(crate) fn brief(kind: &str, message: &TgMessage, fetched: &[FetchedFile]) -> String {
     let facts = facts(message);
     let mut out = format!(
-        "# Telegram message {} in chat {}",
+        "# Telegram {kind} {} in chat {}",
         message.message_id, facts.chat
     );
     if let Some(title) = &message.chat.title {
@@ -239,6 +285,7 @@ fn utc(secs: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     /// A fixture message, read as the trigger reads one.
     fn message(json: &str) -> TgMessage {
@@ -301,7 +348,6 @@ mod tests {
             )));
             assert_eq!(files_of(&m)[0].id, format!("{kind}-id"), "{kind}");
             assert_eq!(files_of(&m)[0].kind, kind);
-            assert!(has_content(&m), "{kind}");
         }
         let channel = message(
             r#"{"message_id":3,"sender_chat":{"id":-1009,"title":"Ops","type":"channel"},
@@ -322,10 +368,8 @@ mod tests {
                "sticker":{"file_id":"s","file_unique_id":"u","type":"regular","width":512,
                           "height":512,"is_animated":false,"is_video":false}"#,
         ));
-        assert!(
-            !has_content(&sticker),
-            "a sticker carries nothing a run works"
-        );
+        assert!(files_of(&sticker).is_empty(), "a sticker is no file");
+        assert_eq!(facts(&sticker).text, "");
     }
 
     /// An update's key is its bot's id and its own, and a chat's thread its id alone.
@@ -338,7 +382,7 @@ mod tests {
     #[test]
     fn the_brief_names_sender_reply_text_and_files() {
         assert_eq!(
-            brief(&message(PHOTO_REPLY), &[]),
+            brief("message", &message(PHOTO_REPLY), &[]),
             "# Telegram message 4711 in chat -1001234567890 (Drift 🚀)\n\n\
              From: Anna Lindqvist (user 111111111)\n\
              Sent: 2026-11-09T09:58:00Z\n\
@@ -354,7 +398,7 @@ mod tests {
                             "file_id":"BQACAgQ","file_unique_id":"u","file_size":2048}}"#,
         );
         assert_eq!(
-            brief(&doc, &[]),
+            brief("message", &doc, &[]),
             "# Telegram message 5 in chat 1\n\nFrom: Ola (user 1)\nSent: 1970-01-01T00:00:00Z\n\n\
              (no text)\n\n\
              Files, each fetched by its file id; one linked here is already in this folder:\n\
@@ -387,13 +431,120 @@ mod tests {
             fetched("DOC", "report [final].pdf"),
         ];
         assert_eq!(
-            brief(&m, &files),
+            brief("message", &m, &files),
             "# Telegram message 8 in chat 1\n\nFrom: Ola (user 1)\nSent: 1970-01-01T00:00:00Z\n\n\
              (no text)\n\n\
              Files, each fetched by its file id; one linked here is already in this folder:\n\
              - document [report \\[final\\].pdf](<report [final].pdf>), 2048 bytes: DOC\n\
              - photo ![photo.jpg](<photo.jpg>), 800x600, 900 bytes: PH\n\
              - video big.mp4, 99999999 bytes: VID\n"
+        );
+    }
+
+    /// The brief of an update `raw`, as the trigger writes one.
+    fn brief_for(raw: &Value) -> String {
+        let kind = crate::update::kind_of(raw);
+        let placed = kind
+            .map(|k| crate::update::placed(k, raw))
+            .unwrap_or_default();
+        brief_of(kind, raw, &placed, None, &[])
+    }
+
+    /// A message of another message-like kind has the brief of a message, its heading naming
+    /// the kind.
+    #[test]
+    fn a_message_like_kind_has_the_brief_of_a_message_naming_its_kind() {
+        let m = message(PHOTO_REPLY);
+        let raw = json!({"update_id": 9001});
+        let placed = Placed::default();
+        let edited = brief_of(Some("edited_message"), &raw, &placed, Some(&m), &[]);
+        assert!(
+            edited.starts_with(
+                "# Telegram edited_message 4711 in chat -1001234567890 (Drift 🚀)\n\n"
+            ),
+            "{edited}"
+        );
+        assert_eq!(
+            edited.replacen("edited_message", "message", 1),
+            brief("message", &m, &[])
+        );
+    }
+
+    /// A callback query is its chat and sender and each field of its object, in the Bot API's
+    /// order: a scalar as it is, an object as compact JSON, and a field Telegram left out not
+    /// at all.
+    #[test]
+    fn a_callback_query_brief_lists_its_fields() {
+        let raw = json!({"update_id": 9101, "callback_query": {
+            "id": "4382", "chat_instance": "-5521", "data": "deploy:yes",
+            "from": {"id": 111111111, "is_bot": false, "first_name": "Anna"},
+            "message": {"message_id": 4711, "date": 1794218280, "text": "Deploy?",
+                        "chat": {"id": -1001234567890_i64, "title": "Drift",
+                                 "type": "supergroup"}}}});
+        assert_eq!(
+            brief_for(&raw),
+            "# Telegram callback_query update 9101\n\n\
+             Chat: -1001234567890\n\
+             From: user 111111111\n\n\
+             id: 4382\n\
+             from: {\"first_name\":\"Anna\",\"id\":111111111,\"is_bot\":false}\n\
+             message: {\"chat\":{\"id\":-1001234567890,\"title\":\"Drift\",\"type\":\"supergroup\"},\
+             \"date\":1794218280,\"message_id\":4711,\"text\":\"Deploy?\"}\n\
+             chat_instance: -5521\n\
+             data: deploy:yes\n"
+        );
+    }
+
+    /// A reaction is its chat, and its lists as JSON, the empty one too.
+    #[test]
+    fn a_message_reaction_brief_lists_its_fields() {
+        let raw = json!({"update_id": 9102, "message_reaction": {
+            "chat": {"id": -1001234567890_i64, "title": "Drift", "type": "supergroup"},
+            "message_id": 4711, "date": 1794218400, "old_reaction": [],
+            "user": {"id": 222222222, "is_bot": false, "first_name": "Bo"},
+            "new_reaction": [{"type": "emoji", "emoji": "👍"}]}});
+        assert_eq!(
+            brief_for(&raw),
+            "# Telegram message_reaction update 9102\n\n\
+             Chat: -1001234567890\n\n\
+             chat: {\"id\":-1001234567890,\"title\":\"Drift\",\"type\":\"supergroup\"}\n\
+             message_id: 4711\n\
+             user: {\"first_name\":\"Bo\",\"id\":222222222,\"is_bot\":false}\n\
+             date: 1794218400\n\
+             old_reaction: []\n\
+             new_reaction: [{\"emoji\":\"👍\",\"type\":\"emoji\"}]\n"
+        );
+    }
+
+    /// A poll answer has no chat: it is its sender's.
+    #[test]
+    fn a_poll_answer_brief_lists_its_fields_and_its_sender() {
+        let raw = json!({"update_id": 9103, "poll_answer": {
+            "poll_id": "5195", "option_ids": [1], "option_persistent_ids": ["b"],
+            "user": {"id": 333333333, "is_bot": false, "first_name": "Cy"}}});
+        assert_eq!(
+            brief_for(&raw),
+            "# Telegram poll_answer update 9103\n\n\
+             From: user 333333333\n\n\
+             poll_id: 5195\n\
+             user: {\"first_name\":\"Cy\",\"id\":333333333,\"is_bot\":false}\n\
+             option_ids: [1]\n\
+             option_persistent_ids: [\"b\"]\n"
+        );
+    }
+
+    /// A kind the schema lacks lists the fields it came with, and an update with no kind is
+    /// its heading alone.
+    #[test]
+    fn a_kind_from_a_later_telegram_lists_its_own_fields() {
+        let raw = json!({"update_id": 9104, "hologram": {"zeta": 1, "alpha": "a"}});
+        assert_eq!(
+            brief_for(&raw),
+            "# Telegram hologram update 9104\n\nalpha: a\nzeta: 1\n"
+        );
+        assert_eq!(
+            brief_for(&json!({"update_id": 9105})),
+            "# Telegram update 9105\n\n"
         );
     }
 
