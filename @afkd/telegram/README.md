@@ -513,8 +513,8 @@ batch actions: `forward_message`, `forward_messages`, `copy_message`, `copy_mess
 `send_poll`, `send_checklist`, `send_dice`, `send_message_draft`, `send_chat_action`,
 `get_user_profile_photos`, `get_user_profile_audios` and `set_user_emoji_status`. A path in
 the `media` of a media group, of paid media or of a poll is uploaded now, as `attach://`, and
-`send_poll`'s `type` is a `PollType` (`Regular`, `Quiz`) and no longer a `str`, so a config
-that wrote it as a string writes the member. The remaining methods are still pending.
+`send_poll` takes its `type` as a `PollType` (`Regular`, `Quiz`). The remaining methods are
+still pending.
 
 **0.8.0** widened `service(telegram)` from messages to every kind of update, and
 was breaking: every slot takes `bot: telegram.Bot` between the run and the update, so a config
