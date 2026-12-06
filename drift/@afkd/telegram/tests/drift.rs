@@ -1095,7 +1095,7 @@ fn per_call_leg_an_interval_service_sends_and_edits_as_the_bot_it_passes() {
     let typing = fake.calls("sendChatAction");
     assert_eq!(typing.len(), 1, "the run said it was typing once");
     assert_eq!(typing[0].params["action"], "typing");
-    assert_eq!(typing[0].params["chat_id"], GROUP);
+    assert_eq!(typing[0].params["chat_id"], GROUP.to_string());
     let sent = fake.calls("sendMessage");
     assert_eq!(sent.len(), 1);
     let id = fake.calls("editMessageText")[0].params["message_id"]
@@ -1963,10 +1963,13 @@ ops :: service(telegram) {{
             report.contains(&format!(r#"plugin telegram has no action "{old}""#)),
             "the refusal names the action and the plugin as the file imports it:\n{report}"
         );
+        // A name with a close match (`send_file` near `send_dice`) gets afkd's `did you mean`;
+        // any other gets the alphabetical list.
         assert!(
-            report.contains("its actions are")
-                && report.contains("delete_message")
-                && report.contains("download_file"),
+            report.contains("did you mean")
+                || (report.contains("its actions are")
+                    && report.contains("delete_message")
+                    && report.contains("download_file")),
             "and hints at the actions it has:\n{report}"
         );
     }
