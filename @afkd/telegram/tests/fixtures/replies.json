@@ -124,5 +124,234 @@
   "getWebhookInfo": {
     "ok": true,
     "result": {"url": "", "has_custom_certificate": false, "pending_update_count": 0}
-  }
+  },
+  "forwardMessage": {
+    "ok": true,
+    "result": {
+      "message_id": 4721,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218560,
+      "forward_origin": {
+        "type": "user",
+        "date": 1794218280,
+        "sender_user": {"id": 111111111, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "language_code": "sv"}
+      },
+      "text": "what broke? @annal"
+    }
+  },
+  "forwardMessages": {
+    "ok": true,
+    "result": [{"message_id": 4722}, {"message_id": 4723}]
+  },
+  "copyMessage": {"ok": true, "result": {"message_id": 4724}},
+  "copyMessages": {
+    "ok": true,
+    "result": [{"message_id": 4725}, {"message_id": 4726}]
+  },
+  "sendLivePhoto": {
+    "ok": true,
+    "result": {
+      "message_id": 4727,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218570,
+      "live_photo": {
+        "photo": [
+          {"file_id": "AgACAgQAAxkDAAISc2cvLive_s", "file_unique_id": "AQADu8YxG3", "file_size": 1210, "width": 90, "height": 120},
+          {"file_id": "AgACAgQAAxkDAAISc2cvLive_x", "file_unique_id": "AQADu8YxG4", "file_size": 70112, "width": 960, "height": 1280}
+        ],
+        "file_id": "BAACAgQAAxkDAAISc3cvLive",
+        "file_unique_id": "AgADgFUAAm",
+        "width": 960,
+        "height": 1280,
+        "duration": 2,
+        "mime_type": "video/mp4",
+        "file_size": 220117
+      },
+      "caption": "the moment"
+    }
+  },
+  "sendAnimation": {
+    "ok": true,
+    "result": {
+      "message_id": 4728,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218580,
+      "animation": {"duration": 3, "width": 480, "height": 270, "file_name": "loop.mp4", "mime_type": "video/mp4", "file_id": "CgACAgQAAxkDAAISdGcvLoop", "file_unique_id": "AgADhFUAAm", "file_size": 88213},
+      "caption": "the loop"
+    }
+  },
+  "sendVideoNote": {
+    "ok": true,
+    "result": {
+      "message_id": 4729,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218590,
+      "video_note": {"length": 240, "duration": 5, "file_id": "DQACAgQAAxkDAAISdWcvNote", "file_unique_id": "AgADhVUAAm", "file_size": 301442}
+    }
+  },
+  "sendWidget": {
+    "ok": true,
+    "result": {
+      "message_id": 4730,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218600,
+      "widget": {"width": 320, "height": 200, "html": "<p>deploys</p>", "public_data": "{}", "chat_data": "{}"},
+      "caption": "the widget"
+    }
+  },
+  "sendSharedWidget": {
+    "ok": true,
+    "result": {
+      "message_id": 4731,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218610,
+      "widget": {"id": "shw-1", "width": 320, "height": 200, "html": "<p>deploys</p>", "public_data": "{}", "chat_data": "{}"}
+    }
+  },
+  "sendPaidMedia": {
+    "ok": true,
+    "result": {
+      "message_id": 4732,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218620,
+      "paid_media": {
+        "star_count": 5,
+        "paid_media": [
+          {"type": "photo", "photo": [
+            {"file_id": "AgACAgQAAxkDAAISd2cvPaid_s", "file_unique_id": "AQADv8YxG3", "file_size": 1104, "width": 90, "height": 51},
+            {"file_id": "AgACAgQAAxkDAAISd2cvPaid_x", "file_unique_id": "AQADv8YxG4", "file_size": 66710, "width": 1280, "height": 720}
+          ]}
+        ]
+      }
+    }
+  },
+  "sendMediaGroup": {
+    "ok": true,
+    "result": [
+      {
+        "message_id": 4733,
+        "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+        "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+        "date": 1794218630,
+        "media_group_id": "13500000000000001",
+        "photo": [
+          {"file_id": "AgACAgQAAxkDAAISeGcvAlbum_s", "file_unique_id": "AQADw8YxG3", "file_size": 1104, "width": 90, "height": 51},
+          {"file_id": "AgACAgQAAxkDAAISeGcvAlbum_x", "file_unique_id": "AQADw8YxG4", "file_size": 66710, "width": 1280, "height": 720}
+        ],
+        "caption": "before and after"
+      },
+      {
+        "message_id": 4734,
+        "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+        "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+        "date": 1794218630,
+        "media_group_id": "13500000000000001",
+        "video": {"duration": 4, "width": 640, "height": 360, "file_name": "run.mp4", "mime_type": "video/mp4", "file_id": "BAACAgQAAxkDAAISeWcvAlbum", "file_unique_id": "AgADiFUAAm", "file_size": 401230}
+      }
+    ]
+  },
+  "sendLocation": {
+    "ok": true,
+    "result": {
+      "message_id": 4735,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218640,
+      "location": {"latitude": 59.3293, "longitude": 18.0686}
+    }
+  },
+  "sendVenue": {
+    "ok": true,
+    "result": {
+      "message_id": 4736,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218650,
+      "location": {"latitude": 59.3293, "longitude": 18.0686},
+      "venue": {"location": {"latitude": 59.3293, "longitude": 18.0686}, "title": "Stadshuset", "address": "Hantverkargatan 1"}
+    }
+  },
+  "sendContact": {
+    "ok": true,
+    "result": {
+      "message_id": 4737,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218660,
+      "contact": {"phone_number": "+46701234567", "first_name": "Anna", "last_name": "Lindqvist"}
+    }
+  },
+  "sendPoll": {
+    "ok": true,
+    "result": {
+      "message_id": 4738,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218670,
+      "poll": {
+        "id": "5195512738591481892",
+        "question": "Ship it?",
+        "options": [
+          {"persistent_id": "0", "text": "yes", "voter_count": 0},
+          {"persistent_id": "1", "text": "no", "voter_count": 0}
+        ],
+        "total_voter_count": 0,
+        "is_closed": false,
+        "is_anonymous": true,
+        "type": "regular",
+        "allows_multiple_answers": false,
+        "allows_revoting": false,
+        "members_only": false
+      }
+    }
+  },
+  "sendChecklist": {
+    "ok": true,
+    "result": {
+      "message_id": 4739,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": 111111111, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "type": "private"},
+      "date": 1794218680,
+      "checklist": {"title": "Release", "tasks": [{"id": 1, "text": "tag"}]}
+    }
+  },
+  "sendDice": {
+    "ok": true,
+    "result": {
+      "message_id": 4740,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218690,
+      "dice": {"emoji": "🎲", "value": 4}
+    }
+  },
+  "sendMessageDraft": {"ok": true, "result": true},
+  "sendChatAction": {"ok": true, "result": true},
+  "getUserProfilePhotos": {
+    "ok": true,
+    "result": {
+      "total_count": 1,
+      "photos": [[
+        {"file_id": "AgACAgQAAxkDAAISemcvFace_s", "file_unique_id": "AQADx8YxG3", "file_size": 1104, "width": 160, "height": 160},
+        {"file_id": "AgACAgQAAxkDAAISemcvFace_x", "file_unique_id": "AQADx8YxG4", "file_size": 20310, "width": 640, "height": 640}
+      ]]
+    }
+  },
+  "getUserProfileAudios": {
+    "ok": true,
+    "result": {
+      "total_count": 1,
+      "audios": [
+        {"duration": 30, "performer": "Anna", "title": "hello", "file_name": "hello.mp3", "mime_type": "audio/mpeg", "file_id": "CQACAgQAAxkDAAISe2cvHello", "file_unique_id": "AgADjFUAAm", "file_size": 480001}
+      ]
+    }
+  },
+  "setUserEmojiStatus": {"ok": true, "result": true}
 }

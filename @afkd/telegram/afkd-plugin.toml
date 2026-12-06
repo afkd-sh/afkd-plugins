@@ -1,5 +1,5 @@
 name = "@afkd/telegram"
-version = "0.8.0"
+version = "0.9.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -12328,6 +12328,314 @@ returns = "Message"
   named_only = true
 
 [[action]]
+name = "forward_message"
+doc = "Use this method to forward messages of any kind"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be forwarded"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "from_chat_id"
+  doc = "Unique identifier for the chat where the original message was sent (or username"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "video_start_timestamp"
+  doc = "New start timestamp for the forwarded video in the message"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the forwarded message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Message identifier in the chat specified in from_chat_id"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "forward_messages"
+doc = "Use this method to forward multiple messages of any kind"
+returns = "list[MessageId]"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the messages will be forwarded"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "from_chat_id"
+  doc = "Unique identifier for the chat where the original messages were sent (or usernam"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_ids"
+  doc = "A JSON-serialized list of 1-100 identifiers of messages in the chat from_chat_id"
+  type = "list[int]"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the messages silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the forwarded messages from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "copy_message"
+doc = "Use this method to copy messages of any kind"
+returns = "MessageId"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "from_chat_id"
+  doc = "Unique identifier for the chat where the original message was sent (or username"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Message identifier in the chat specified in from_chat_id"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "video_start_timestamp"
+  doc = "New start timestamp for the copied video in the message"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "New caption for media, 0-1024 characters after entities parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the new caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the new caption, which"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "show_caption_above_media"
+  doc = "Pass True if the caption must be shown above the message media"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "copy_messages"
+doc = "Use this method to copy messages of any kind"
+returns = "list[MessageId]"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the messages will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "from_chat_id"
+  doc = "Unique identifier for the chat where the original messages were sent (or usernam"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_ids"
+  doc = "A JSON-serialized list of 1-100 identifiers of messages in the chat from_chat_id"
+  type = "list[int]"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the messages silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent messages from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "remove_caption"
+  doc = "Pass True to copy the messages without their captions"
+  type = "bool"
+  named_only = true
+
+[[action]]
 name = "send_photo"
 doc = "Use this method to send photos"
 returns = "Message"
@@ -12402,6 +12710,133 @@ returns = "Message"
   [[action.param]]
   name = "has_spoiler"
   doc = "Pass True if the photo needs to be covered with a spoiler animation"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_live_photo"
+doc = "Use this method to send live photos"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "live_photo"
+  doc = "Live photo video to send"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "photo"
+  doc = "The static photo to send"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "Live photo caption (may also be used when resending live photos by file_id), 0-1"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the live photo caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "show_caption_above_media"
+  doc = "Pass True if the caption must be shown above the message media"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "has_spoiler"
+  doc = "Pass True if the live photo needs to be covered with a spoiler animation"
   type = "bool"
   named_only = true
 
@@ -12862,6 +13297,150 @@ returns = "Message"
   named_only = true
 
 [[action]]
+name = "send_animation"
+doc = "Use this method to send animation files (GIF or H.264/MPEG-4 AVC video without s"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "animation"
+  doc = "Animation to send"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "duration"
+  doc = "Duration of sent animation in seconds"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "width"
+  doc = "Animation width"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "height"
+  doc = "Animation height"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "thumbnail"
+  doc = "Thumbnail of the file sent"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "Animation caption (may also be used when resending animations by file_id), 0-102"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the animation caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "show_caption_above_media"
+  doc = "Pass True if the caption must be shown above the message media"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "has_spoiler"
+  doc = "Pass True if the animation needs to be covered with a spoiler animation"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
 name = "send_voice"
 doc = "Use this method to send audio files, if you want Telegram clients to display the"
 returns = "Message"
@@ -12976,6 +13555,1352 @@ returns = "Message"
   named_only = true
 
 [[action]]
+name = "send_video_note"
+doc = "Use this method to send a rounded square MPEG4 video up to 1 minute long"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "video_note"
+  doc = "Video note to send"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "duration"
+  doc = "Duration of sent video in seconds"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "length"
+  doc = "Video width and height, i.e"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "thumbnail"
+  doc = "Thumbnail of the file sent"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_widget"
+doc = "Use this method to send a message with an HTML widget"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "html"
+  doc = "HTML code of the widget, 1-32768 bytes"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "width"
+  doc = "Width of the widget in logical pixels"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "height"
+  doc = "Height of the widget in logical pixels"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "public_data"
+  doc = "Public data of the widget, 0-1024 bytes, which will be available wherever the wi"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_data"
+  doc = "Data of the widget, which is specific to the message, 0-1024 bytes"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "Widget caption, 0-1024 characters after entities parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the widget caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "show_caption_above_media"
+  doc = "Pass True if the caption must be shown above the widget"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_queries"
+  doc = "Pass True to allow the widget to send queries to the bot"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "is_shared"
+  doc = "Pass True to create a shared widget, which can be sent again using the method se"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_shared_widget"
+doc = "Use this method to resend a shared widget created by the bot"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "widget_id"
+  doc = "Unique identifier of the shared widget"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "chat_data"
+  doc = "Data of the widget, which is specific to the message, 0-1024 bytes"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "Widget caption, 0-1024 characters after entities parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the widget caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "show_caption_above_media"
+  doc = "Pass True if the caption must be shown above the widget"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_paid_media"
+doc = "Use this method to send paid media"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "star_count"
+  doc = "The number of Telegram Stars that must be paid to buy access to the media"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "media"
+  doc = "A JSON-serialized Array describing the media to be sent"
+  type = "list[InputPaidMedia]"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "payload"
+  doc = "Bot-defined paid media payload, 0-128 bytes"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "Media caption, 0-1024 characters after entities parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the media caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "show_caption_above_media"
+  doc = "Pass True if the caption must be shown above the message media"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_media_group"
+doc = "Use this method to send a group of photos, live photos, videos, documents or aud"
+returns = "list[Message]"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the messages will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "media"
+  doc = "A JSON-serialized Array describing messages to be sent, must include 2-10 items"
+  type = "list[SendMediaGroupMedia]"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends messages silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent messages from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+[[action]]
+name = "send_location"
+doc = "Use this method to send a point on the map"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "latitude"
+  doc = "Latitude of the location"
+  type = "float"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "longitude"
+  doc = "Longitude of the location"
+  type = "float"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "horizontal_accuracy"
+  doc = "The radius of uncertainty for the location, measured in meters"
+  type = "float"
+  named_only = true
+
+  [[action.param]]
+  name = "live_period"
+  doc = "Period in seconds during which the location will be updated (see Live Locations)"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "heading"
+  doc = "For live locations, a direction in which the user is moving, in degrees"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "proximity_alert_radius"
+  doc = "For live locations, a maximum distance for proximity alerts about approaching an"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_venue"
+doc = "Use this method to send information about a venue"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "latitude"
+  doc = "Latitude of the venue"
+  type = "float"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "longitude"
+  doc = "Longitude of the venue"
+  type = "float"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "title"
+  doc = "Name of the venue"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "address"
+  doc = "Address of the venue"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "foursquare_id"
+  doc = "Foursquare identifier of the venue"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "foursquare_type"
+  doc = "Foursquare type of the venue, if known"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "google_place_id"
+  doc = "Google Places identifier of the venue"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "google_place_type"
+  doc = "Google Places type of the venue"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_contact"
+doc = "Use this method to send phone contacts"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "phone_number"
+  doc = "Contact's phone number"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "first_name"
+  doc = "Contact's first name"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "last_name"
+  doc = "Contact's last name"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "vcard"
+  doc = "Additional data about the contact in the form of a vCard, 0-2048 bytes"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_poll"
+doc = "Use this method to send a native poll"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "question"
+  doc = "Poll question, 1-300 characters"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "question_parse_mode"
+  doc = "Mode for parsing entities in the question"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "question_entities"
+  doc = "A JSON-serialized list of special entities that appear in the poll question"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "options"
+  doc = "A JSON-serialized list of 1-12 answer options"
+  type = "list[InputPollOption]"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "is_anonymous"
+  doc = "True, if the poll needs to be anonymous, defaults to True"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "type"
+  doc = "Poll type, “quiz” or “regular”, defaults to “regular”"
+  type = "PollType"
+  named_only = true
+
+  [[action.param]]
+  name = "allows_multiple_answers"
+  doc = "Pass True if the poll allows multiple answers, defaults to False"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allows_revoting"
+  doc = "Pass True if the poll allows changing the chosen answer options, defaults to Fal"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "shuffle_options"
+  doc = "Pass True if the poll options must be shown in random order"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_adding_options"
+  doc = "Pass True if answer options can be added to the poll after creation"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "hide_results_until_closes"
+  doc = "Pass True if poll results must be shown only after the poll closes"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "members_only"
+  doc = "Pass True if voting is limited to users who have been members of the chat where"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "country_codes"
+  doc = "A JSON-serialized list of 0-12 two-letter ISO 3166-1 alpha-2 country codes indic"
+  type = "list[str]"
+  named_only = true
+
+  [[action.param]]
+  name = "correct_option_ids"
+  doc = "A JSON-serialized list of monotonically increasing 0-based identifiers of the co"
+  type = "list[int]"
+  named_only = true
+
+  [[action.param]]
+  name = "explanation"
+  doc = "Text that is shown when a user chooses an incorrect answer or taps on the lamp i"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "explanation_parse_mode"
+  doc = "Mode for parsing entities in the explanation"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "explanation_entities"
+  doc = "A JSON-serialized list of special entities that appear in the poll explanation"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "explanation_media"
+  doc = "Media added to the quiz explanation"
+  type = "InputPollMedia"
+  named_only = true
+
+  [[action.param]]
+  name = "open_period"
+  doc = "Amount of time in seconds the poll will be active after creation, 5-2628000"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "close_date"
+  doc = "Point in time (Unix timestamp) when the poll will be automatically closed"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "is_closed"
+  doc = "Pass True if the poll needs to be immediately closed"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "description"
+  doc = "Description of the poll to be sent, 0-1024 characters after entities parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "description_parse_mode"
+  doc = "Mode for parsing entities in the poll description"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "description_entities"
+  doc = "A JSON-serialized list of special entities that appear in the poll description"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "media"
+  doc = "Media added to the poll description"
+  type = "InputPollMedia"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_checklist"
+doc = "Use this method to send a checklist on behalf of a connected business account"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot in the forma"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "checklist"
+  doc = "A JSON-serialized object for the checklist to send"
+  type = "InputChecklist"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "A JSON-serialized object for description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for an inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "send_dice"
+doc = "Use this method to send an animated emoji that will display a random value"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "emoji"
+  doc = "Emoji on which the dice throw animation is based"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_message_draft"
+doc = "Use this method to stream a partial message to a user while the message is being"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target private chat"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "draft_id"
+  doc = "Unique identifier of the message draft"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "text"
+  doc = "Text of the message to be sent, 0-4096 characters after entities parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the message text"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "entities"
+  doc = "A JSON-serialized list of special entities that appear in message text, which ca"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "can_stop"
+  doc = "Pass True to show the user a button to stop further drafts"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "keep_on_stop"
+  doc = "Pass True to keep the draft in the chat when the button is pressed"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "send_chat_action"
+doc = "Use this method when you need to tell the user that something is happening on th"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the action will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot or supergrou"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread or topic of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "action"
+  doc = "Type of action to broadcast"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
 name = "set_message_reaction"
 doc = "Use this method to change the chosen reactions on a message"
 
@@ -13009,6 +14934,95 @@ doc = "Use this method to change the chosen reactions on a message"
   name = "is_big"
   doc = "Pass True to set the reaction with a big animation"
   type = "bool"
+  named_only = true
+
+[[action]]
+name = "get_user_profile_photos"
+doc = "Use this method to get a list of profile pictures for a user"
+returns = "UserProfilePhotos"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "offset"
+  doc = "Sequential number of the first photo to be returned"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "limit"
+  doc = "Limits the number of photos to be retrieved"
+  type = "int"
+  named_only = true
+
+[[action]]
+name = "get_user_profile_audios"
+doc = "Use this method to get a list of profile audios for a user"
+returns = "UserProfileAudios"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "offset"
+  doc = "Sequential number of the first audio to be returned"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "limit"
+  doc = "Limits the number of audios to be retrieved"
+  type = "int"
+  named_only = true
+
+[[action]]
+name = "set_user_emoji_status"
+doc = "Changes the emoji status for a given user that previously allowed the bot to man"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "emoji_status_custom_emoji_id"
+  doc = "Custom emoji identifier of the emoji status to set"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "emoji_status_expiration_date"
+  doc = "Expiration date of the emoji status, if any"
+  type = "int"
   named_only = true
 
 [[action]]

@@ -21,7 +21,21 @@
 //! the fake checks it too and answers as Telegram does, without recording it: a reaction
 //! outside the 73 emoji of `ReactionTypeEmoji` (`reaction_emoji.json`) is
 //! `REACTION_INVALID`, a chat it does not know `chat not found`, an edit of a message with no
-//! text `there is no text in the message to edit`.
+//! text `there is no text in the message to edit`, a message to forward or copy that is not
+//! held `message to forward not found`, a user it does not know `user not found`, a chat
+//! action outside Telegram's eleven words `wrong parameter action in request`, a dice emoji
+//! outside the six, and a media group of fewer than 2 or more than 10 items.
+//!
+//! **`attach://` is general, for every method.** A file Telegram takes inside a JSON
+//! parameter (an item of a media group, an option of a poll) is a multipart part the JSON
+//! refers to as `attach://<name>`. The fake reads every parameter, a form field's JSON text
+//! through `structured`, for those references, and holds the request to them: a part is
+//! accepted when a documented parameter is its field or a reference names it, and one that
+//! neither is, a reference with no part, and a path on a disk (a string starting with `/`) in
+//! a media field (`media`, `thumbnail`, `cover`, `photo`, `video`, `animation`, `sticker`) of
+//! a structured parameter, are recorded as invalid. `resolve` turns a media value into the
+//! file it names: an `attach://` part kept under a minted id, a file id the fake holds, or an
+//! http(s) URL.
 //!
 //! The rest is what Telegram does that the plugin depends on: a wrong token is a 401; an
 //! update is confirmed, and gone, once a `getUpdates` asks with an offset past it, and an
@@ -75,29 +89,37 @@ const REPLIES: &str = include_str!("../fixtures/replies.json");
 const ERRORS: &str = include_str!("../fixtures/errors.json");
 const REACTION_EMOJI: &str = include_str!("../fixtures/reaction_emoji.json");
 
+/// A method the fake answers: its name, its required parameters and its optional ones in
+/// groups.
+type Method = (
+    &'static str,
+    &'static [&'static str],
+    &'static [&'static [&'static str]],
+);
+
 /// Each method the fake answers: its required parameters and every other one the Bot API
-/// page documents for it, transcribed on 2026-11-09. `chat_id` and `message_id` are required
-/// here where the page makes them optional for the business, inline and ephemeral forms,
-/// which nothing of this plugin's sends.
-const METHODS: &[(&str, &[&str], &[&str])] = &[
+/// page documents for it, in groups, transcribed on 2026-11-09. `chat_id` and `message_id` are
+/// required here where the page makes them optional for the business, inline and ephemeral
+/// forms, which nothing of this plugin's sends.
+const METHODS: &[Method] = &[
     (
         "getUpdates",
         &[],
-        &["offset", "limit", "timeout", "allowed_updates"],
+        &[&["offset", "limit", "timeout", "allowed_updates"]],
     ),
     (
         "setWebhook",
         &["url"],
-        &[
+        &[&[
             "certificate",
             "ip_address",
             "max_connections",
             "allowed_updates",
             "drop_pending_updates",
             "secret_token",
-        ],
+        ]],
     ),
-    ("deleteWebhook", &[], &["drop_pending_updates"]),
+    ("deleteWebhook", &[], &[&["drop_pending_updates"]]),
     ("getWebhookInfo", &[], &[]),
     ("getMe", &[], &[]),
     ("logOut", &[], &[]),
@@ -106,36 +128,29 @@ const METHODS: &[(&str, &[&str], &[&str])] = &[
         "sendMessage",
         &["chat_id", "text"],
         &[
-            "business_connection_id",
-            "message_thread_id",
-            "direct_messages_topic_id",
-            "ephemeral_message_parameters",
-            "parse_mode",
-            "entities",
-            "link_preview_options",
-            "disable_notification",
-            "protect_content",
-            "allow_paid_broadcast",
-            "message_effect_id",
-            "suggested_post_parameters",
-            "reply_parameters",
-            "reply_markup",
+            ROUTE,
+            &["parse_mode", "entities", "link_preview_options"],
+            SEND_TAIL,
         ],
     ),
-    ("sendDocument", &["chat_id", "document"], SEND_FILE_COMMON),
-    ("sendPhoto", &["chat_id", "photo"], SEND_FILE_COMMON),
-    ("sendVideo", &["chat_id", "video"], SEND_FILE_COMMON),
-    ("sendAudio", &["chat_id", "audio"], SEND_FILE_COMMON),
-    ("sendVoice", &["chat_id", "voice"], SEND_FILE_COMMON),
+    (
+        "sendDocument",
+        &["chat_id", "document"],
+        &[SEND_FILE_COMMON],
+    ),
+    ("sendPhoto", &["chat_id", "photo"], &[SEND_FILE_COMMON]),
+    ("sendVideo", &["chat_id", "video"], &[SEND_FILE_COMMON]),
+    ("sendAudio", &["chat_id", "audio"], &[SEND_FILE_COMMON]),
+    ("sendVoice", &["chat_id", "voice"], &[SEND_FILE_COMMON]),
     (
         "setMessageReaction",
         &["chat_id", "message_id"],
-        &["reaction", "is_big"],
+        &[&["reaction", "is_big"]],
     ),
     (
         "editMessageText",
         &["chat_id", "message_id", "text"],
-        &[
+        &[&[
             "business_connection_id",
             "inline_message_id",
             "parse_mode",
@@ -143,12 +158,12 @@ const METHODS: &[(&str, &[&str], &[&str])] = &[
             "link_preview_options",
             "rich_message",
             "reply_markup",
-        ],
+        ]],
     ),
     (
         "editMessageCaption",
         &["chat_id", "message_id"],
-        &[
+        &[&[
             "business_connection_id",
             "inline_message_id",
             "caption",
@@ -156,11 +171,342 @@ const METHODS: &[(&str, &[&str], &[&str])] = &[
             "caption_entities",
             "show_caption_above_media",
             "reply_markup",
-        ],
+        ]],
     ),
     ("deleteMessage", &["chat_id", "message_id"], &[]),
     ("getFile", &["file_id"], &[]),
+    (
+        "forwardMessage",
+        &["chat_id", "from_chat_id", "message_id"],
+        &[&[
+            "message_thread_id",
+            "direct_messages_topic_id",
+            "video_start_timestamp",
+            "disable_notification",
+            "protect_content",
+            "message_effect_id",
+            "suggested_post_parameters",
+        ]],
+    ),
+    (
+        "forwardMessages",
+        &["chat_id", "from_chat_id", "message_ids"],
+        &[&[
+            "message_thread_id",
+            "direct_messages_topic_id",
+            "disable_notification",
+            "protect_content",
+        ]],
+    ),
+    (
+        "copyMessage",
+        &["chat_id", "from_chat_id", "message_id"],
+        &[
+            &[
+                "message_thread_id",
+                "direct_messages_topic_id",
+                "video_start_timestamp",
+            ],
+            CAPTION,
+            SEND_TAIL,
+        ],
+    ),
+    (
+        "copyMessages",
+        &["chat_id", "from_chat_id", "message_ids"],
+        &[&[
+            "message_thread_id",
+            "direct_messages_topic_id",
+            "disable_notification",
+            "protect_content",
+            "remove_caption",
+        ]],
+    ),
+    (
+        "sendLivePhoto",
+        &["chat_id", "live_photo", "photo"],
+        &[ROUTE, CAPTION, &["has_spoiler"], SEND_TAIL],
+    ),
+    (
+        "sendAnimation",
+        &["chat_id", "animation"],
+        &[
+            ROUTE,
+            &["duration", "width", "height", "thumbnail", "has_spoiler"],
+            CAPTION,
+            SEND_TAIL,
+        ],
+    ),
+    (
+        "sendVideoNote",
+        &["chat_id", "video_note"],
+        &[ROUTE, &["duration", "length", "thumbnail"], SEND_TAIL],
+    ),
+    (
+        "sendWidget",
+        &["chat_id", "html"],
+        &[
+            &[
+                "message_thread_id",
+                "width",
+                "height",
+                "public_data",
+                "chat_data",
+                "allow_queries",
+                "is_shared",
+            ],
+            CAPTION,
+            WIDGET_TAIL,
+        ],
+    ),
+    (
+        "sendSharedWidget",
+        &["chat_id", "widget_id"],
+        &[&["message_thread_id", "chat_data"], CAPTION, WIDGET_TAIL],
+    ),
+    (
+        "sendPaidMedia",
+        &["chat_id", "star_count", "media"],
+        &[
+            &[
+                "business_connection_id",
+                "message_thread_id",
+                "direct_messages_topic_id",
+                "payload",
+            ],
+            CAPTION,
+            &[
+                "disable_notification",
+                "protect_content",
+                "allow_paid_broadcast",
+                "suggested_post_parameters",
+                "reply_parameters",
+                "reply_markup",
+            ],
+        ],
+    ),
+    (
+        "sendMediaGroup",
+        &["chat_id", "media"],
+        &[&[
+            "business_connection_id",
+            "message_thread_id",
+            "direct_messages_topic_id",
+            "disable_notification",
+            "protect_content",
+            "allow_paid_broadcast",
+            "message_effect_id",
+            "reply_parameters",
+        ]],
+    ),
+    (
+        "sendLocation",
+        &["chat_id", "latitude", "longitude"],
+        &[
+            ROUTE,
+            &[
+                "horizontal_accuracy",
+                "live_period",
+                "heading",
+                "proximity_alert_radius",
+            ],
+            SEND_TAIL,
+        ],
+    ),
+    (
+        "sendVenue",
+        &["chat_id", "latitude", "longitude", "title", "address"],
+        &[
+            ROUTE,
+            &[
+                "foursquare_id",
+                "foursquare_type",
+                "google_place_id",
+                "google_place_type",
+            ],
+            SEND_TAIL,
+        ],
+    ),
+    (
+        "sendContact",
+        &["chat_id", "phone_number", "first_name"],
+        &[ROUTE, &["last_name", "vcard"], SEND_TAIL],
+    ),
+    (
+        "sendPoll",
+        &["chat_id", "question", "options"],
+        &[&[
+            "business_connection_id",
+            "message_thread_id",
+            "question_parse_mode",
+            "question_entities",
+            "is_anonymous",
+            "type",
+            "allows_multiple_answers",
+            "allows_revoting",
+            "shuffle_options",
+            "allow_adding_options",
+            "hide_results_until_closes",
+            "members_only",
+            "country_codes",
+            "correct_option_ids",
+            "explanation",
+            "explanation_parse_mode",
+            "explanation_entities",
+            "explanation_media",
+            "open_period",
+            "close_date",
+            "is_closed",
+            "description",
+            "description_parse_mode",
+            "description_entities",
+            "media",
+            "disable_notification",
+            "protect_content",
+            "allow_paid_broadcast",
+            "message_effect_id",
+            "reply_parameters",
+            "reply_markup",
+        ]],
+    ),
+    (
+        "sendChecklist",
+        &["business_connection_id", "chat_id", "checklist"],
+        &[&[
+            "disable_notification",
+            "protect_content",
+            "message_effect_id",
+            "reply_parameters",
+            "reply_markup",
+        ]],
+    ),
+    (
+        "sendDice",
+        &["chat_id"],
+        &[
+            &[
+                "business_connection_id",
+                "message_thread_id",
+                "direct_messages_topic_id",
+                "emoji",
+            ],
+            SEND_TAIL,
+        ],
+    ),
+    (
+        "sendMessageDraft",
+        &["chat_id", "draft_id"],
+        &[&[
+            "message_thread_id",
+            "text",
+            "parse_mode",
+            "entities",
+            "can_stop",
+            "keep_on_stop",
+        ]],
+    ),
+    (
+        "sendChatAction",
+        &["chat_id", "action"],
+        &[&["business_connection_id", "message_thread_id"]],
+    ),
+    (
+        "getUserProfilePhotos",
+        &["user_id"],
+        &[&["offset", "limit"]],
+    ),
+    (
+        "getUserProfileAudios",
+        &["user_id"],
+        &[&["offset", "limit"]],
+    ),
+    (
+        "setUserEmojiStatus",
+        &["user_id"],
+        &[&[
+            "emoji_status_custom_emoji_id",
+            "emoji_status_expiration_date",
+        ]],
+    ),
 ];
+
+/// Where a send goes beyond its chat, which the page documents for the business, topic and
+/// ephemeral forms.
+const ROUTE: &[&str] = &[
+    "business_connection_id",
+    "message_thread_id",
+    "direct_messages_topic_id",
+    "ephemeral_message_parameters",
+];
+
+/// What most sends end with.
+const SEND_TAIL: &[&str] = &[
+    "disable_notification",
+    "protect_content",
+    "allow_paid_broadcast",
+    "message_effect_id",
+    "suggested_post_parameters",
+    "reply_parameters",
+    "reply_markup",
+];
+
+/// What a widget send ends with: the tail less the suggested post.
+const WIDGET_TAIL: &[&str] = &[
+    "disable_notification",
+    "protect_content",
+    "allow_paid_broadcast",
+    "message_effect_id",
+    "reply_parameters",
+    "reply_markup",
+];
+
+/// The caption a media send, a copy or a widget takes.
+const CAPTION: &[&str] = &[
+    "caption",
+    "parse_mode",
+    "caption_entities",
+    "show_caption_above_media",
+];
+
+/// The eleven words Telegram takes as a chat action.
+const CHAT_ACTIONS: &[&str] = &[
+    "typing",
+    "upload_photo",
+    "record_video",
+    "upload_video",
+    "record_voice",
+    "upload_voice",
+    "upload_document",
+    "choose_sticker",
+    "find_location",
+    "record_video_note",
+    "upload_video_note",
+];
+
+/// The six emoji a dice is thrown with, and how many faces each has.
+const DICE: &[(&str, i64)] = &[
+    ("🎲", 6),
+    ("🎯", 6),
+    ("🏀", 5),
+    ("⚽", 5),
+    ("🎳", 6),
+    ("🎰", 64),
+];
+
+/// The fields of a structured parameter that hold a file: a path on a disk there is a request
+/// Telegram cannot have been sent.
+const MEDIA_FIELDS: &[&str] = &[
+    "media",
+    "thumbnail",
+    "cover",
+    "photo",
+    "video",
+    "animation",
+    "sticker",
+];
+
+/// The least and the most items of a media group.
+const GROUP_ITEMS: std::ops::RangeInclusive<usize> = 2..=10;
 
 /// The optional parameters of the five file sends, the union of what the page documents for
 /// each (a video's `width`, an audio's `performer`).
@@ -193,15 +539,32 @@ const SEND_FILE_COMMON: &[&str] = &[
     "reply_markup",
 ];
 
-/// The file field each send takes its bytes in.
-fn file_field(method: &str) -> Option<&'static str> {
+/// The file fields each send takes its bytes in, in the order the page lists them: a live
+/// photo is its video and the photo it shows.
+fn file_fields(method: &str) -> &'static [&'static str] {
     match method {
-        "sendDocument" => Some("document"),
-        "sendPhoto" => Some("photo"),
-        "sendVideo" => Some("video"),
-        "sendAudio" => Some("audio"),
-        "sendVoice" => Some("voice"),
-        _ => None,
+        "sendPhoto" => &["photo"],
+        "sendVideo" => &["video"],
+        "sendAudio" => &["audio"],
+        "sendVoice" => &["voice"],
+        "sendLivePhoto" => &["live_photo", "photo"],
+        "sendAnimation" => &["animation"],
+        "sendVideoNote" => &["video_note"],
+        _ => &["document"],
+    }
+}
+
+/// The method whose recorded answer holds a file of `kind`, to fill in.
+fn sender_of(kind: &str) -> &'static str {
+    match kind {
+        "photo" => "sendPhoto",
+        "video" => "sendVideo",
+        "audio" => "sendAudio",
+        "voice" => "sendVoice",
+        "live_photo" => "sendLivePhoto",
+        "animation" => "sendAnimation",
+        "video_note" => "sendVideoNote",
+        _ => "sendDocument",
     }
 }
 
@@ -354,6 +717,18 @@ struct Store {
     chats: HashMap<i64, Value>,
     /// Every message the bot knows, by chat and id.
     messages: HashMap<(i64, i64), Value>,
+    /// Every user the bot has met, as its `User` object, by id.
+    users: HashMap<i64, Value>,
+    /// The profile photos of a user, newest first: each a list of sizes.
+    profile_photos: HashMap<i64, Vec<Value>>,
+    /// The profile audios of a user, newest first.
+    profile_audios: HashMap<i64, Vec<Value>>,
+    /// The emoji status the bot set on a user, as the parameters it came with.
+    statuses: HashMap<i64, Value>,
+    /// The shared widgets the bot created, by their id.
+    widgets: HashMap<String, Value>,
+    /// The drafts the bot streamed, by chat and draft id: the parameters of the last call.
+    drafts: HashMap<(i64, i64), Value>,
     /// The pending updates, oldest first: the update's id, its kind (the `Update` field it is
     /// sent in) and its object.
     pending: Vec<(i64, String, Value)>,
@@ -443,6 +818,27 @@ impl Store {
         }
     }
 
+    /// Meet the user of `object`'s `from` or `user`, and of the message it replies to.
+    fn register_users(&mut self, object: &Value) {
+        for user in [
+            &object["from"],
+            &object["user"],
+            &object["reply_to_message"]["from"],
+        ] {
+            if let Some(id) = user["id"].as_i64() {
+                self.users.entry(id).or_insert_with(|| user.clone());
+            }
+        }
+    }
+
+    /// The user `value` names, one the bot has met, or the refusal for one it has not.
+    fn user(&self, value: Option<&Value>) -> Result<i64, Answer> {
+        match value.and_then(int).filter(|id| self.users.contains_key(id)) {
+            Some(id) => Ok(id),
+            None => Err(self.refusal("user_not_found")),
+        }
+    }
+
     /// The next message id in `chat`, one past the highest it holds.
     fn next_message_id(&self, chat: i64) -> i64 {
         self.messages
@@ -462,6 +858,9 @@ impl Store {
             "video" => "BAACAgQAAxkDAAI",
             "audio" => "CQACAgQAAxkDAAI",
             "voice" => "AwACAgQAAxkDAAI",
+            "live_photo" => "BAACAgQAAxkDAAI",
+            "animation" => "CgACAgQAAxkDAAI",
+            "video_note" => "DQACAgQAAxkDAAI",
             _ => "BQACAgQAAxkDAAI",
         };
         (
@@ -531,6 +930,7 @@ impl FakeTelegram {
             let mut s = lock(&store);
             for m in recorded_messages() {
                 s.register_chat(&m["chat"]);
+                s.register_users(&m);
             }
         }
         let shared = Arc::clone(&store);
@@ -571,6 +971,7 @@ impl FakeTelegram {
         if let Some(chat) = &chat {
             s.register_chat(chat);
         }
+        s.register_users(&object);
         if MESSAGE_KINDS.contains(&kind) {
             let chat = object["chat"]["id"].as_i64().expect("a chat id");
             if let Some(replied) = object.get("reply_to_message") {
@@ -608,6 +1009,72 @@ impl FakeTelegram {
                 name: String::new(),
             },
         );
+    }
+
+    /// Hold `bytes` as the newest profile photo of `user`, who becomes known, under `file_id`
+    /// for its largest size and `<file_id>_s` for its small one.
+    pub fn seed_profile_photo(&self, user: i64, file_id: &str, bytes: &[u8]) {
+        let mut s = lock(&self.store);
+        s.users.entry(user).or_insert_with(
+            || json!({"id": user, "is_bot": false, "first_name": format!("User {user}")}),
+        );
+        let (small, unique) = (format!("{file_id}_s"), format!("AQADp{user}"));
+        for id in [small.clone(), file_id.to_string()] {
+            s.minted += 1;
+            let n = s.minted;
+            s.files.insert(
+                id,
+                StoredFile {
+                    unique: unique.clone(),
+                    path: format!("profile_photos/file_{n}.jpg"),
+                    size: bytes.len() as u64,
+                    bytes: bytes.to_vec(),
+                    name: String::new(),
+                },
+            );
+        }
+        let sizes = json!([
+            {"file_id": small, "file_unique_id": unique, "file_size": bytes.len(),
+             "width": 160, "height": 160},
+            {"file_id": file_id, "file_unique_id": unique, "file_size": bytes.len(),
+             "width": 640, "height": 640},
+        ]);
+        s.profile_photos.entry(user).or_default().insert(0, sizes);
+    }
+
+    /// Hold `bytes` as the newest profile audio of `user`, who becomes known, under `file_id`.
+    pub fn seed_profile_audio(&self, user: i64, file_id: &str, bytes: &[u8]) {
+        let mut s = lock(&self.store);
+        s.users.entry(user).or_insert_with(
+            || json!({"id": user, "is_bot": false, "first_name": format!("User {user}")}),
+        );
+        s.minted += 1;
+        let n = s.minted;
+        s.files.insert(
+            file_id.to_string(),
+            StoredFile {
+                unique: format!("AgADa{n:06}"),
+                path: format!("music/file_{n}.mp3"),
+                size: bytes.len() as u64,
+                bytes: bytes.to_vec(),
+                name: String::new(),
+            },
+        );
+        let audio = json!({"file_id": file_id, "file_unique_id": format!("AgADa{n:06}"),
+                           "duration": 30, "title": "hello", "performer": "Anna",
+                           "mime_type": "audio/mpeg", "file_size": bytes.len()});
+        s.profile_audios.entry(user).or_default().insert(0, audio);
+    }
+
+    /// The draft of `draft_id` in `chat`, as the parameters of the last `sendMessageDraft`.
+    pub fn draft(&self, chat: i64, draft_id: i64) -> Option<Value> {
+        lock(&self.store).drafts.get(&(chat, draft_id)).cloned()
+    }
+
+    /// The emoji status the bot set on `user`, as the parameters of the last
+    /// `setUserEmojiStatus`.
+    pub fn emoji_status(&self, user: i64) -> Option<Value> {
+        lock(&self.store).statuses.get(&user).cloned()
     }
 
     /// Hold a file of `file_id` over the 20 MB a bot may fetch.
@@ -953,14 +1420,44 @@ fn answer(s: &mut Store, raw: &Raw) -> Option<(u16, String, Vec<u8>)> {
     if let Err(e) = parsed {
         return json(s.malformed(&method, &e));
     }
-    for name in params.keys().chain(files.iter().map(|f| &f.field)) {
-        if !required.contains(&name.as_str()) && !optional.contains(&name.as_str()) {
+    let documented =
+        |name: &str| required.contains(&name) || optional.iter().any(|group| group.contains(&name));
+    // Every `attach://<name>` a parameter refers to, a form field's JSON text read as JSON.
+    let mut refs = Vec::new();
+    for value in params.values() {
+        attach_refs(value, &mut refs);
+        attach_refs(&structured(value), &mut refs);
+    }
+    for name in params.keys() {
+        if !documented(name) {
             return json(s.malformed(&method, &format!("parameter `{name}` is not documented")));
+        }
+    }
+    for file in &files {
+        if !documented(&file.field) && !refs.contains(&file.field) {
+            let why = format!(
+                "file part `{0}` is neither a documented parameter nor referred to as \
+                 `attach://{0}`",
+                file.field
+            );
+            return json(s.malformed(&method, &why));
+        }
+    }
+    for name in &refs {
+        if !files.iter().any(|f| &f.field == name) {
+            let why = format!("`attach://{name}` refers to no file part");
+            return json(s.malformed(&method, &why));
         }
     }
     for name in *required {
         if !params.contains_key(*name) && !files.iter().any(|f| f.field == *name) {
             return json(s.malformed(&method, &format!("parameter `{name}` is required")));
+        }
+    }
+    for value in params.values() {
+        if let Some(path) = disk_path(&structured(value)) {
+            let why = format!("a path on a disk is no file: {path}");
+            return json(s.malformed(&method, &why));
         }
     }
     if let Some(limit) = s.rate_limits.get_mut(&method) {
@@ -1045,6 +1542,25 @@ fn dispatch(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFi
             result["file_path"] = json!(f.path);
             Ok(result)
         }
+        "forwardMessage" => forward_message(s, p),
+        "forwardMessages" => forward_messages(s, p),
+        "copyMessage" => copy_message(s, p),
+        "copyMessages" => copy_messages(s, p),
+        "sendWidget" => send_widget(s, p),
+        "sendSharedWidget" => send_shared_widget(s, p),
+        "sendPaidMedia" => send_paid_media(s, p, files),
+        "sendMediaGroup" => send_media_group(s, p, files),
+        "sendLocation" => send_location(s, p),
+        "sendVenue" => send_venue(s, p),
+        "sendContact" => send_contact(s, p),
+        "sendPoll" => send_poll(s, p, files),
+        "sendChecklist" => send_checklist(s, p),
+        "sendDice" => send_dice(s, p),
+        "sendMessageDraft" => send_message_draft(s, p),
+        "sendChatAction" => send_chat_action(s, p),
+        "getUserProfilePhotos" => profile(s, method, p, "photos"),
+        "getUserProfileAudios" => profile(s, method, p, "audios"),
+        "setUserEmojiStatus" => set_emoji_status(s, p),
         _ => send_file(s, method, p, files),
     }
 }
@@ -1151,7 +1667,11 @@ fn target(s: &mut Store, method: &str, p: &Map<String, Value>) -> Result<(i64, i
 
 /// A message the bot sends to `chat`, from `method`'s recorded answer, with a fresh id.
 fn bot_message(s: &Store, method: &str, chat: i64) -> Value {
-    let mut m = s.template(method);
+    base_message(s, s.template(method), chat)
+}
+
+/// A message the bot sends to `chat` from the recorded message `m`: a fresh id, the chat, now.
+fn base_message(s: &Store, mut m: Value, chat: i64) -> Value {
     m["message_id"] = json!(s.next_message_id(chat));
     m["chat"] = s.chats[&chat].clone();
     m["date"] = json!(now_secs());
@@ -1223,88 +1743,807 @@ fn keep(s: &mut Store, field: &str, bytes: Vec<u8>, name: &str) -> (String, Stri
     (file_id, unique)
 }
 
-fn send_file(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
-    let field = file_field(method).unwrap_or("document");
-    let chat = s.chat(&p["chat_id"])?;
+/// A file the fake holds, as a request names it.
+#[derive(Debug, Clone)]
+struct Held {
+    file_id: String,
+    unique: String,
+    size: u64,
+    name: String,
+}
+
+/// Hold the file part `upload` as a new file of `kind`, or refuse an upload over the cap.
+fn hold_upload(s: &mut Store, method: &str, kind: &str, upload: &SeenFile) -> Result<Held, Answer> {
+    if upload.bytes.len() > UPLOAD_CAP {
+        let why = format!("an upload of {} bytes", upload.bytes.len());
+        return Err(s.invalid(method, "too_large", &why));
+    }
+    let (file_id, unique) = keep(s, kind, upload.bytes.clone(), &upload.filename);
+    Ok(Held {
+        file_id,
+        unique,
+        size: upload.bytes.len() as u64,
+        name: upload.filename.clone(),
+    })
+}
+
+/// The file the media value `value` names, of `kind`: a part referred to as `attach://<name>`,
+/// kept under a minted id; a file id the fake holds; or an http(s) URL, which Telegram fetches
+/// (held with no bytes). A path on a disk is no file the Bot API takes, and a file id the fake
+/// does not hold is `invalid file_id`.
+fn resolve(
+    s: &mut Store,
+    method: &str,
+    kind: &str,
+    value: &str,
+    files: &[SeenFile],
+) -> Result<Held, Answer> {
+    if let Some(part) = value.strip_prefix("attach://") {
+        return match files.iter().find(|f| f.field == part) {
+            Some(upload) => hold_upload(s, method, kind, upload),
+            None => Err(s.malformed(method, &format!("`{value}` refers to no file part"))),
+        };
+    }
+    if value.starts_with("http://") || value.starts_with("https://") {
+        let last = value.rsplit('/').next().unwrap_or("").to_string();
+        let (file_id, unique) = keep(s, kind, Vec::new(), &last);
+        return Ok(Held {
+            file_id,
+            unique,
+            size: 0,
+            name: last,
+        });
+    }
+    match s.files.get(value) {
+        Some(f) => Ok(Held {
+            file_id: value.to_string(),
+            unique: f.unique.clone(),
+            size: f.size,
+            name: f.name.clone(),
+        }),
+        None if value.starts_with('/') => {
+            Err(s.malformed(method, &format!("`{kind}` is a path on a disk: {value}")))
+        }
+        None => Err(s.refusal("invalid_file_id")),
+    }
+}
+
+/// The file the parameter `field` of a send names: an upload under its own name, or a plain
+/// value, which `resolve` reads (a file id Telegram holds, a URL it fetches), never a path on
+/// the plugin's disk.
+fn media_param(
+    s: &mut Store,
+    method: &str,
+    field: &str,
+    p: &Map<String, Value>,
+    files: &[SeenFile],
+) -> Result<Held, Answer> {
+    if let Some(upload) = files.iter().find(|f| f.field == field) {
+        return hold_upload(s, method, field, upload);
+    }
+    match p.get(field).and_then(text) {
+        Some(value) => resolve(s, method, field, &value, files),
+        None => Err(s.malformed(
+            method,
+            &format!("`{field}` is neither an upload, a file id nor a URL"),
+        )),
+    }
+}
+
+/// The sizes of a photo, from the recorded ones, naming `held`.
+fn photo_sizes(s: &Store, held: &Held) -> Value {
+    let mut sizes = s.template("sendPhoto")["photo"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if let Some(thumb) = sizes.first_mut() {
+        thumb["file_id"] = json!(format!("{}_s", held.file_id));
+    }
+    if let Some(full) = sizes.last_mut() {
+        full["file_id"] = json!(held.file_id);
+        full["file_unique_id"] = json!(held.unique);
+        full["file_size"] = json!(held.size);
+    }
+    Value::Array(sizes)
+}
+
+/// The object a message holds a file of `kind` as (a photo is a list of sizes), from the
+/// recorded answer of the method that sends one, naming `held`.
+fn file_object(s: &Store, kind: &str, held: &Held) -> Value {
+    if kind == "photo" {
+        return photo_sizes(s, held);
+    }
+    let mut f = s.template(sender_of(kind))[kind].clone();
+    f["file_id"] = json!(held.file_id);
+    f["file_unique_id"] = json!(held.unique);
+    f["file_size"] = json!(held.size);
+    if f.get("file_name").is_some() {
+        f["file_name"] = json!(held.name);
+    }
+    f
+}
+
+/// Refuse a caption over the 1024 UTF-16 units Telegram takes; the caption, `""` if none.
+fn caption_of(s: &mut Store, method: &str, p: &Map<String, Value>) -> Result<String, Answer> {
     let caption = p.get("caption").and_then(text).unwrap_or_default();
     if utf16_len(&caption) > 1024 {
         let why = format!("a caption of {} UTF-16 units", utf16_len(&caption));
         return Err(s.invalid(method, "caption_too_long", &why));
     }
-    // The file is an upload, a file id Telegram holds, or a URL it fetches: a plain value in a
-    // JSON or form body, never a path on the plugin's disk.
-    let upload = files.iter().find(|f| f.field == field);
-    let given = p.get(field).and_then(text);
-    let reply;
-    let (file_id, unique, size, name) = match (upload, given) {
-        (Some(upload), _) => {
-            if upload.bytes.len() > UPLOAD_CAP {
-                let why = format!("an upload of {} bytes", upload.bytes.len());
-                return Err(s.invalid(method, "too_large", &why));
-            }
-            reply = replied(s, method, chat, p)?;
-            let stored = keep(s, field, upload.bytes.clone(), &upload.filename);
-            (
-                stored.0,
-                stored.1,
-                upload.bytes.len() as u64,
-                upload.filename.clone(),
-            )
-        }
-        (None, Some(url)) if url.starts_with("http://") || url.starts_with("https://") => {
-            reply = replied(s, method, chat, p)?;
-            let last = url.rsplit('/').next().unwrap_or("").to_string();
-            let stored = keep(s, field, Vec::new(), &last);
-            (stored.0, stored.1, 0, last)
-        }
-        (None, Some(id)) => match s.files.get(&id) {
-            Some(f) => {
-                let known = (id.clone(), f.unique.clone(), f.size, f.name.clone());
-                reply = replied(s, method, chat, p)?;
-                known
-            }
-            None if id.starts_with('/') => {
-                return Err(s.malformed(method, &format!("`{field}` is a path on a disk: {id}")));
-            }
-            None => return Err(s.refusal("invalid_file_id")),
-        },
-        (None, None) => {
-            return Err(s.malformed(
-                method,
-                &format!("`{field}` is neither an upload, a file id nor a URL"),
-            ));
-        }
-    };
-    let mut m = bot_message(s, method, chat);
-    if field == "photo" {
-        let mut sizes = m["photo"].as_array().cloned().unwrap_or_default();
-        if let Some(thumb) = sizes.first_mut() {
-            thumb["file_id"] = json!(format!("{file_id}_s"));
-        }
-        if let Some(full) = sizes.last_mut() {
-            full["file_id"] = json!(file_id);
-            full["file_unique_id"] = json!(unique);
-            full["file_size"] = json!(size);
-        }
-        m["photo"] = Value::Array(sizes);
-    } else {
-        let f = &mut m[field];
-        f["file_id"] = json!(file_id);
-        f["file_unique_id"] = json!(unique);
-        f["file_size"] = json!(size);
-        if field != "voice" {
-            f["file_name"] = json!(name);
-        }
-    }
-    if !caption.is_empty() {
-        m["caption"] = json!(caption);
-    }
+    Ok(caption)
+}
+
+/// Finish a send: the message it replies to nested, and held under its id.
+fn finish(s: &mut Store, chat: i64, mut m: Value, reply: Option<Value>) -> Value {
     if let Some(reply) = reply {
         m["reply_to_message"] = reply;
     }
     let id = m["message_id"].as_i64().unwrap_or_default();
     s.messages.insert((chat, id), m.clone());
-    Ok(m)
+    m
+}
+
+fn send_file(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let fields = file_fields(method);
+    let chat = s.chat(&p["chat_id"])?;
+    let caption = caption_of(s, method, p)?;
+    let reply = replied(s, method, chat, p)?;
+    let mut held = Vec::new();
+    for field in fields {
+        held.push(media_param(s, method, field, p, files)?);
+    }
+    let mut m = bot_message(s, method, chat);
+    let kind = fields[0];
+    m[kind] = file_object(s, kind, &held[0]);
+    if method == "sendLivePhoto" {
+        m[kind]["photo"] = photo_sizes(s, &held[1]);
+    }
+    if !caption.is_empty() {
+        m["caption"] = json!(caption);
+    }
+    Ok(finish(s, chat, m, reply))
+}
+
+/// The ids a plural method takes, `message_ids`: a non-empty list of integers.
+fn message_ids(s: &mut Store, method: &str, p: &Map<String, Value>) -> Result<Vec<i64>, Answer> {
+    let ids: Option<Vec<i64>> = structured(&p["message_ids"])
+        .as_array()
+        .and_then(|ids| ids.iter().map(int).collect());
+    match ids.filter(|ids| !ids.is_empty()) {
+        Some(ids) => Ok(ids),
+        None => Err(s.malformed(method, "message_ids is not a list of integers")),
+    }
+}
+
+/// The chat to send to and the chat to take from, both ones the bot is in.
+fn routes(s: &Store, p: &Map<String, Value>) -> Result<(i64, i64), Answer> {
+    Ok((s.chat(&p["chat_id"])?, s.chat(&p["from_chat_id"])?))
+}
+
+/// The message `message_id` names in `from`, or Telegram's refusal of it as `refusal`.
+fn held_message(
+    s: &mut Store,
+    method: &str,
+    from: i64,
+    p: &Map<String, Value>,
+    refusal: &str,
+) -> Result<Value, Answer> {
+    let Some(id) = p.get("message_id").and_then(int) else {
+        return Err(s.malformed(method, "message_id is not an integer"));
+    };
+    s.messages
+        .get(&(from, id))
+        .cloned()
+        .ok_or_else(|| s.refusal(refusal))
+}
+
+/// What a message holds besides who sent it, where and when: what a forward or a copy keeps.
+fn content_of(original: &Value) -> Map<String, Value> {
+    const OWN: &[&str] = &[
+        "message_id",
+        "from",
+        "chat",
+        "date",
+        "reply_to_message",
+        "edit_date",
+        "forward_origin",
+        "media_group_id",
+    ];
+    let mut content = original.as_object().cloned().unwrap_or_default();
+    content.retain(|key, _| !OWN.contains(&key.as_str()));
+    content
+}
+
+/// `original` forwarded to `chat` by the bot, held there.
+fn forwarded(s: &mut Store, chat: i64, original: &Value) -> Value {
+    let mut m = bot_message(s, "forwardMessage", chat);
+    if let Some(m) = m.as_object_mut() {
+        m.remove("text");
+        m.extend(content_of(original));
+    }
+    m["forward_origin"] = if original["from"].is_object() {
+        json!({"type": "user", "date": original["date"], "sender_user": original["from"]})
+    } else {
+        json!({"type": "chat", "date": original["date"], "sender_chat": original["chat"]})
+    };
+    finish(s, chat, m, None)
+}
+
+fn forward_message(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let (chat, from) = routes(s, p)?;
+    let original = held_message(s, "forwardMessage", from, p, "forward_not_found")?;
+    Ok(forwarded(s, chat, &original))
+}
+
+fn forward_messages(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let (chat, from) = routes(s, p)?;
+    let ids = message_ids(s, "forwardMessages", p)?;
+    // A message Telegram does not find is skipped; none found is its refusal.
+    let mut sent = Vec::new();
+    for id in ids {
+        if let Some(original) = s.messages.get(&(from, id)).cloned() {
+            let m = forwarded(s, chat, &original);
+            sent.push(json!({"message_id": m["message_id"]}));
+        }
+    }
+    if sent.is_empty() {
+        return Err(s.refusal("forward_not_found"));
+    }
+    Ok(Value::Array(sent))
+}
+
+/// A copy of `original` sent to `chat` by the bot, held there: with `caption` in place of its
+/// own where the message has one to replace, or with none when `remove_caption`. Its id.
+fn copied(
+    s: &mut Store,
+    chat: i64,
+    original: &Value,
+    caption: Option<String>,
+    remove_caption: bool,
+) -> Value {
+    let mut m = bot_message(s, "forwardMessage", chat);
+    if let Some(m) = m.as_object_mut() {
+        m.remove("text");
+        m.remove("forward_origin");
+        m.extend(content_of(original));
+        if remove_caption {
+            m.remove("caption");
+        }
+    }
+    // A text has no caption to replace.
+    if let Some(caption) = caption.filter(|_| original.get("text").is_none()) {
+        if caption.is_empty() {
+            if let Some(m) = m.as_object_mut() {
+                m.remove("caption");
+            }
+        } else {
+            m["caption"] = json!(caption);
+        }
+    }
+    let m = finish(s, chat, m, None);
+    json!({"message_id": m["message_id"]})
+}
+
+fn copy_message(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let (chat, from) = routes(s, p)?;
+    let original = held_message(s, "copyMessage", from, p, "copy_not_found")?;
+    let caption = match p.get("caption") {
+        Some(_) => Some(caption_of(s, "copyMessage", p)?),
+        None => None,
+    };
+    let reply = replied(s, "copyMessage", chat, p)?;
+    let copy = copied(s, chat, &original, caption, false);
+    if let Some(reply) = reply {
+        let id = copy["message_id"].as_i64().unwrap_or_default();
+        if let Some(m) = s.messages.get_mut(&(chat, id)) {
+            m["reply_to_message"] = reply;
+        }
+    }
+    Ok(copy)
+}
+
+fn copy_messages(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let (chat, from) = routes(s, p)?;
+    let ids = message_ids(s, "copyMessages", p)?;
+    let remove_caption = flag(p.get("remove_caption"));
+    let mut sent = Vec::new();
+    for id in ids {
+        if let Some(original) = s.messages.get(&(from, id)).cloned() {
+            sent.push(copied(s, chat, &original, None, remove_caption));
+        }
+    }
+    if sent.is_empty() {
+        return Err(s.refusal("copy_not_found"));
+    }
+    Ok(Value::Array(sent))
+}
+
+/// The widget `p` makes of its `html` and the data it carries.
+fn widget_of(p: &Map<String, Value>) -> Value {
+    let mut widget = json!({"html": p.get("html").and_then(text).unwrap_or_default()});
+    for field in ["width", "height"] {
+        if let Some(n) = p.get(field).and_then(int) {
+            widget[field] = json!(n);
+        }
+    }
+    for field in ["public_data", "chat_data"] {
+        if let Some(data) = p.get(field).and_then(text) {
+            widget[field] = json!(data);
+        }
+    }
+    widget
+}
+
+fn send_widget(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let caption = caption_of(s, "sendWidget", p)?;
+    let reply = replied(s, "sendWidget", chat, p)?;
+    let mut widget = widget_of(p);
+    if flag(p.get("is_shared")) {
+        s.minted += 1;
+        let id = format!("shw-{}", s.minted);
+        widget["id"] = json!(id);
+        s.widgets.insert(id, widget.clone());
+    }
+    let mut m = bot_message(s, "sendWidget", chat);
+    m["widget"] = widget;
+    if !caption.is_empty() {
+        m["caption"] = json!(caption);
+    }
+    Ok(finish(s, chat, m, reply))
+}
+
+fn send_shared_widget(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let caption = caption_of(s, "sendSharedWidget", p)?;
+    let reply = replied(s, "sendSharedWidget", chat, p)?;
+    let id = p.get("widget_id").and_then(text).unwrap_or_default();
+    let Some(mut widget) = s.widgets.get(&id).cloned() else {
+        return Err(s.refusal("widget_not_found"));
+    };
+    if let Some(data) = p.get("chat_data").and_then(text) {
+        widget["chat_data"] = json!(data);
+    }
+    let mut m = bot_message(s, "sendSharedWidget", chat);
+    m["widget"] = widget;
+    if !caption.is_empty() {
+        m["caption"] = json!(caption);
+    }
+    Ok(finish(s, chat, m, reply))
+}
+
+/// The items of the list parameter `field`, each an object.
+fn items(
+    s: &mut Store,
+    method: &str,
+    p: &Map<String, Value>,
+    field: &str,
+) -> Result<Vec<Value>, Answer> {
+    match structured(&p[field]) {
+        Value::Array(items) if items.iter().all(Value::is_object) => Ok(items),
+        _ => Err(s.malformed(method, &format!("{field} is not a list of objects"))),
+    }
+}
+
+/// The file an item of a media list names in its `media` and holds it as a `kind` object:
+/// `(kind, object)`.
+fn media_item(
+    s: &mut Store,
+    method: &str,
+    item: &Value,
+    files: &[SeenFile],
+) -> Result<(String, Value), Answer> {
+    let Some(kind) = item["type"].as_str() else {
+        return Err(s.malformed(method, "an item of media has no type"));
+    };
+    let Some(value) = item["media"].as_str() else {
+        return Err(s.malformed(method, "an item of media has no media"));
+    };
+    if !matches!(
+        kind,
+        "photo" | "video" | "audio" | "document" | "animation" | "live_photo"
+    ) {
+        return Err(s.malformed(method, &format!("an item of media of type `{kind}`")));
+    }
+    let held = resolve(s, method, kind, value, files)?;
+    let mut object = file_object(s, kind, &held);
+    if kind == "live_photo" {
+        if let Some(photo) = item["photo"].as_str() {
+            let cover = resolve(s, method, "photo", photo, files)?;
+            object["photo"] = photo_sizes(s, &cover);
+        }
+    }
+    Ok((kind.to_string(), object))
+}
+
+fn send_paid_media(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let caption = caption_of(s, "sendPaidMedia", p)?;
+    let list = items(s, "sendPaidMedia", p, "media")?;
+    if !(1..=10).contains(&list.len()) {
+        return Err(s.refusal("paid_media_size"));
+    }
+    let reply = replied(s, "sendPaidMedia", chat, p)?;
+    let mut paid = Vec::new();
+    for item in &list {
+        let (kind, object) = media_item(s, "sendPaidMedia", item, files)?;
+        paid.push(json!({"type": kind.as_str(), kind.clone(): object}));
+    }
+    let mut m = bot_message(s, "sendPaidMedia", chat);
+    m["paid_media"] = json!({"star_count": p.get("star_count").and_then(int).unwrap_or(0),
+                             "paid_media": paid});
+    if !caption.is_empty() {
+        m["caption"] = json!(caption);
+    }
+    Ok(finish(s, chat, m, reply))
+}
+
+fn send_media_group(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let list = items(s, "sendMediaGroup", p, "media")?;
+    if !GROUP_ITEMS.contains(&list.len()) {
+        return Err(s.refusal("media_group_size"));
+    }
+    let mut reply = replied(s, "sendMediaGroup", chat, p)?;
+    s.minted += 1;
+    let group = format!("13500000000{:06}", s.minted);
+    let mut sent = Vec::new();
+    for item in &list {
+        let caption = item.get("caption").and_then(text).unwrap_or_default();
+        if utf16_len(&caption) > 1024 {
+            let why = format!("a caption of {} UTF-16 units", utf16_len(&caption));
+            return Err(s.invalid("sendMediaGroup", "caption_too_long", &why));
+        }
+        let (kind, object) = media_item(s, "sendMediaGroup", item, files)?;
+        let mut m = base_message(s, s.template("sendMediaGroup")[0].clone(), chat);
+        if let Some(o) = m.as_object_mut() {
+            for own in ["photo", "video", "audio", "document", "caption"] {
+                o.remove(own);
+            }
+        }
+        m["media_group_id"] = json!(group);
+        m[kind] = object;
+        if !caption.is_empty() {
+            m["caption"] = json!(caption);
+        }
+        // Telegram replies with the first message of the group only.
+        sent.push(finish(s, chat, m, reply.take()));
+    }
+    Ok(Value::Array(sent))
+}
+
+/// A number parameter: a JSON number, or a form's digits.
+fn float(value: Option<&Value>) -> Option<f64> {
+    match value? {
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.parse().ok(),
+        _ => None,
+    }
+}
+
+/// The location `p` gives by its coordinates and what it says of them.
+fn location_of(s: &mut Store, method: &str, p: &Map<String, Value>) -> Result<Value, Answer> {
+    let (Some(latitude), Some(longitude)) = (float(p.get("latitude")), float(p.get("longitude")))
+    else {
+        return Err(s.malformed(method, "latitude and longitude are not numbers"));
+    };
+    let mut location = json!({"latitude": latitude, "longitude": longitude});
+    if let Some(accuracy) = float(p.get("horizontal_accuracy")) {
+        location["horizontal_accuracy"] = json!(accuracy);
+    }
+    for field in ["live_period", "heading", "proximity_alert_radius"] {
+        if let Some(n) = p.get(field).and_then(int) {
+            location[field] = json!(n);
+        }
+    }
+    Ok(location)
+}
+
+fn send_location(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let location = location_of(s, "sendLocation", p)?;
+    let reply = replied(s, "sendLocation", chat, p)?;
+    let mut m = bot_message(s, "sendLocation", chat);
+    m["location"] = location;
+    Ok(finish(s, chat, m, reply))
+}
+
+fn send_venue(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let location = location_of(s, "sendVenue", p)?;
+    let reply = replied(s, "sendVenue", chat, p)?;
+    let mut venue = json!({"location": location,
+                           "title": p.get("title").and_then(text).unwrap_or_default(),
+                           "address": p.get("address").and_then(text).unwrap_or_default()});
+    for field in [
+        "foursquare_id",
+        "foursquare_type",
+        "google_place_id",
+        "google_place_type",
+    ] {
+        if let Some(value) = p.get(field).and_then(text) {
+            venue[field] = json!(value);
+        }
+    }
+    let mut m = bot_message(s, "sendVenue", chat);
+    m["location"] = venue["location"].clone();
+    m["venue"] = venue;
+    Ok(finish(s, chat, m, reply))
+}
+
+fn send_contact(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let reply = replied(s, "sendContact", chat, p)?;
+    let mut contact = json!({"phone_number": p.get("phone_number").and_then(text).unwrap_or_default(),
+                             "first_name": p.get("first_name").and_then(text).unwrap_or_default()});
+    for field in ["last_name", "vcard"] {
+        if let Some(value) = p.get(field).and_then(text) {
+            contact[field] = json!(value);
+        }
+    }
+    let mut m = bot_message(s, "sendContact", chat);
+    m["contact"] = contact;
+    Ok(finish(s, chat, m, reply))
+}
+
+/// The `PollMedia` an `InputPollMedia` or an `InputPollOptionMedia` is: the file it names held
+/// under the field of its type, or the place, the venue or the link it is.
+fn poll_media(
+    s: &mut Store,
+    method: &str,
+    input: &Value,
+    files: &[SeenFile],
+) -> Result<Value, Answer> {
+    let input = structured(input);
+    let Some(kind) = input["type"].as_str() else {
+        return Err(s.malformed(method, "a poll's media has no type"));
+    };
+    let place = |input: &Value| {
+        let mut location = json!({"latitude": input["latitude"], "longitude": input["longitude"]});
+        if !input["horizontal_accuracy"].is_null() {
+            location["horizontal_accuracy"] = input["horizontal_accuracy"].clone();
+        }
+        location
+    };
+    let object = match kind {
+        "location" => place(&input),
+        "venue" => {
+            let mut venue = json!({"location": place(&input), "title": input["title"],
+                                   "address": input["address"]});
+            for field in [
+                "foursquare_id",
+                "foursquare_type",
+                "google_place_id",
+                "google_place_type",
+            ] {
+                if !input[field].is_null() {
+                    venue[field] = input[field].clone();
+                }
+            }
+            venue
+        }
+        "link" => json!({"url": input["url"]}),
+        "photo" | "video" | "animation" | "audio" | "document" | "live_photo" | "sticker" => {
+            let Some(value) = input["media"].as_str() else {
+                return Err(s.malformed(method, "a poll's media names no file"));
+            };
+            let held = resolve(s, method, kind, value, files)?;
+            if kind == "sticker" {
+                json!({"file_id": held.file_id, "file_unique_id": held.unique,
+                       "type": "regular", "width": 512, "height": 512,
+                       "is_animated": false, "is_video": false, "file_size": held.size})
+            } else {
+                let mut object = file_object(s, kind, &held);
+                if let (Some(photo), "live_photo") = (input["photo"].as_str(), kind) {
+                    let cover = resolve(s, method, "photo", photo, files)?;
+                    object["photo"] = photo_sizes(s, &cover);
+                }
+                object
+            }
+        }
+        other => {
+            return Err(s.malformed(method, &format!("a poll's media of type `{other}`")));
+        }
+    };
+    Ok(json!({ kind: object }))
+}
+
+fn send_poll(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let reply = replied(s, "sendPoll", chat, p)?;
+    let options = match structured(&p["options"]) {
+        Value::Array(options) => options,
+        _ => return Err(s.malformed("sendPoll", "options is not a list")),
+    };
+    let mut held = Vec::new();
+    for (n, option) in options.iter().enumerate() {
+        // An option is an `InputPollOption`, or only its text.
+        let (label, rest) = match option {
+            Value::String(label) => (label.clone(), Value::Null),
+            other => (
+                other["text"].as_str().unwrap_or_default().to_string(),
+                other.clone(),
+            ),
+        };
+        let mut shown = json!({"persistent_id": n.to_string(), "text": label, "voter_count": 0});
+        if !rest["text_entities"].is_null() {
+            shown["text_entities"] = rest["text_entities"].clone();
+        }
+        if !rest["media"].is_null() {
+            shown["media"] = poll_media(s, "sendPoll", &rest["media"], files)?;
+        }
+        held.push(shown);
+    }
+    s.minted += 1;
+    let mut poll = json!({
+        "id": format!("5195512738{:09}", s.minted),
+        "question": p.get("question").and_then(text).unwrap_or_default(),
+        "options": held,
+        "total_voter_count": 0,
+        "is_closed": flag(p.get("is_closed")),
+        "is_anonymous": p.get("is_anonymous").is_none_or(|v| flag(Some(v))),
+        "type": p.get("type").and_then(text).unwrap_or_else(|| "regular".into()),
+        "allows_multiple_answers": flag(p.get("allows_multiple_answers")),
+        "allows_revoting": flag(p.get("allows_revoting")),
+        "members_only": flag(p.get("members_only")),
+    });
+    for field in [
+        "question_entities",
+        "country_codes",
+        "correct_option_ids",
+        "explanation_entities",
+        "description_entities",
+    ] {
+        if let Some(value) = p.get(field) {
+            poll[field] = structured(value);
+        }
+    }
+    for field in ["explanation", "description"] {
+        if let Some(value) = p.get(field).and_then(text) {
+            poll[field] = json!(value);
+        }
+    }
+    for field in ["open_period", "close_date"] {
+        if let Some(n) = p.get(field).and_then(int) {
+            poll[field] = json!(n);
+        }
+    }
+    // The poll's own media and its explanation's are `PollMedia`, each holding the file by kind.
+    for field in ["media", "explanation_media"] {
+        if let Some(input) = p.get(field) {
+            poll[field] = poll_media(s, "sendPoll", input, files)?;
+        }
+    }
+    let mut m = bot_message(s, "sendPoll", chat);
+    m["poll"] = poll;
+    Ok(finish(s, chat, m, reply))
+}
+
+fn send_checklist(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let input = structured(&p["checklist"]);
+    let (Some(title), Some(tasks)) = (input["title"].as_str(), input["tasks"].as_array()) else {
+        return Err(s.malformed("sendChecklist", "checklist has no title or tasks"));
+    };
+    let reply = replied(s, "sendChecklist", chat, p)?;
+    let mut checklist = json!({
+        "title": title,
+        "tasks": tasks.iter().map(|t| {
+            let mut task = json!({"id": t["id"], "text": t["text"]});
+            if !t["text_entities"].is_null() {
+                task["text_entities"] = t["text_entities"].clone();
+            }
+            task
+        }).collect::<Vec<_>>(),
+    });
+    for field in [
+        "title_entities",
+        "others_can_add_tasks",
+        "others_can_mark_tasks_as_done",
+    ] {
+        if !input[field].is_null() {
+            checklist[field] = input[field].clone();
+        }
+    }
+    let mut m = bot_message(s, "sendChecklist", chat);
+    m["checklist"] = checklist;
+    Ok(finish(s, chat, m, reply))
+}
+
+fn send_dice(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let emoji = p
+        .get("emoji")
+        .and_then(text)
+        .unwrap_or_else(|| DICE[0].0.into());
+    let Some((_, faces)) = DICE.iter().find(|(e, _)| *e == emoji) else {
+        return Err(s.refusal("dice_emoji_invalid"));
+    };
+    let reply = replied(s, "sendDice", chat, p)?;
+    let mut m = bot_message(s, "sendDice", chat);
+    let value = 1 + m["message_id"].as_i64().unwrap_or_default() % faces;
+    m["dice"] = json!({"emoji": emoji, "value": value});
+    Ok(finish(s, chat, m, reply))
+}
+
+/// Hold the draft, the chat's own streaming of a message the bot has not sent.
+fn send_message_draft(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let Some(draft) = p.get("draft_id").and_then(int) else {
+        return Err(s.malformed("sendMessageDraft", "draft_id is not an integer"));
+    };
+    s.drafts.insert((chat, draft), Value::Object(p.clone()));
+    Ok(json!(true))
+}
+
+fn send_chat_action(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    s.chat(&p["chat_id"])?;
+    match p.get("action").and_then(text) {
+        Some(action) if CHAT_ACTIONS.contains(&action.as_str()) => Ok(json!(true)),
+        _ => Err(s.refusal("action_invalid")),
+    }
+}
+
+/// What the fake holds of a user's profile, `photos` or `audios`, sliced by `offset` and
+/// `limit` as Telegram does.
+fn profile(s: &mut Store, method: &str, p: &Map<String, Value>, field: &str) -> Outcome {
+    let user = s.user(p.get("user_id"))?;
+    let held = if field == "photos" {
+        &s.profile_photos
+    } else {
+        &s.profile_audios
+    };
+    let all = held.get(&user).cloned().unwrap_or_default();
+    let offset = p.get("offset").and_then(int).unwrap_or(0).max(0) as usize;
+    let limit = p.get("limit").and_then(int).unwrap_or(100);
+    if !(1..=100).contains(&limit) {
+        return Err(s.malformed(method, "limit is not between 1 and 100"));
+    }
+    let page: Vec<Value> = all
+        .iter()
+        .skip(offset)
+        .take(limit as usize)
+        .cloned()
+        .collect();
+    Ok(json!({"total_count": all.len(), field: page}))
+}
+
+fn set_emoji_status(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let user = s.user(p.get("user_id"))?;
+    s.statuses.insert(user, Value::Object(p.clone()));
+    Ok(json!(true))
+}
+
+/// Every `attach://<name>` in `value`, once each, in order.
+fn attach_refs(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::String(text) => {
+            if let Some(name) = text.strip_prefix("attach://") {
+                if !out.iter().any(|n| n == name) {
+                    out.push(name.to_string());
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|v| attach_refs(v, out)),
+        Value::Object(fields) => fields.values().for_each(|v| attach_refs(v, out)),
+        _ => {}
+    }
+}
+
+/// A path on a disk, a string starting with `/`, in a media field of `value` at any depth.
+fn disk_path(value: &Value) -> Option<String> {
+    match value {
+        Value::Array(items) => items.iter().find_map(disk_path),
+        Value::Object(fields) => fields.iter().find_map(|(key, v)| match v {
+            Value::String(path)
+                if MEDIA_FIELDS.contains(&key.as_str()) && path.starts_with('/') =>
+            {
+                Some(path.clone())
+            }
+            other => disk_path(other),
+        }),
+        _ => None,
+    }
 }
 
 fn set_reaction(s: &mut Store, p: &Map<String, Value>) -> Outcome {

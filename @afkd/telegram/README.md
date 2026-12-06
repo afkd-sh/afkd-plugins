@@ -156,6 +156,10 @@ nightly :: service(interval) {
   work_dir "/srv/acme/widgets"
 
   on_run proc(run: afkd.Run) {
+    match telegram.send_chat_action(BOT, chat_id="-1001234567890", action="typing") {
+      Ok() => { }
+      Err(e) => fail("telegram.send_chat_action: #{e.message}")
+    }
     match telegram.send_message(
       BOT,
       chat_id="-1001234567890",
@@ -183,6 +187,47 @@ nightly :: service(interval) {
         }
       }
       Err(e) => fail("telegram.send_message: #{e.message}")
+    }
+  }
+}
+```
+
+A media group is an album of two to ten photos, videos, documents or audios. Each item's
+`media` is a path on disk, which the plugin uploads, or a file id or a URL, which it sends as
+it is, so one album can mix the two:
+
+```conf
+import "afkd"
+import "std:env"
+import "std:int"
+import "svc:interval"
+import "@afkd/telegram"
+
+BOT :: telegram.Bot{ token: env.get("TELEGRAM_BOT_TOKEN") ?? fail("TELEGRAM_BOT_TOKEN is unset") }
+
+report :: service(interval) {
+  every    24h
+  work_dir "/srv/acme/widgets"
+
+  on_run proc(run: afkd.Run) {
+    match telegram.send_media_group(
+      BOT,
+      chat_id="-1001234567890",
+      media=[
+        telegram.SendMediaGroupMedia{
+          type: Photo,
+          media: "/srv/acme/widgets/screenshot.png",
+          caption: "the build, 監視 ✓",
+        },
+        telegram.SendMediaGroupMedia{ type: Video, media: "BAACAgQAAxkBAAISbmcvRun" },
+      ],
+    ) {
+      Ok(sent) => {
+        for message in sent {
+          $ echo #{int.to_str(message.message_id)}
+        }
+      }
+      Err(e) => fail("telegram.send_media_group: #{e.message}")
     }
   }
 }
@@ -449,7 +494,8 @@ every release that completes it:
 - **Files.** A plain `InputFile` is an absolute path, uploaded as multipart. An `InputFile or
   String` is a `str`: an absolute path is uploaded, anything else is sent as a file id or a
   URL. A path in a field Telegram fills with `attach://` (`InputMedia`, `InputPaidMedia`,
-  `InputProfilePhoto`, `InputStoryContent`, `InputSticker`) is uploaded as `attach://`.
+  `InputProfilePhoto`, `InputStoryContent`, `InputSticker`, and a media group's, paid media's
+  and a poll's items) is uploaded as a part and sent as `attach://file<n>`.
   `telegram.download_file(bot, file_path, to)` fetches the bytes a `File`'s `file_path` names
   to the path `to`, beside `get_file`.
 - **Failure.** A call Telegram refuses is the call's `.err`, its `message` holding Telegram's
@@ -460,8 +506,18 @@ every release that completes it:
   `bot-api-pending.txt` beside the page. Each release removes its methods from that list, and
   the last one deletes the file.
 
-**This release, 0.8.0,** widens `service(telegram)` from messages to every kind of update, and
-is breaking: every slot takes `bot: telegram.Bot` between the run and the update, so a config
+**This release, 0.9.0,** makes the twenty-two sending and profile methods left in the first
+batch actions: `forward_message`, `forward_messages`, `copy_message`, `copy_messages`,
+`send_live_photo`, `send_animation`, `send_video_note`, `send_widget`, `send_shared_widget`,
+`send_paid_media`, `send_media_group`, `send_location`, `send_venue`, `send_contact`,
+`send_poll`, `send_checklist`, `send_dice`, `send_message_draft`, `send_chat_action`,
+`get_user_profile_photos`, `get_user_profile_audios` and `set_user_emoji_status`. A path in
+the `media` of a media group, of paid media or of a poll is uploaded now, as `attach://`, and
+`send_poll` takes its `type` as a `PollType` (`Regular`, `Quiz`). The remaining methods are
+still pending.
+
+**0.8.0** widened `service(telegram)` from messages to every kind of update, and
+was breaking: every slot takes `bot: telegram.Bot` between the run and the update, so a config
 written for 0.7.0 adds it to each slot (`on_run proc(run: afkd.Run, bot: telegram.Bot, update:
 telegram.Update)`) and may call as it instead of a `telegram.Bot` of its own. One behaviour
 changes with it: a message with neither a text nor a file (a sticker, a member joining) in a
@@ -503,8 +559,12 @@ The rules, which the generator holds to:
   its name that holds every kind's fields, optional where not every kind has them, and each
   kind keeps its struct too. The field Telegram tells kinds apart by (`type`, `status`,
   `source`) is an enum of the words the kinds give it.
+- **`attach`.** A field whose description says `attach://` is marked `"attach": true` in
+  `src/bot_api.json`, and the mark is kept when kinds merge: the binary uploads an absolute
+  path in such a field, at any depth of a call, as a part and sends `attach://<part>`.
 - **Enums.** A `String` whose description quotes two or more words, each of which makes its
-  own Ada_Case member, is an enum of them (`Supergroup`, `Text_Link`). A word Telegram sends
+  own Ada_Case member, is an enum of them (`Supergroup`, `Text_Link`; `send_poll`'s `type`,
+  “quiz” or “regular”, is a `PollType`). A word Telegram sends
   that the enum lacks reads as `Unknown`, so a newer Bot API never fails a run.
 - **`RichText`** is sent as a string, an array of itself or an object. The struct holds the
   object's fields; a string or an array reads as that struct with `type` `Unknown` and every
@@ -529,7 +589,7 @@ manifest, the binary, the skill and the licences, and nothing else.
 ## The actions
 
 Every action is one call any service makes from any slot, as the `telegram.Bot` it passes
-first. Seventeen are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
+first. Thirty-nine are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
 the plugin's own. After `bot`, a parameter is Telegram's, by Telegram's name and named-only
 (`chat_id="-1001234567890"`, `text="klart"`), the ones Telegram requires required; a chat is
 its id as a string, or `@channel` for a public channel.
@@ -550,6 +610,28 @@ its id as a string, or `@channel` for a public channel.
 | `send_document`       | `sendDocument`   | `result[Message, Error]`             |
 | `send_video`          | `sendVideo`      | `result[Message, Error]`             |
 | `send_voice`          | `sendVoice`      | `result[Message, Error]`             |
+| `forward_message`     | `forwardMessage` | `result[Message, Error]`             |
+| `forward_messages`    | `forwardMessages`| `result[list[MessageId], Error]`     |
+| `copy_message`        | `copyMessage`    | `result[MessageId, Error]`           |
+| `copy_messages`       | `copyMessages`   | `result[list[MessageId], Error]`     |
+| `send_live_photo`     | `sendLivePhoto`  | `result[Message, Error]`             |
+| `send_animation`      | `sendAnimation`  | `result[Message, Error]`             |
+| `send_video_note`     | `sendVideoNote`  | `result[Message, Error]`             |
+| `send_widget`         | `sendWidget`     | `result[Message, Error]`             |
+| `send_shared_widget`  | `sendSharedWidget` | `result[Message, Error]`           |
+| `send_paid_media`     | `sendPaidMedia`  | `result[Message, Error]`             |
+| `send_media_group`    | `sendMediaGroup` | `result[list[Message], Error]`       |
+| `send_location`       | `sendLocation`   | `result[Message, Error]`             |
+| `send_venue`          | `sendVenue`      | `result[Message, Error]`             |
+| `send_contact`        | `sendContact`    | `result[Message, Error]`             |
+| `send_poll`           | `sendPoll`       | `result[Message, Error]`             |
+| `send_checklist`      | `sendChecklist`  | `result[Message, Error]`             |
+| `send_dice`           | `sendDice`       | `result[Message, Error]`             |
+| `send_message_draft`  | `sendMessageDraft` | `result[nil, Error]`               |
+| `send_chat_action`    | `sendChatAction` | `result[nil, Error]`                 |
+| `get_user_profile_photos` | `getUserProfilePhotos` | `result[UserProfilePhotos, Error]` |
+| `get_user_profile_audios` | `getUserProfileAudios` | `result[UserProfileAudios, Error]` |
+| `set_user_emoji_status` | `setUserEmojiStatus` | `result[nil, Error]`             |
 | `set_message_reaction`| `setMessageReaction` | `result[nil, Error]`             |
 | `edit_message_text`   | `editMessageText`| `result[Message?, Error]`            |
 | `delete_message`      | `deleteMessage`  | `result[nil, Error]`                 |
@@ -569,6 +651,24 @@ its id as a string, or `@channel` for a public channel.
   always a path. A path that is relative, not there or not a file is refused before anything
   is sent. Telegram's own caps hold, and its refusal of a file over them, of a caption over
   1024 or a text over 4096 UTF-16 units, is the error: the plugin neither cuts nor checks.
+  The same goes for `live_photo`, `animation` and `video_note`.
+- **A file inside a struct is a path, a file id or a URL too.** The `media` of a media group,
+  of paid media, of a poll, of an option of a poll, and the `thumbnail`, `cover` and `photo`
+  beside it, are fields Telegram fills with `attach://`: an absolute path there is uploaded
+  as a part named `file0`, `file1` and on, in the order the call holds them, and the field
+  sent is `attach://file0`; anything else is sent as it is. A path that is not there is
+  refused naming where it sits in the call (`send_media_group: parameter media: [0].media: …`).
+- **`send_media_group`** takes two to ten items and gives back the `list[Message]` of the
+  album, one message each, which share a `media_group_id`. A video or a document of it can
+  be an id while its photo is a path.
+- **`send_poll`** takes its `type` as `Regular` or `Quiz`, its `options` as
+  `telegram.InputPollOption` structs (the text, and a `media` that is a path, an id or a
+  URL), and the `media` and `explanation_media` of the poll the same way.
+- **`send_chat_action`**'s `action` is a `str`, one of Telegram's words (`typing`,
+  `upload_photo`, `record_video`, …), since Telegram lists them in a table and not in the
+  parameter's description. Telegram's refusal of any other is the error.
+- **`send_message_draft`, `send_chat_action` and `set_user_emoji_status`** give nothing;
+  `forward_messages`, `copy_message` and `copy_messages` give back `MessageId`s.
 - **`get_updates`** gives each update as an `Update` handle, the shape a `service(telegram)`
   claims. A bot's updates have one reader, so it is for a bot no service reads: Telegram
   answers a second reader, or one while a webhook is set, with a 409.
@@ -622,6 +722,13 @@ record of the method and the body to what was sent, and the reply to what Telegr
 Its `getUpdates` answers only the kinds of update the request's `allowed_updates` lists, and
 Telegram's default of kinds when it is `[]`, and the wire suite holds one update of each of nine
 kinds to the unit, thread, env and brief this README says for it.
+
+The fake holds a file to Telegram's `attach://` rule as well, for every method: a value
+`attach://file0` needs a part of that name in the form, a part nothing refers to is invalid,
+and a path on disk in a media field is invalid, since Telegram would take it for a file id.
+The wire suite holds a media group's photo to its bytes as the part `file0` and its video to
+its file id as sent, and a poll's three files, its media, its explanation's and an option's,
+to three parts.
 
 The drift gate under `drift/@afkd/telegram` installs the packed release through
 the `afk` first on `PATH` and runs the daemon `afkd` against the same fake.

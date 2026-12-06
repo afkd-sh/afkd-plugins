@@ -22,5 +22,13 @@
   "not_modified": {"ok": false, "error_code": 400, "description": "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message"},
   "delete_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: message to delete not found"},
   "file_too_big": {"ok": false, "error_code": 400, "description": "Bad Request: file is too big"},
-  "invalid_file_id": {"ok": false, "error_code": 400, "description": "Bad Request: invalid file_id"}
+  "invalid_file_id": {"ok": false, "error_code": 400, "description": "Bad Request: invalid file_id"},
+  "forward_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: message to forward not found"},
+  "copy_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: message to copy not found"},
+  "user_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: user not found"},
+  "action_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: wrong parameter action in request"},
+  "dice_emoji_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: invalid dice emoji"},
+  "media_group_size": {"ok": false, "error_code": 400, "description": "Bad Request: media group must include 2-10 items"},
+  "paid_media_size": {"ok": false, "error_code": 400, "description": "Bad Request: paid media must include 1-10 items"},
+  "widget_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: shared widget not found"}
 }

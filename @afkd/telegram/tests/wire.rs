@@ -2233,3 +2233,1267 @@ fn the_largest_message_fits_the_line() {
     assert_eq!(reply["unit"]["id"], update.to_string());
     end(plugin, &fake);
 }
+
+// ---- the rest of the sends ---------------------------------------------------------------
+
+/// The parameters the last call of `method` carried, a JSON body's values or a form's strings.
+fn sent(fake: &FakeTelegram, method: &str) -> Value {
+    Value::Object(fake.calls(method).pop().expect(method).params)
+}
+
+/// A form field of the last call of `method`, whose text is JSON, read as JSON.
+fn json_field(fake: &FakeTelegram, method: &str, field: &str) -> Value {
+    let call = fake.calls(method).pop().expect(method);
+    let text = call.params[field]
+        .as_str()
+        .unwrap_or_else(|| panic!("{field}"));
+    serde_json::from_str(text).unwrap_or_else(|e| panic!("{field}: {e}"))
+}
+
+/// The parts of the last call of `method` as `(field, bytes)`.
+fn parts(fake: &FakeTelegram, method: &str) -> Vec<(String, Vec<u8>)> {
+    fake.calls(method)
+        .pop()
+        .expect(method)
+        .files
+        .into_iter()
+        .map(|f| (f.field, f.bytes))
+        .collect()
+}
+
+/// The file id of the largest size of a list of photo sizes.
+fn largest(sizes: &Value) -> String {
+    sizes
+        .as_array()
+        .and_then(|sizes| sizes.last())
+        .and_then(|size| size["file_id"].as_str())
+        .expect("a photo's sizes")
+        .to_string()
+}
+
+/// A button of an inline keyboard, as the reply markup of the legs below.
+fn markup() -> Value {
+    bound(
+        "ReplyMarkup",
+        json!({"inline_keyboard": [[{"text": "Open", "url": "https://example.com/log"}]]}),
+    )
+}
+
+/// `forward_message` and `forward_messages` give the message and the ids of what they forward,
+/// with every optional they take; a message that is not held is Telegram's refusal, recorded
+/// as nothing invalid.
+#[test]
+fn forwarding_gives_the_message_and_the_ids() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    deliver(&fake, GROUP, 4712);
+    let mut plugin = child();
+    let (to, from) = (PRIVATE.to_string(), GROUP.to_string());
+
+    let forwarded = act(
+        &mut plugin,
+        &fake,
+        "forward_message",
+        json!({
+            "chat_id": to, "from_chat_id": from, "message_id": 4711,
+            "video_start_timestamp": 3, "disable_notification": true,
+            "protect_content": true, "message_effect_id": "5104841245755180586",
+            "suggested_post_parameters": bound("SuggestedPostParameters",
+                json!({"send_date": 1794300000})),
+        }),
+    );
+    assert_eq!(forwarded["ok"], true, "{forwarded}");
+    assert_eq!(
+        sent(&fake, "forwardMessage"),
+        json!({
+            "chat_id": to, "from_chat_id": from, "message_id": 4711,
+            "video_start_timestamp": 3, "disable_notification": true,
+            "protect_content": true, "message_effect_id": "5104841245755180586",
+            "suggested_post_parameters": {"send_date": 1794300000},
+        })
+    );
+    let message = &forwarded["value"];
+    assert_typed("Message", message);
+    assert_eq!(message["chat"]["id"], PRIVATE);
+    assert_eq!(message["from"]["id"], BOT_ID);
+    assert_eq!(message["forward_origin"]["type"], "User");
+    assert_eq!(
+        message["forward_origin"]["sender_user"]["first_name"],
+        "Anna"
+    );
+    assert_eq!(message["photo"].as_array().map(Vec::len), Some(3));
+    assert!(fake
+        .message(PRIVATE, message["message_id"].as_i64().unwrap())
+        .is_some());
+
+    let many = act(
+        &mut plugin,
+        &fake,
+        "forward_messages",
+        json!({
+            "chat_id": to, "from_chat_id": from, "message_ids": [4711, 99, 4712],
+            "message_thread_id": 5, "disable_notification": true, "protect_content": false,
+        }),
+    );
+    assert_eq!(many["ok"], true, "{many}");
+    assert_eq!(
+        sent(&fake, "forwardMessages"),
+        json!({
+            "chat_id": to, "from_chat_id": from, "message_ids": [4711, 99, 4712],
+            "message_thread_id": 5, "disable_notification": true, "protect_content": false,
+        })
+    );
+    assert_typed("list[MessageId]", &many["value"]);
+    assert_eq!(
+        many["value"].as_array().map(Vec::len),
+        Some(2),
+        "the message not held is skipped"
+    );
+
+    let refused = act(
+        &mut plugin,
+        &fake,
+        "forward_message",
+        json!({"chat_id": to, "from_chat_id": from, "message_id": 99}),
+    );
+    assert_eq!(
+        refused,
+        json!({"ok": false, "error": "forward_message: Telegram refused it (error_code 400): \
+                                      Bad Request: message to forward not found"})
+    );
+    end(plugin, &fake);
+}
+
+/// `copy_message` and `copy_messages` give the id of each copy, `copy_message` with every kind
+/// of optional: a caption of its own, an enum, a list and structs.
+#[test]
+fn copying_gives_the_ids_of_the_copies() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    deliver(&fake, GROUP, 4712);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let copied = act(
+        &mut plugin,
+        &fake,
+        "copy_message",
+        json!({
+            "chat_id": chat, "from_chat_id": chat, "message_id": 4711,
+            "message_thread_id": 7, "video_start_timestamp": 2,
+            "caption": "*copied*", "parse_mode": "Markdown_V2",
+            "caption_entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 0, "length": 3},
+            ])),
+            "show_caption_above_media": true, "disable_notification": true,
+            "protect_content": true, "allow_paid_broadcast": false,
+            "message_effect_id": "5104841245755180586",
+            "suggested_post_parameters": bound("SuggestedPostParameters",
+                json!({"send_date": 1794300000})),
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4712})),
+            "reply_markup": markup(),
+        }),
+    );
+    assert_eq!(copied["ok"], true, "{copied}");
+    assert_eq!(
+        sent(&fake, "copyMessage"),
+        json!({
+            "chat_id": chat, "from_chat_id": chat, "message_id": 4711,
+            "message_thread_id": 7, "video_start_timestamp": 2,
+            "caption": "*copied*", "parse_mode": "MarkdownV2",
+            "caption_entities": [{"type": "bold", "offset": 0, "length": 3}],
+            "show_caption_above_media": true, "disable_notification": true,
+            "protect_content": true, "allow_paid_broadcast": false,
+            "message_effect_id": "5104841245755180586",
+            "suggested_post_parameters": {"send_date": 1794300000},
+            "reply_parameters": {"message_id": 4712},
+            "reply_markup": {"inline_keyboard": [[
+                {"text": "Open", "url": "https://example.com/log"},
+            ]]},
+        })
+    );
+    assert_typed("MessageId", &copied["value"]);
+    let held = fake
+        .message(GROUP, copied["value"]["message_id"].as_i64().unwrap())
+        .unwrap();
+    assert_eq!(held["caption"], "*copied*");
+    assert_eq!(held["reply_to_message"]["message_id"], 4712);
+    assert!(held.get("forward_origin").is_none());
+
+    let many = act(
+        &mut plugin,
+        &fake,
+        "copy_messages",
+        json!({
+            "chat_id": chat, "from_chat_id": chat, "message_ids": [4711, 4712],
+            "message_thread_id": 7, "disable_notification": true, "protect_content": true,
+            "remove_caption": true,
+        }),
+    );
+    assert_eq!(many["ok"], true, "{many}");
+    assert_eq!(
+        sent(&fake, "copyMessages"),
+        json!({
+            "chat_id": chat, "from_chat_id": chat, "message_ids": [4711, 4712],
+            "message_thread_id": 7, "disable_notification": true, "protect_content": true,
+            "remove_caption": true,
+        })
+    );
+    assert_typed("list[MessageId]", &many["value"]);
+    let ids = many["value"].as_array().unwrap();
+    assert_eq!(ids.len(), 2);
+    let first = fake
+        .message(GROUP, ids[0]["message_id"].as_i64().unwrap())
+        .unwrap();
+    assert!(first.get("caption").is_none(), "{first}");
+    assert!(first.get("photo").is_some(), "the photo is still copied");
+
+    let refused = act(
+        &mut plugin,
+        &fake,
+        "copy_message",
+        json!({"chat_id": chat, "from_chat_id": chat, "message_id": 99}),
+    );
+    assert_eq!(refused["ok"], false);
+    end(plugin, &fake);
+}
+
+/// A live photo takes two files, its video and the photo it shows: by path two parts, each
+/// held under the id the answer gives; by those ids a JSON body. Every optional goes beside
+/// it.
+#[test]
+fn send_live_photo_uploads_its_video_and_its_photo() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("live-photo");
+    let (photo_path, photo_bytes) = upload_png(&dir);
+    let video_path = dir.path().join("moment.mp4");
+    std::fs::write(&video_path, b"\x00\x00\x00\x18ftypmp42 a moment \r\n--").unwrap();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let sent_live = act(
+        &mut plugin,
+        &fake,
+        "send_live_photo",
+        json!({
+            "chat_id": chat, "live_photo": video_path.to_str().unwrap(), "photo": photo_path,
+            "caption": "*a moment*", "parse_mode": "Markdown_V2",
+            "caption_entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 0, "length": 3},
+            ])),
+            "show_caption_above_media": true, "has_spoiler": true,
+            "disable_notification": true, "message_thread_id": 3,
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "reply_markup": markup(),
+        }),
+    );
+    assert_eq!(sent_live["ok"], true, "{sent_live}");
+    let call = fake.calls("sendLivePhoto").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(
+        parts(&fake, "sendLivePhoto"),
+        [
+            (
+                "live_photo".to_string(),
+                b"\x00\x00\x00\x18ftypmp42 a moment \r\n--".to_vec()
+            ),
+            ("photo".to_string(), photo_bytes.clone()),
+        ]
+    );
+    assert_eq!(call.params["caption"], "*a moment*");
+    assert_eq!(call.params["parse_mode"], "MarkdownV2");
+    assert_eq!(call.params["has_spoiler"], "true");
+    assert_eq!(call.params["show_caption_above_media"], "true");
+    assert_eq!(call.params["message_thread_id"], "3");
+    assert_eq!(
+        json_field(&fake, "sendLivePhoto", "caption_entities"),
+        json!([{"type": "bold", "offset": 0, "length": 3}])
+    );
+    assert_eq!(
+        json_field(&fake, "sendLivePhoto", "reply_parameters"),
+        json!({"message_id": 4711})
+    );
+    assert_eq!(
+        json_field(&fake, "sendLivePhoto", "reply_markup"),
+        json!({"inline_keyboard": [[{"text": "Open", "url": "https://example.com/log"}]]})
+    );
+    let message = &sent_live["value"];
+    assert_typed("Message", message);
+    assert_eq!(message["caption"], "*a moment*");
+    let (video_id, photo_id) = (
+        message["live_photo"]["file_id"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+        largest(&message["live_photo"]["photo"]),
+    );
+    assert_eq!(
+        fake.file(&video_id),
+        Some(b"\x00\x00\x00\x18ftypmp42 a moment \r\n--".to_vec())
+    );
+    assert_eq!(fake.file(&photo_id), Some(photo_bytes));
+
+    let again = act(
+        &mut plugin,
+        &fake,
+        "send_live_photo",
+        json!({"chat_id": chat, "live_photo": video_id, "photo": photo_id}),
+    );
+    assert_eq!(again["ok"], true, "{again}");
+    let call = fake.calls("sendLivePhoto").pop().unwrap();
+    assert_eq!(call.content_type, "application/json");
+    assert_eq!(
+        Value::Object(call.params),
+        json!({"chat_id": chat, "live_photo": video_id, "photo": photo_id})
+    );
+    assert_typed("Message", &again["value"]);
+    end(plugin, &fake);
+}
+
+/// An animation and a video note each take a thumbnail by path as a second part, beside their
+/// file, with the optionals they take.
+#[test]
+fn send_animation_and_send_video_note_upload_with_a_thumbnail() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("animation");
+    let (path, bytes) = upload_png(&dir);
+    let thumb = dir.path().join("thumb.jpg");
+    std::fs::write(&thumb, b"\xff\xd8\xff\xe0 thumb \r\n--").unwrap();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let animation = act(
+        &mut plugin,
+        &fake,
+        "send_animation",
+        json!({
+            "chat_id": chat, "animation": path, "thumbnail": thumb.to_str().unwrap(),
+            "duration": 3, "width": 480, "height": 270,
+            "caption": "the loop", "parse_mode": "Html",
+            "caption_entities": bound("list[MessageEntity]", json!([
+                {"type": "Italic", "offset": 0, "length": 3},
+            ])),
+            "show_caption_above_media": true, "has_spoiler": true,
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "reply_markup": markup(),
+        }),
+    );
+    assert_eq!(animation["ok"], true, "{animation}");
+    assert_eq!(
+        parts(&fake, "sendAnimation"),
+        [
+            ("animation".to_string(), bytes.clone()),
+            (
+                "thumbnail".to_string(),
+                b"\xff\xd8\xff\xe0 thumb \r\n--".to_vec()
+            ),
+        ]
+    );
+    let call = fake.calls("sendAnimation").pop().unwrap();
+    assert_eq!(call.params["parse_mode"], "HTML");
+    assert_eq!(call.params["duration"], "3");
+    assert_eq!(
+        json_field(&fake, "sendAnimation", "caption_entities"),
+        json!([{"type": "italic", "offset": 0, "length": 3}])
+    );
+    assert_typed("Message", &animation["value"]);
+    let id = animation["value"]["animation"]["file_id"].as_str().unwrap();
+    assert_eq!(fake.file(id), Some(bytes.clone()));
+    assert_eq!(animation["value"]["reply_to_message"]["message_id"], 4711);
+
+    let note = act(
+        &mut plugin,
+        &fake,
+        "send_video_note",
+        json!({
+            "chat_id": chat, "video_note": path, "thumbnail": thumb.to_str().unwrap(),
+            "duration": 5, "length": 240, "disable_notification": true,
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "reply_markup": markup(),
+        }),
+    );
+    assert_eq!(note["ok"], true, "{note}");
+    assert_eq!(
+        parts(&fake, "sendVideoNote"),
+        [
+            ("video_note".to_string(), bytes.clone()),
+            (
+                "thumbnail".to_string(),
+                b"\xff\xd8\xff\xe0 thumb \r\n--".to_vec()
+            ),
+        ]
+    );
+    assert_eq!(sent(&fake, "sendVideoNote")["length"], "240");
+    assert_typed("Message", &note["value"]);
+    let id = note["value"]["video_note"]["file_id"].as_str().unwrap();
+    assert_eq!(fake.file(id), Some(bytes));
+    end(plugin, &fake);
+}
+
+/// A shared widget is held by `send_widget` and sent again by `send_shared_widget` under its id;
+/// an id nobody made is Telegram's refusal.
+#[test]
+fn a_shared_widget_is_sent_again_by_its_id() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let widget = act(
+        &mut plugin,
+        &fake,
+        "send_widget",
+        json!({
+            "chat_id": chat, "html": "<p>deploys</p>", "message_thread_id": 2,
+            "width": 320, "height": 200, "public_data": "{\"a\":1}", "chat_data": "{}",
+            "caption": "the widget", "parse_mode": "Html",
+            "caption_entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 0, "length": 3},
+            ])),
+            "show_caption_above_media": true, "allow_queries": true, "is_shared": true,
+            "disable_notification": true, "protect_content": true,
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "reply_markup": markup(),
+        }),
+    );
+    assert_eq!(widget["ok"], true, "{widget}");
+    assert_eq!(
+        sent(&fake, "sendWidget"),
+        json!({
+            "chat_id": chat, "html": "<p>deploys</p>", "message_thread_id": 2,
+            "width": 320, "height": 200, "public_data": "{\"a\":1}", "chat_data": "{}",
+            "caption": "the widget", "parse_mode": "HTML",
+            "caption_entities": [{"type": "bold", "offset": 0, "length": 3}],
+            "show_caption_above_media": true, "allow_queries": true, "is_shared": true,
+            "disable_notification": true, "protect_content": true,
+            "reply_parameters": {"message_id": 4711},
+            "reply_markup": {"inline_keyboard": [[
+                {"text": "Open", "url": "https://example.com/log"},
+            ]]},
+        })
+    );
+    let message = &widget["value"];
+    assert_typed("Message", message);
+    assert_eq!(message["widget"]["html"], "<p>deploys</p>");
+    assert_eq!(message["widget"]["width"], 320);
+    let id = message["widget"]["id"]
+        .as_str()
+        .expect("a shared widget has an id");
+
+    let shared = act(
+        &mut plugin,
+        &fake,
+        "send_shared_widget",
+        json!({
+            "chat_id": chat, "widget_id": id, "message_thread_id": 2, "chat_data": "{\"b\":2}",
+            "caption": "again", "parse_mode": "Markdown_V2",
+            "caption_entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 0, "length": 3},
+            ])),
+            "show_caption_above_media": false, "disable_notification": true,
+            "protect_content": false,
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "reply_markup": markup(),
+        }),
+    );
+    assert_eq!(shared["ok"], true, "{shared}");
+    assert_eq!(sent(&fake, "sendSharedWidget")["widget_id"], id);
+    assert_eq!(sent(&fake, "sendSharedWidget")["parse_mode"], "MarkdownV2");
+    assert_typed("Message", &shared["value"]);
+    assert_eq!(shared["value"]["widget"]["id"], id);
+    assert_eq!(shared["value"]["widget"]["chat_data"], "{\"b\":2}");
+    assert_eq!(shared["value"]["caption"], "again");
+
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "send_shared_widget",
+        json!({"chat_id": chat, "widget_id": "shw-none"}),
+    );
+    assert_eq!(unknown["ok"], false);
+    assert!(
+        unknown["error"]
+            .as_str()
+            .unwrap()
+            .ends_with("Bad Request: shared widget not found"),
+        "{unknown}"
+    );
+    end(plugin, &fake);
+}
+
+/// Paid media is a list of structs whose files go by `attach://`: a photo by path is a part
+/// the item refers to, a video by a file id beside a thumbnail by path is a second part.
+#[test]
+fn send_paid_media_attaches_what_is_given_by_path() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("paid-media");
+    let (path, bytes) = upload_png(&dir);
+    let thumb = dir.path().join("thumb.jpg");
+    std::fs::write(&thumb, b"\xff\xd8\xff\xe0 paid thumb \r\n--").unwrap();
+    fake.seed_file("BAACAgQAAxkBAAISbmcvPaidVideo", b"a paid video");
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let paid = act(
+        &mut plugin,
+        &fake,
+        "send_paid_media",
+        json!({
+            "chat_id": chat, "star_count": 5, "payload": "order-7",
+            "media": bound("list[InputPaidMedia]", json!([
+                {"type": "Photo", "media": path},
+                {"type": "Video", "media": "BAACAgQAAxkBAAISbmcvPaidVideo",
+                 "thumbnail": thumb.to_str().unwrap(), "duration": 4, "width": 640,
+                 "height": 360, "supports_streaming": true},
+            ])),
+            "caption": "*paid*", "parse_mode": "Markdown_V2",
+            "caption_entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 0, "length": 3},
+            ])),
+            "show_caption_above_media": true, "disable_notification": true,
+            "protect_content": true, "message_thread_id": 4,
+            "suggested_post_parameters": bound("SuggestedPostParameters",
+                json!({"send_date": 1794300000})),
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "reply_markup": markup(),
+        }),
+    );
+    assert_eq!(paid["ok"], true, "{paid}");
+    let call = fake.calls("sendPaidMedia").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(
+        parts(&fake, "sendPaidMedia"),
+        [
+            ("file0".to_string(), bytes.clone()),
+            (
+                "file1".to_string(),
+                b"\xff\xd8\xff\xe0 paid thumb \r\n--".to_vec()
+            ),
+        ]
+    );
+    assert_eq!(
+        json_field(&fake, "sendPaidMedia", "media"),
+        json!([
+            {"type": "photo", "media": "attach://file0"},
+            {"type": "video", "media": "BAACAgQAAxkBAAISbmcvPaidVideo",
+             "thumbnail": "attach://file1", "duration": 4, "width": 640, "height": 360,
+             "supports_streaming": true},
+        ])
+    );
+    assert_eq!(call.params["star_count"], "5");
+    assert_eq!(call.params["payload"], "order-7");
+    assert_eq!(call.params["parse_mode"], "MarkdownV2");
+    let message = &paid["value"];
+    assert_typed("Message", message);
+    let items = message["paid_media"]["paid_media"].as_array().unwrap();
+    assert_eq!(message["paid_media"]["star_count"], 5);
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["type"], "Photo");
+    assert_eq!(fake.file(&largest(&items[0]["photo"])), Some(bytes));
+    assert_eq!(items[1]["type"], "Video");
+    assert_eq!(
+        items[1]["video"]["file_id"],
+        "BAACAgQAAxkBAAISbmcvPaidVideo"
+    );
+    assert_eq!(message["reply_to_message"]["message_id"], 4711);
+    end(plugin, &fake);
+}
+
+/// A media group of a photo by path and a video by a file id is one form: the photo is the
+/// part `file0` holding the PNG's exact bytes, its item refers to it as `attach://file0`, the
+/// video's item is its id; two messages come back, sharing a `media_group_id`.
+#[test]
+fn a_media_group_uploads_a_path_as_attach_and_sends_an_id_as_it_is() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("media-group");
+    let (path, bytes) = upload_png(&dir);
+    fake.seed_file("BAACAgQAAxkBAAISbmcvRunVideo", b"the run");
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let group = act(
+        &mut plugin,
+        &fake,
+        "send_media_group",
+        json!({
+            "chat_id": chat,
+            "media": bound("list[SendMediaGroupMedia]", json!([
+                {"type": "Photo", "media": path, "caption": "before"},
+                {"type": "Video", "media": "BAACAgQAAxkBAAISbmcvRunVideo"},
+            ])),
+        }),
+    );
+    assert_eq!(group["ok"], true, "{group}");
+    let call = fake.calls("sendMediaGroup").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(call.files.len(), 1);
+    assert_eq!(call.files[0].field, "file0");
+    assert_eq!(call.files[0].filename, "dashboard — 監視.png");
+    assert_eq!(call.files[0].bytes, bytes, "the PNG's exact bytes");
+    assert_eq!(call.params["chat_id"], chat);
+    assert_eq!(
+        json_field(&fake, "sendMediaGroup", "media"),
+        json!([
+            {"type": "photo", "media": "attach://file0", "caption": "before"},
+            {"type": "video", "media": "BAACAgQAAxkBAAISbmcvRunVideo"},
+        ])
+    );
+    assert!(call.params.get("file0").is_none(), "the part is no field");
+    assert_typed("list[Message]", &group["value"]);
+    let messages = group["value"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    let id = messages[0]["media_group_id"].as_str().expect("a group id");
+    assert_eq!(messages[1]["media_group_id"], id);
+    assert_eq!(fake.file(&largest(&messages[0]["photo"])), Some(bytes));
+    assert_eq!(messages[0]["caption"], "before");
+    assert_eq!(
+        messages[1]["video"]["file_id"],
+        "BAACAgQAAxkBAAISbmcvRunVideo"
+    );
+    for message in messages {
+        let held = fake.message(GROUP, message["message_id"].as_i64().unwrap());
+        assert!(held.is_some(), "{message}");
+    }
+    end(plugin, &fake);
+}
+
+/// A media group takes every optional beside its items: a thumbnail by path is a second
+/// part, a caption's enum and list sit in the item, and the rest is a struct, a flag and an
+/// effect. A group of fewer than two items is Telegram's refusal.
+#[test]
+fn send_media_group_takes_every_kind_of_optional() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("media-group-optionals");
+    let (path, bytes) = upload_png(&dir);
+    let thumb = dir.path().join("thumb.jpg");
+    std::fs::write(&thumb, b"\xff\xd8\xff\xe0 group thumb \r\n--").unwrap();
+    fake.seed_file("BAACAgQAAxkBAAISbmcvRunVideo", b"the run");
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let group = act(
+        &mut plugin,
+        &fake,
+        "send_media_group",
+        json!({
+            "chat_id": chat, "message_thread_id": 6, "disable_notification": true,
+            "protect_content": true, "allow_paid_broadcast": false,
+            "message_effect_id": "5104841245755180586",
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "media": bound("list[SendMediaGroupMedia]", json!([
+                {"type": "Photo", "media": path, "caption": "*one*",
+                 "parse_mode": "Markdown_V2", "has_spoiler": true,
+                 "show_caption_above_media": true,
+                 "caption_entities": [{"type": "Bold", "offset": 0, "length": 3}]},
+                {"type": "Video", "media": "BAACAgQAAxkBAAISbmcvRunVideo",
+                 "thumbnail": thumb.to_str().unwrap(), "duration": 4},
+            ])),
+        }),
+    );
+    assert_eq!(group["ok"], true, "{group}");
+    assert_eq!(
+        parts(&fake, "sendMediaGroup"),
+        [
+            ("file0".to_string(), bytes),
+            (
+                "file1".to_string(),
+                b"\xff\xd8\xff\xe0 group thumb \r\n--".to_vec()
+            ),
+        ]
+    );
+    assert_eq!(
+        json_field(&fake, "sendMediaGroup", "media"),
+        json!([
+            {"type": "photo", "media": "attach://file0", "caption": "*one*",
+             "parse_mode": "MarkdownV2", "has_spoiler": true,
+             "show_caption_above_media": true,
+             "caption_entities": [{"type": "bold", "offset": 0, "length": 3}]},
+            {"type": "video", "media": "BAACAgQAAxkBAAISbmcvRunVideo",
+             "thumbnail": "attach://file1", "duration": 4},
+        ])
+    );
+    let call = fake.calls("sendMediaGroup").pop().unwrap();
+    assert_eq!(call.params["message_thread_id"], "6");
+    assert_eq!(call.params["disable_notification"], "true");
+    assert_eq!(call.params["allow_paid_broadcast"], "false");
+    assert_eq!(call.params["message_effect_id"], "5104841245755180586");
+    assert_eq!(
+        json_field(&fake, "sendMediaGroup", "reply_parameters"),
+        json!({"message_id": 4711})
+    );
+    assert_typed("list[Message]", &group["value"]);
+    assert_eq!(group["value"][0]["reply_to_message"]["message_id"], 4711);
+
+    let lone = act(
+        &mut plugin,
+        &fake,
+        "send_media_group",
+        json!({"chat_id": chat, "media": bound("list[SendMediaGroupMedia]", json!([
+            {"type": "Video", "media": "BAACAgQAAxkBAAISbmcvRunVideo"},
+        ]))}),
+    );
+    assert_eq!(
+        lone,
+        json!({"ok": false, "error": "send_media_group: Telegram refused it (error_code 400): \
+                                      Bad Request: media group must include 2-10 items"})
+    );
+    end(plugin, &fake);
+}
+
+/// A location, a venue and a contact give back the message holding what they were sent, with
+/// the optionals each takes: numbers, text, flags and structs.
+#[test]
+fn places_and_contacts_give_back_what_they_were_sent() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let reply = bound("ReplyParameters", json!({"message_id": 4711}));
+    let suggested = bound("SuggestedPostParameters", json!({"send_date": 1794300000}));
+
+    let location = act(
+        &mut plugin,
+        &fake,
+        "send_location",
+        json!({
+            "chat_id": chat, "latitude": 59.3293, "longitude": 18.0686,
+            "horizontal_accuracy": 12.5, "live_period": 900, "heading": 90,
+            "proximity_alert_radius": 50, "message_thread_id": 3,
+            "disable_notification": true, "protect_content": true,
+            "allow_paid_broadcast": false, "message_effect_id": "5104841245755180586",
+            "suggested_post_parameters": suggested, "reply_parameters": reply,
+            "reply_markup": markup(),
+        }),
+    );
+    assert_eq!(location["ok"], true, "{location}");
+    assert_eq!(
+        sent(&fake, "sendLocation"),
+        json!({
+            "chat_id": chat, "latitude": 59.3293, "longitude": 18.0686,
+            "horizontal_accuracy": 12.5, "live_period": 900, "heading": 90,
+            "proximity_alert_radius": 50, "message_thread_id": 3,
+            "disable_notification": true, "protect_content": true,
+            "allow_paid_broadcast": false, "message_effect_id": "5104841245755180586",
+            "suggested_post_parameters": {"send_date": 1794300000},
+            "reply_parameters": {"message_id": 4711},
+            "reply_markup": {"inline_keyboard": [[
+                {"text": "Open", "url": "https://example.com/log"},
+            ]]},
+        })
+    );
+    assert_typed("Message", &location["value"]);
+    let held = &location["value"]["location"];
+    assert_eq!(held["latitude"], 59.3293);
+    assert_eq!(held["longitude"], 18.0686);
+    assert_eq!(held["horizontal_accuracy"], 12.5);
+    assert_eq!(held["live_period"], 900);
+    assert_eq!(held["heading"], 90);
+    assert_eq!(held["proximity_alert_radius"], 50);
+    assert_eq!(location["value"]["reply_to_message"]["message_id"], 4711);
+
+    let venue = act(
+        &mut plugin,
+        &fake,
+        "send_venue",
+        json!({
+            "chat_id": chat, "latitude": 59.3275, "longitude": 18.0541,
+            "title": "Stadshuset", "address": "Hantverkargatan 1",
+            "foursquare_id": "4adcda7af964a520a62c21e3", "foursquare_type": "arts_entertainment/default",
+            "google_place_id": "ChIJ", "google_place_type": "town_hall",
+            "disable_notification": true, "reply_parameters": reply, "reply_markup": markup(),
+        }),
+    );
+    assert_eq!(venue["ok"], true, "{venue}");
+    assert_typed("Message", &venue["value"]);
+    let held = &venue["value"]["venue"];
+    assert_eq!(held["title"], "Stadshuset");
+    assert_eq!(held["address"], "Hantverkargatan 1");
+    assert_eq!(held["location"]["latitude"], 59.3275);
+    assert_eq!(held["foursquare_id"], "4adcda7af964a520a62c21e3");
+    assert_eq!(held["google_place_type"], "town_hall");
+    assert_eq!(sent(&fake, "sendVenue")["google_place_id"], "ChIJ");
+
+    let contact = act(
+        &mut plugin,
+        &fake,
+        "send_contact",
+        json!({
+            "chat_id": chat, "phone_number": "+46701234567", "first_name": "Anna",
+            "last_name": "Lindqvist", "vcard": "BEGIN:VCARD\nEND:VCARD",
+            "protect_content": true, "reply_parameters": reply, "reply_markup": markup(),
+        }),
+    );
+    assert_eq!(contact["ok"], true, "{contact}");
+    assert_typed("Message", &contact["value"]);
+    let held = &contact["value"]["contact"];
+    assert_eq!(held["phone_number"], "+46701234567");
+    assert_eq!(held["first_name"], "Anna");
+    assert_eq!(held["last_name"], "Lindqvist");
+    assert_eq!(held["vcard"], "BEGIN:VCARD\nEND:VCARD");
+    end(plugin, &fake);
+}
+
+/// A quiz takes its enum, its lists and its structs: the type as Telegram's word, the
+/// options and the explanation's entities item by item, the reply as structs.
+#[test]
+fn send_poll_takes_every_kind_of_optional() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let poll = act(
+        &mut plugin,
+        &fake,
+        "send_poll",
+        json!({
+            "chat_id": chat, "question": "Ship *it*?",
+            "question_parse_mode": "Markdown_V2",
+            "question_entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 5, "length": 2},
+            ])),
+            "options": bound("list[InputPollOption]", json!([
+                {"text": "yes", "text_parse_mode": "Html"},
+                {"text": "no", "text_entities": [{"type": "Bold", "offset": 0, "length": 2}]},
+            ])),
+            "is_anonymous": false, "type": "Quiz", "allows_multiple_answers": false,
+            "allows_revoting": true, "shuffle_options": true, "allow_adding_options": false,
+            "hide_results_until_closes": true, "members_only": true,
+            "country_codes": ["SE", "NO"], "correct_option_ids": [1],
+            "explanation": "because", "explanation_parse_mode": "Html",
+            "explanation_entities": bound("list[MessageEntity]", json!([
+                {"type": "Italic", "offset": 0, "length": 3},
+            ])),
+            "open_period": 60, "description": "a quiz", "description_parse_mode": "Html",
+            "description_entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 0, "length": 1},
+            ])),
+            "message_thread_id": 2, "disable_notification": true, "protect_content": true,
+            "allow_paid_broadcast": false, "message_effect_id": "5104841245755180586",
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "reply_markup": markup(),
+        }),
+    );
+    assert_eq!(poll["ok"], true, "{poll}");
+    assert_eq!(
+        sent(&fake, "sendPoll"),
+        json!({
+            "chat_id": chat, "question": "Ship *it*?", "question_parse_mode": "MarkdownV2",
+            "question_entities": [{"type": "bold", "offset": 5, "length": 2}],
+            "options": [
+                {"text": "yes", "text_parse_mode": "HTML"},
+                {"text": "no", "text_entities": [{"type": "bold", "offset": 0, "length": 2}]},
+            ],
+            "is_anonymous": false, "type": "quiz", "allows_multiple_answers": false,
+            "allows_revoting": true, "shuffle_options": true, "allow_adding_options": false,
+            "hide_results_until_closes": true, "members_only": true,
+            "country_codes": ["SE", "NO"], "correct_option_ids": [1],
+            "explanation": "because", "explanation_parse_mode": "HTML",
+            "explanation_entities": [{"type": "italic", "offset": 0, "length": 3}],
+            "open_period": 60, "description": "a quiz", "description_parse_mode": "HTML",
+            "description_entities": [{"type": "bold", "offset": 0, "length": 1}],
+            "message_thread_id": 2, "disable_notification": true, "protect_content": true,
+            "allow_paid_broadcast": false, "message_effect_id": "5104841245755180586",
+            "reply_parameters": {"message_id": 4711},
+            "reply_markup": {"inline_keyboard": [[
+                {"text": "Open", "url": "https://example.com/log"},
+            ]]},
+        })
+    );
+    let message = &poll["value"];
+    assert_typed("Message", message);
+    let held = &message["poll"];
+    assert_eq!(held["question"], "Ship *it*?");
+    assert_eq!(held["type"], "Quiz");
+    assert_eq!(held["is_anonymous"], false);
+    assert_eq!(held["correct_option_ids"], json!([1]));
+    assert_eq!(held["options"][1]["text"], "no");
+    assert_eq!(held["options"][1]["persistent_id"], "1");
+    assert_eq!(held["country_codes"], json!(["SE", "NO"]));
+    assert_eq!(held["explanation"], "because");
+    assert_eq!(held["open_period"], 60);
+    assert_eq!(message["reply_to_message"]["message_id"], 4711);
+    end(plugin, &fake);
+}
+
+/// A poll takes files in three places, `media`, `explanation_media` and an option's `media`;
+/// each by path is a part the JSON refers to as `attach://`, and each is held under the file id
+/// the poll's media gives, with the bytes it was sent.
+#[test]
+fn send_poll_attaches_the_files_of_its_media_its_explanation_and_an_option() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("poll-media");
+    let files: Vec<(String, Vec<u8>)> = ["media", "explanation", "option"]
+        .iter()
+        .map(|name| {
+            let mut bytes = b"\x89PNG ".to_vec();
+            bytes.extend_from_slice(name.as_bytes());
+            bytes.extend_from_slice(b" \r\n--");
+            let path = dir.path().join(format!("{name}.png"));
+            std::fs::write(&path, &bytes).unwrap();
+            (path.to_str().unwrap().to_string(), bytes)
+        })
+        .collect();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let poll = act(
+        &mut plugin,
+        &fake,
+        "send_poll",
+        json!({
+            "chat_id": chat, "question": "Which?",
+            "options": bound("list[InputPollOption]", json!([
+                {"text": "plain"},
+                {"text": "pictured", "media": {"type": "Photo", "media": files[2].0}},
+            ])),
+            "media": bound("InputPollMedia", json!({"type": "Photo", "media": files[0].0})),
+            "explanation_media": bound("InputPollMedia",
+                json!({"type": "Photo", "media": files[1].0})),
+            "explanation": "see the picture",
+        }),
+    );
+    assert_eq!(poll["ok"], true, "{poll}");
+    let call = fake.calls("sendPoll").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    let uploaded = parts(&fake, "sendPoll");
+    assert_eq!(uploaded.len(), 3);
+    let names: Vec<&str> = uploaded.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["file0", "file1", "file2"]);
+    // The part each field refers to holds the file given in that field.
+    let part_of = |reference: &Value| -> Vec<u8> {
+        let name = reference
+            .as_str()
+            .and_then(|r| r.strip_prefix("attach://"))
+            .unwrap_or_else(|| panic!("not an attach:// reference: {reference}"));
+        uploaded.iter().find(|(n, _)| n == name).unwrap().1.clone()
+    };
+    let media = json_field(&fake, "sendPoll", "media");
+    let explanation = json_field(&fake, "sendPoll", "explanation_media");
+    let options = json_field(&fake, "sendPoll", "options");
+    assert_eq!(media["type"], "photo");
+    assert_eq!(part_of(&media["media"]), files[0].1);
+    assert_eq!(part_of(&explanation["media"]), files[1].1);
+    assert_eq!(options[0], json!({"text": "plain"}));
+    assert_eq!(part_of(&options[1]["media"]["media"]), files[2].1);
+
+    // Each file is held, under the id the poll's media gives.
+    let message = &poll["value"];
+    assert_typed("Message", message);
+    let held = &message["poll"];
+    assert_eq!(
+        fake.file(&largest(&held["media"]["photo"])),
+        Some(files[0].1.clone())
+    );
+    assert_eq!(
+        fake.file(&largest(&held["explanation_media"]["photo"])),
+        Some(files[1].1.clone())
+    );
+    assert_eq!(held["options"][0]["media"], Value::Null);
+    assert_eq!(
+        fake.file(&largest(&held["options"][1]["media"]["photo"])),
+        Some(files[2].1.clone())
+    );
+    end(plugin, &fake);
+}
+
+/// A checklist is a struct of a list of structs, sent to a business chat with its optionals.
+#[test]
+fn send_checklist_sends_a_struct_with_its_tasks() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, PRIVATE, 513);
+    let mut plugin = child();
+    let chat = PRIVATE.to_string();
+
+    let checklist = act(
+        &mut plugin,
+        &fake,
+        "send_checklist",
+        json!({
+            "business_connection_id": "bc-1", "chat_id": chat,
+            "checklist": bound("InputChecklist", json!({
+                "title": "Release", "parse_mode": "Html",
+                "tasks": [{"id": 1, "text": "tag"}, {"id": 2, "text": "push", "parse_mode": "Html"}],
+                "others_can_add_tasks": true, "others_can_mark_tasks_as_done": false,
+            })),
+            "disable_notification": true, "protect_content": true,
+            "message_effect_id": "5104841245755180586",
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 513})),
+            "reply_markup": bound("InlineKeyboardMarkup", json!({"inline_keyboard": [[
+                {"text": "Open", "url": "https://example.com/log"},
+            ]]})),
+        }),
+    );
+    assert_eq!(checklist["ok"], true, "{checklist}");
+    assert_eq!(
+        sent(&fake, "sendChecklist"),
+        json!({
+            "business_connection_id": "bc-1", "chat_id": chat,
+            "checklist": {
+                "title": "Release", "parse_mode": "HTML",
+                "tasks": [{"id": 1, "text": "tag"}, {"id": 2, "text": "push", "parse_mode": "HTML"}],
+                "others_can_add_tasks": true, "others_can_mark_tasks_as_done": false,
+            },
+            "disable_notification": true, "protect_content": true,
+            "message_effect_id": "5104841245755180586",
+            "reply_parameters": {"message_id": 513},
+            "reply_markup": {"inline_keyboard": [[
+                {"text": "Open", "url": "https://example.com/log"},
+            ]]},
+        })
+    );
+    let message = &checklist["value"];
+    assert_typed("Message", message);
+    assert_eq!(message["checklist"]["title"], "Release");
+    assert_eq!(message["checklist"]["tasks"][1]["text"], "push");
+    assert_eq!(message["checklist"]["others_can_add_tasks"], true);
+    assert_eq!(message["reply_to_message"]["message_id"], 513);
+    end(plugin, &fake);
+}
+
+/// A dice takes Telegram's six emoji, and the default when none is given; any other is
+/// Telegram's refusal, which is no invalid request.
+#[test]
+fn send_dice_takes_only_telegrams_six_emoji() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let thrown = act(
+        &mut plugin,
+        &fake,
+        "send_dice",
+        json!({
+            "chat_id": chat, "emoji": "🎯", "message_thread_id": 2,
+            "disable_notification": true, "protect_content": true,
+            "allow_paid_broadcast": false, "message_effect_id": "5104841245755180586",
+            "suggested_post_parameters": bound("SuggestedPostParameters",
+                json!({"send_date": 1794300000})),
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "reply_markup": markup(),
+        }),
+    );
+    assert_eq!(thrown["ok"], true, "{thrown}");
+    assert_eq!(sent(&fake, "sendDice")["emoji"], "🎯");
+    assert_typed("Message", &thrown["value"]);
+    assert_eq!(thrown["value"]["dice"]["emoji"], "🎯");
+    assert!((1..=6).contains(&thrown["value"]["dice"]["value"].as_i64().unwrap()));
+
+    let default = act(&mut plugin, &fake, "send_dice", json!({"chat_id": chat}));
+    assert_eq!(default["ok"], true, "{default}");
+    assert_eq!(default["value"]["dice"]["emoji"], "🎲");
+    for emoji in ["🎲", "🏀", "⚽", "🎳", "🎰"] {
+        let thrown = act(
+            &mut plugin,
+            &fake,
+            "send_dice",
+            json!({"chat_id": chat, "emoji": emoji}),
+        );
+        assert_eq!(thrown["ok"], true, "{emoji}: {thrown}");
+        assert_eq!(thrown["value"]["dice"]["emoji"], emoji);
+    }
+
+    let refused = act(
+        &mut plugin,
+        &fake,
+        "send_dice",
+        json!({"chat_id": chat, "emoji": "🍎"}),
+    );
+    assert_eq!(
+        refused,
+        json!({"ok": false, "error": "send_dice: Telegram refused it (error_code 400): \
+                                      Bad Request: invalid dice emoji"})
+    );
+    end(plugin, &fake);
+}
+
+/// A draft is held and gives nothing; its chat is an `int`, as the page types it.
+#[test]
+fn send_message_draft_holds_the_draft_and_gives_nothing() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+
+    let draft = act(
+        &mut plugin,
+        &fake,
+        "send_message_draft",
+        json!({
+            "chat_id": GROUP, "draft_id": 7, "text": "typing *this*", "message_thread_id": 2,
+            "parse_mode": "Markdown_V2",
+            "entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 7, "length": 4},
+            ])),
+            "can_stop": true, "keep_on_stop": true,
+        }),
+    );
+    assert_eq!(draft, json!({"ok": true}));
+    let expected = json!({
+        "chat_id": GROUP, "draft_id": 7, "text": "typing *this*", "message_thread_id": 2,
+        "parse_mode": "MarkdownV2",
+        "entities": [{"type": "bold", "offset": 7, "length": 4}],
+        "can_stop": true, "keep_on_stop": true,
+    });
+    assert_eq!(sent(&fake, "sendMessageDraft"), expected);
+    assert_eq!(fake.draft(GROUP, 7), Some(expected));
+    end(plugin, &fake);
+}
+
+/// A chat action Telegram knows gives nothing; one it does not know is its refusal, with its
+/// code and description in the call's error.
+#[test]
+fn send_chat_action_takes_telegrams_words() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let typing = act(
+        &mut plugin,
+        &fake,
+        "send_chat_action",
+        json!({"chat_id": chat, "action": "upload_photo", "message_thread_id": 3,
+               "business_connection_id": "bc-1"}),
+    );
+    assert_eq!(typing, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "sendChatAction"),
+        json!({"chat_id": chat, "action": "upload_photo", "message_thread_id": 3,
+               "business_connection_id": "bc-1"})
+    );
+    for action in [
+        "typing",
+        "record_video",
+        "upload_video",
+        "record_voice",
+        "upload_voice",
+        "upload_document",
+        "choose_sticker",
+        "find_location",
+        "record_video_note",
+        "upload_video_note",
+    ] {
+        let done = act(
+            &mut plugin,
+            &fake,
+            "send_chat_action",
+            json!({"chat_id": chat, "action": action}),
+        );
+        assert_eq!(done, json!({"ok": true}), "{action}");
+    }
+
+    let dancing = act(
+        &mut plugin,
+        &fake,
+        "send_chat_action",
+        json!({"chat_id": chat, "action": "dancing"}),
+    );
+    assert_eq!(
+        dancing,
+        json!({"ok": false, "error": "send_chat_action: Telegram refused it (error_code 400): \
+                                      Bad Request: wrong parameter action in request"})
+    );
+    end(plugin, &fake);
+}
+
+/// The profile reads slice what the fake holds of a known user by `offset` and `limit`; a user
+/// the bot has not met is Telegram's refusal. Setting the emoji status is held and gives
+/// nothing.
+#[test]
+fn the_profile_of_a_user_is_read_by_offset_and_limit() {
+    let fake = FakeTelegram::start();
+    for (id, bytes) in [
+        ("AgACAgQAAxkProfileA", b"a"),
+        ("AgACAgQAAxkProfileB", b"b"),
+        ("AgACAgQAAxkProfileC", b"c"),
+    ] {
+        fake.seed_profile_photo(PRIVATE, id, bytes);
+    }
+    for (id, bytes) in [("CQACAgQAAxkAudioA", b"x"), ("CQACAgQAAxkAudioB", b"y")] {
+        fake.seed_profile_audio(PRIVATE, id, bytes);
+    }
+    deliver(&fake, PRIVATE, 513);
+    let mut plugin = child();
+
+    let all = act(
+        &mut plugin,
+        &fake,
+        "get_user_profile_photos",
+        json!({"user_id": PRIVATE}),
+    );
+    assert_eq!(all["ok"], true, "{all}");
+    assert_eq!(
+        sent(&fake, "getUserProfilePhotos"),
+        json!({"user_id": PRIVATE})
+    );
+    assert_typed("UserProfilePhotos", &all["value"]);
+    assert_eq!(all["value"]["total_count"], 3);
+    assert_eq!(all["value"]["photos"].as_array().map(Vec::len), Some(3));
+
+    let page = act(
+        &mut plugin,
+        &fake,
+        "get_user_profile_photos",
+        json!({"user_id": PRIVATE, "offset": 1, "limit": 1}),
+    );
+    assert_eq!(
+        sent(&fake, "getUserProfilePhotos"),
+        json!({"user_id": PRIVATE, "offset": 1, "limit": 1})
+    );
+    assert_typed("UserProfilePhotos", &page["value"]);
+    assert_eq!(page["value"]["total_count"], 3);
+    let photos = page["value"]["photos"].as_array().unwrap();
+    assert_eq!(photos.len(), 1);
+    assert_eq!(largest(&photos[0]), "AgACAgQAAxkProfileB");
+
+    let audios = act(
+        &mut plugin,
+        &fake,
+        "get_user_profile_audios",
+        json!({"user_id": PRIVATE, "offset": 1, "limit": 5}),
+    );
+    assert_eq!(audios["ok"], true, "{audios}");
+    assert_typed("UserProfileAudios", &audios["value"]);
+    assert_eq!(audios["value"]["total_count"], 2);
+    assert_eq!(audios["value"]["audios"].as_array().map(Vec::len), Some(1));
+    assert_eq!(audios["value"]["audios"][0]["file_id"], "CQACAgQAAxkAudioA");
+
+    let stranger = act(
+        &mut plugin,
+        &fake,
+        "get_user_profile_photos",
+        json!({"user_id": 424242}),
+    );
+    assert_eq!(
+        stranger,
+        json!({"ok": false, "error": "get_user_profile_photos: Telegram refused it \
+                                      (error_code 400): Bad Request: user not found"})
+    );
+
+    let status = act(
+        &mut plugin,
+        &fake,
+        "set_user_emoji_status",
+        json!({"user_id": PRIVATE, "emoji_status_custom_emoji_id": "5368324170671202286",
+               "emoji_status_expiration_date": 1794300000}),
+    );
+    assert_eq!(status, json!({"ok": true}));
+    assert_eq!(
+        fake.emoji_status(PRIVATE),
+        Some(
+            json!({"user_id": PRIVATE, "emoji_status_custom_emoji_id": "5368324170671202286",
+                    "emoji_status_expiration_date": 1794300000})
+        )
+    );
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "set_user_emoji_status",
+        json!({"user_id": 424242}),
+    );
+    assert_eq!(unknown["ok"], false);
+    end(plugin, &fake);
+}
