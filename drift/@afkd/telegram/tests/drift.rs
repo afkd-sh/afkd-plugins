@@ -2479,7 +2479,7 @@ ops :: service(telegram) {{
     };
     // The seven actions this release replaced are undeclared now, and the refusal hints at the
     // ones it has: afkd lists them alphabetically and cuts the hint short, so only the first
-    // few, `answer_callback_query` and `delete_message` among them, are held to show.
+    // few, `answer_callback_query` and `approve_chat_join_request` among them, are held to show.
     for old in [
         "send",
         "send_file",
@@ -2502,7 +2502,7 @@ ops :: service(telegram) {{
             report.contains("did you mean")
                 || (report.contains("its actions are")
                     && report.contains("answer_callback_query")
-                    && report.contains("delete_message")),
+                    && report.contains("approve_chat_join_request")),
             "and hints at the actions it has:\n{report}"
         );
     }
