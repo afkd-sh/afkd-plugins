@@ -6,6 +6,7 @@ has — a message, an edited message, a channel post, a button pressed, a reacti
 answer, an inline query, a member joining — from the chats and senders you list, and gives
 every config the Bot API's own methods as actions: `telegram.send_message`,
 `telegram.send_document`, `telegram.set_message_reaction`, `telegram.edit_message_text`,
+`telegram.answer_callback_query`, `telegram.edit_message_reply_markup`,
 `telegram.delete_message`, `telegram.get_file` and the rest of [the actions](#the-actions),
 each taking the `telegram.Bot` it calls as. It also ships the `telegram` skill an agent does
 the same through.
@@ -339,7 +340,9 @@ ops :: service(telegram) {
 
 A button pressed under a message the bot sent is a `callback_query`, which a service takes by
 writing `Callback_Query` in `allowed_updates`. Its `data` is the `callback_data` of the button,
-and its `message` the message the button is under:
+and its `message` the message the button is under. A run answers the query by its `id` with
+`telegram.answer_callback_query`, which stops the spinner on the button, and a message it sends
+carries its own buttons in `reply_markup`:
 
 ```conf
 import "afkd"
@@ -355,6 +358,10 @@ ops :: service(telegram) {
   on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
     pressed := update.callback_query
     if pressed != nil {
+      match telegram.answer_callback_query(bot, callback_query_id=pressed.id, text="Got it") {
+        Ok() => { }
+        Err(e) => fail("telegram.answer_callback_query: #{e.message}")
+      }
       message := pressed.message
       if message != nil {
         match telegram.send_message(
@@ -362,6 +369,15 @@ ops :: service(telegram) {
           chat_id="#{int.to_str(message.chat.id)}",
           text="#{pressed.from.first_name} chose #{pressed.data ?? ""}",
           reply_parameters=telegram.ReplyParameters{ message_id: message.message_id },
+          reply_markup=telegram.ReplyMarkup{
+            inline_keyboard: [
+              [
+                telegram.InlineKeyboardButton{ text: "Undo", callback_data: "undo" },
+                telegram.InlineKeyboardButton{ text: "Keep", callback_data: "keep" },
+              ],
+              [ telegram.InlineKeyboardButton{ text: "Log", url: "https://example.com/log" } ],
+            ],
+          },
         ) {
           Ok(_) => { }
           Err(e) => fail("telegram.send_message: #{e.message}")
@@ -506,7 +522,22 @@ every release that completes it:
   `bot-api-pending.txt` beside the page. Each release removes its methods from that list, and
   the last one deletes the file.
 
-**This release, 0.9.0,** makes the twenty-two sending and profile methods left in the first
+**This release, 0.10.0,** makes the twenty-two methods that edit and delete messages and
+answer queries actions: `edit_message_caption`, `edit_message_media`,
+`edit_message_live_location`, `stop_message_live_location`, `edit_message_checklist`,
+`edit_message_widget_data`, `edit_shared_widget_data`, `edit_message_reply_markup`,
+`stop_poll`, `edit_ephemeral_message_text`, `edit_ephemeral_message_media`,
+`edit_ephemeral_message_caption`, `edit_ephemeral_message_reply_markup`,
+`approve_suggested_post`, `decline_suggested_post`, `delete_messages`,
+`delete_ephemeral_message`, `delete_message_reaction`, `delete_all_message_reactions`,
+`answer_callback_query`, `answer_widget_query` and `answer_guest_query`. The edits give back
+the edited `Message`, or `nil` for a message edited by its `inline_message_id`. A path in the
+`media` of `edit_message_media` and of `edit_ephemeral_message_media` is uploaded as
+`attach://`, as a media group's is. The test fake keeps the keyboard of a message it holds,
+takes one off or changes it as an edit says, lets a test press a button, and holds each query
+it issued to being answered once. The remaining methods are still pending.
+
+**0.9.0** made the twenty-two sending and profile methods left in the first
 batch actions: `forward_message`, `forward_messages`, `copy_message`, `copy_messages`,
 `send_live_photo`, `send_animation`, `send_video_note`, `send_widget`, `send_shared_widget`,
 `send_paid_media`, `send_media_group`, `send_location`, `send_venue`, `send_contact`,
@@ -589,7 +620,7 @@ manifest, the binary, the skill and the licences, and nothing else.
 ## The actions
 
 Every action is one call any service makes from any slot, as the `telegram.Bot` it passes
-first. Thirty-nine are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
+first. Sixty-one are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
 the plugin's own. After `bot`, a parameter is Telegram's, by Telegram's name and named-only
 (`chat_id="-1001234567890"`, `text="klart"`), the ones Telegram requires required; a chat is
 its id as a string, or `@channel` for a public channel.
@@ -633,8 +664,30 @@ its id as a string, or `@channel` for a public channel.
 | `get_user_profile_audios` | `getUserProfileAudios` | `result[UserProfileAudios, Error]` |
 | `set_user_emoji_status` | `setUserEmojiStatus` | `result[nil, Error]`             |
 | `set_message_reaction`| `setMessageReaction` | `result[nil, Error]`             |
+| `answer_callback_query` | `answerCallbackQuery` | `result[nil, Error]`          |
+| `answer_widget_query` | `answerWidgetQuery` | `result[nil, Error]`                |
+| `answer_guest_query`  | `answerGuestQuery` | `result[SentGuestMessage, Error]`    |
 | `edit_message_text`   | `editMessageText`| `result[Message?, Error]`            |
+| `edit_message_caption` | `editMessageCaption` | `result[Message?, Error]`         |
+| `edit_message_media`  | `editMessageMedia` | `result[Message?, Error]`          |
+| `edit_message_live_location` | `editMessageLiveLocation` | `result[Message?, Error]` |
+| `stop_message_live_location` | `stopMessageLiveLocation` | `result[Message?, Error]` |
+| `edit_message_checklist` | `editMessageChecklist` | `result[Message, Error]`      |
+| `edit_message_widget_data` | `editMessageWidgetData` | `result[nil, Error]`       |
+| `edit_shared_widget_data` | `editSharedWidgetData` | `result[nil, Error]`         |
+| `edit_message_reply_markup` | `editMessageReplyMarkup` | `result[Message?, Error]` |
+| `stop_poll`           | `stopPoll`       | `result[Poll, Error]`                |
+| `edit_ephemeral_message_text` | `editEphemeralMessageText` | `result[nil, Error]` |
+| `edit_ephemeral_message_media` | `editEphemeralMessageMedia` | `result[nil, Error]` |
+| `edit_ephemeral_message_caption` | `editEphemeralMessageCaption` | `result[nil, Error]` |
+| `edit_ephemeral_message_reply_markup` | `editEphemeralMessageReplyMarkup` | `result[nil, Error]` |
+| `approve_suggested_post` | `approveSuggestedPost` | `result[nil, Error]`          |
+| `decline_suggested_post` | `declineSuggestedPost` | `result[nil, Error]`          |
 | `delete_message`      | `deleteMessage`  | `result[nil, Error]`                 |
+| `delete_messages`     | `deleteMessages` | `result[nil, Error]`                 |
+| `delete_ephemeral_message` | `deleteEphemeralMessage` | `result[nil, Error]`      |
+| `delete_message_reaction` | `deleteMessageReaction` | `result[nil, Error]`        |
+| `delete_all_message_reactions` | `deleteAllMessageReactions` | `result[nil, Error]` |
 | `download_file`       | (the file's bytes) | `result[nil, Error]`               |
 
 - **The values are Telegram's.** `parse_mode` and `allowed_updates` are enums, written by
@@ -675,8 +728,27 @@ its id as a string, or `@channel` for a public channel.
 - **`set_message_reaction`** sets the bot's reaction to the message, `reaction=[]` or none
   takes it off. Only Telegram's own reaction emoji work — 👍 👌 👀 🔥 🎉 ❤ among them, ✅ not
   — and Telegram's refusal of any other, `REACTION_INVALID`, is the error.
-- **`edit_message_text`** gives back the edited message, or `nil` when Telegram answers `True`
-  for a message edited by its `inline_message_id`.
+- **An edit** (`edit_message_text`, `edit_message_caption`, `edit_message_media`,
+  `edit_message_live_location`, `stop_message_live_location`, `edit_message_reply_markup`)
+  gives back the edited message, or `nil` when Telegram answers `True` for a message edited by
+  its `inline_message_id`. It names its message by `chat_id` with `message_id`, or by
+  `inline_message_id`. `edit_message_checklist` gives back the `Message` and `stop_poll` the
+  closed `Poll`. An edit that changes nothing is Telegram's refusal, `message is not
+  modified`, as the error; leaving `reply_markup` out takes the keyboard off.
+- **`edit_message_media` and `edit_ephemeral_message_media`** take the new `media` as a
+  `telegram.InputMedia`: a path in its `media`, `thumbnail` or `cover` is uploaded as a part
+  and sent as `attach://file0`, and anything else is sent as it is, a file id or a URL.
+- **The ephemeral methods** (`edit_ephemeral_message_text`, `…_media`, `…_caption`,
+  `…_reply_markup` and `delete_ephemeral_message`) name the message by `chat_id`, the
+  `receiver_user_id` who got it and its `ephemeral_message_id`, and give nothing.
+- **`answer_callback_query`, `answer_widget_query` and `answer_guest_query`** answer a query
+  by the `id` the update carries (`callback_query.id`, `widget_query.id`, the
+  `guest_query_id` of a guest message); a query is answered once, and a second answer, or one
+  too late, is Telegram's refusal as the error. `answer_guest_query` gives back the
+  `SentGuestMessage`, whose `inline_message_id` names the message it sent.
+- **`delete_messages`** takes the `message_ids` as a `list[int]` and gives nothing;
+  `delete_message_reaction` and `delete_all_message_reactions` take the `user_id` or the
+  `actor_chat_id` whose reaction goes.
 - **`download_file(bot, file_path, to)`** writes the bytes a `File`'s `file_path` names, from
   `get_file`, to the absolute path `to`, whose directory must exist. Telegram hands a bot
   files of up to 20 MB, and refuses a larger one.
@@ -722,6 +794,13 @@ record of the method and the body to what was sent, and the reply to what Telegr
 Its `getUpdates` answers only the kinds of update the request's `allowed_updates` lists, and
 Telegram's default of kinds when it is `[]`, and the wire suite holds one update of each of nine
 kinds to the unit, thread, env and brief this README says for it.
+
+The fake keeps a message's inline keyboard as Telegram does: a send or a copy carries it, an
+edit sets or replaces it, and an edit that leaves it out takes it off. A test presses a
+button of a held message (`press`), which delivers the `callback_query` with a minted id,
+and the fake holds the answer each query is given, once. The wire suite presses a two-row
+keyboard and checks the answered query and the message left with no keyboard, and the drift
+gate does the same through a real daemon.
 
 The fake holds a file to Telegram's `attach://` rule as well, for every method: a value
 `attach://file0` needs a part of that name in the form, a part nothing refers to is invalid,

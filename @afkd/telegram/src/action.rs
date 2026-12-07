@@ -717,6 +717,63 @@ mod tests {
         );
     }
 
+    /// New media by path is the part `file0` the `media` object refers to as `attach://file0`,
+    /// the same for a message and an ephemeral one; one by id stays a JSON body.
+    #[test]
+    fn an_edited_media_uploads_a_path_as_an_attach_part_and_an_id_stays_json() {
+        let dir = Dir::new("edit-media");
+        let photo = dir.file("ny.png", b"\x89PNG\r\n\x00\xfe");
+        let (fields, files) = form(
+            "edit_message_media",
+            json!({"chat_id": "42", "message_id": 7,
+                   "media": {"type": "Photo", "media": photo, "caption": "ny"}}),
+        );
+        let field = |name: &str| {
+            fields
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(field("chat_id"), Some("42"));
+        assert_eq!(field("message_id"), Some("7"));
+        let media: Value = serde_json::from_str(field("media").unwrap()).unwrap();
+        assert_eq!(
+            media,
+            json!({"type": "photo", "media": "attach://file0", "caption": "ny"})
+        );
+        assert_eq!(
+            files,
+            [FilePart {
+                field: "file0".into(),
+                name: "ny.png".into(),
+                bytes: b"\x89PNG\r\n\x00\xfe".to_vec()
+            }]
+        );
+        let (fields, files) = form(
+            "edit_ephemeral_message_media",
+            json!({"chat_id": "42", "receiver_user_id": 5, "ephemeral_message_id": 3,
+                   "media": {"type": "Photo", "media": photo}}),
+        );
+        assert!(fields.contains(&("receiver_user_id".into(), "5".into())));
+        assert!(fields.contains(&("ephemeral_message_id".into(), "3".into())));
+        let media = fields.iter().find(|(n, _)| n == "media").unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&media.1).unwrap(),
+            json!({"type": "photo", "media": "attach://file0"})
+        );
+        assert_eq!(files.len(), 1);
+
+        assert_eq!(
+            json_body(
+                "edit_message_media",
+                json!({"chat_id": "42", "message_id": 7,
+                       "media": {"type": "Photo", "media": "AgACAgQ"}})
+            ),
+            json!({"chat_id": "42", "message_id": 7,
+                   "media": {"type": "photo", "media": "AgACAgQ"}})
+        );
+    }
+
     /// A path that is not there is refused before anything is sent, naming the parameter and
     /// where in it the path was.
     #[test]
@@ -1001,6 +1058,28 @@ mod tests {
             panic!("a value");
         };
         assert_eq!(edited["text"], "klart");
+    }
+
+    /// An edit of an inline message is answered `true` and gives nil, an edit of a held one
+    /// the message; a caption's edit is the same.
+    #[test]
+    fn an_edited_caption_answered_true_gives_nil() {
+        let (clock, deadline) = clock();
+        let call = decoded(
+            "edit_message_caption",
+            json!({"inline_message_id": "BAAD", "caption": "ny text"}),
+        );
+        let api = Scripted::new(vec![Ok(json!(true))]);
+        assert_eq!(
+            perform(&call, &api, &clock, deadline).unwrap(),
+            Done::Value(Value::Null)
+        );
+        let asked = api.asked.borrow();
+        assert_eq!(asked[0].0, "editMessageCaption");
+        assert_eq!(
+            asked[0].1,
+            Body::Json(json!({"inline_message_id": "BAAD", "caption": "ny text"}))
+        );
     }
 
     /// `get_updates` gives a handle per update: its id the `update_id`, its key the bot's.

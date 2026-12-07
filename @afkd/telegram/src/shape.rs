@@ -882,7 +882,7 @@ mod tests {
     #[test]
     fn the_methods_read_whole() {
         let schema = schema().unwrap();
-        assert_eq!(schema.methods.len(), 39);
+        assert_eq!(schema.methods.len(), 61);
         let returns = |action: &str| schema.methods[action].returns.as_ref().map(|r| &r.ty);
         assert_eq!(
             returns("send_media_group"),
@@ -897,6 +897,8 @@ mod tests {
             Some(&Ty::List(Box::new(Ty::Struct("MessageId".into()))))
         );
         assert_eq!(returns("send_chat_action"), None);
+        assert_eq!(returns("stop_poll"), Some(&Ty::Struct("Poll".into())));
+        assert_eq!(returns("answer_callback_query"), None);
         let param_ty = |action: &str, param: &str| {
             schema.methods[action]
                 .params

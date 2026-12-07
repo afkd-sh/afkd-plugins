@@ -26,6 +26,32 @@
 //! action outside Telegram's eleven words `wrong parameter action in request`, a dice emoji
 //! outside the six, and a media group of fewer than 2 or more than 10 items.
 //!
+//! **An edit names its message as Telegram takes it:** `chat_id` with `message_id`, or
+//! `inline_message_id`. An edit by `inline_message_id` is answered `true`, as Telegram answers
+//! one, and changes nothing the fake holds. An edit by `chat_id` and `message_id` changes the
+//! message the bot sent and answers it (a stopped poll, its `Poll`); the new `reply_markup` of
+//! an edit replaces the message's keyboard, and one left out takes it off, as Telegram does.
+//!
+//! **Keyboards are held.** A message the bot sends with a `reply_markup` that has an
+//! `inline_keyboard` keeps it, and answers it, as Telegram echoes it on the `Message`.
+//! [`FakeTelegram::press`] presses a button of a held keyboard: it delivers the
+//! `callback_query` of that press, whose id the fake issues, and returns the id.
+//!
+//! **Queries are answered once.** The fake issues the id of every `callback_query` and
+//! `widget_query` (and `shared_widget_query`) it delivers, and the `guest_query_id` of every
+//! `guest_message`. `answerCallbackQuery`, `answerWidgetQuery` and `answerGuestQuery` take an id
+//! the fake issued and have not answered yet; any other, and a second answer, is `query is too
+//! old and response timeout expired or query ID is invalid`. The answer is recorded
+//! ([`FakeTelegram::callback_answer`], [`widget_answer`](FakeTelegram::widget_answer),
+//! [`guest_answer`](FakeTelegram::guest_answer)).
+//!
+//! **Ephemeral messages are held apart.** A send with `ephemeral_message_parameters` is not a
+//! message of the chat: as Telegram documents it, its `message_id` is 0 and it carries the
+//! `receiver_user` and a minted `ephemeral_message_id`. It is held by chat, receiver and that
+//! id ([`FakeTelegram::ephemeral`]), which the four `editEphemeralMessage…` methods and
+//! `deleteEphemeralMessage` act on; an ephemeral message the fake does not hold is
+//! `ephemeral message not found`.
+//!
 //! **`attach://` is general, for every method.** A file Telegram takes inside a JSON
 //! parameter (an item of a media group, an option of a poll) is a multipart part the JSON
 //! refers to as `attach://<name>`. The fake reads every parameter, a form field's JSON text
@@ -98,9 +124,11 @@ type Method = (
 );
 
 /// Each method the fake answers: its required parameters and every other one the Bot API
-/// page documents for it, in groups, transcribed on 2026-11-09. `chat_id` and `message_id` are
-/// required here where the page makes them optional for the business, inline and ephemeral
-/// forms, which nothing of this plugin's sends.
+/// page documents for it, in groups, transcribed on 2026-11-09. A method that edits a message
+/// as Telegram's inline forms do lists `chat_id`, `message_id` and `inline_message_id` as
+/// optional, as the page does, and `edit_target` holds the call to one of the two ways of naming
+/// the message. `editMessageText` keeps its `text` required, where the page lets a
+/// `rich_message` stand in for it.
 const METHODS: &[Method] = &[
     (
         "getUpdates",
@@ -149,31 +177,145 @@ const METHODS: &[Method] = &[
     ),
     (
         "editMessageText",
-        &["chat_id", "message_id", "text"],
-        &[&[
+        &["text"],
+        &[
+            EDIT_TARGET,
+            &[
+                "parse_mode",
+                "entities",
+                "link_preview_options",
+                "rich_message",
+                "reply_markup",
+            ],
+        ],
+    ),
+    (
+        "editMessageCaption",
+        &[],
+        &[EDIT_TARGET, CAPTION, &["reply_markup"]],
+    ),
+    (
+        "editMessageMedia",
+        &["media"],
+        &[EDIT_TARGET, &["reply_markup"]],
+    ),
+    (
+        "editMessageLiveLocation",
+        &["latitude", "longitude"],
+        &[
+            EDIT_TARGET,
+            &[
+                "live_period",
+                "horizontal_accuracy",
+                "heading",
+                "proximity_alert_radius",
+                "reply_markup",
+            ],
+        ],
+    ),
+    (
+        "stopMessageLiveLocation",
+        &[],
+        &[EDIT_TARGET, &["reply_markup"]],
+    ),
+    (
+        "editMessageChecklist",
+        &[
             "business_connection_id",
+            "chat_id",
+            "message_id",
+            "checklist",
+        ],
+        &[&["reply_markup"]],
+    ),
+    (
+        "editMessageWidgetData",
+        &[],
+        &[&[
+            "chat_id",
+            "message_id",
             "inline_message_id",
+            "public_data",
+            "chat_data",
+        ]],
+    ),
+    (
+        "editSharedWidgetData",
+        &["widget_id", "public_data"],
+        &[&["cache_time"]],
+    ),
+    (
+        "editMessageReplyMarkup",
+        &[],
+        &[EDIT_TARGET, &["reply_markup"]],
+    ),
+    (
+        "stopPoll",
+        &["chat_id", "message_id"],
+        &[&["business_connection_id", "reply_markup"]],
+    ),
+    (
+        "editEphemeralMessageText",
+        EPHEMERAL,
+        &[&[
+            "text",
             "parse_mode",
             "entities",
-            "link_preview_options",
             "rich_message",
+            "link_preview_options",
             "reply_markup",
         ]],
     ),
     (
-        "editMessageCaption",
+        "editEphemeralMessageMedia",
+        &[
+            "chat_id",
+            "receiver_user_id",
+            "ephemeral_message_id",
+            "media",
+        ],
+        &[&["reply_markup"]],
+    ),
+    (
+        "editEphemeralMessageCaption",
+        EPHEMERAL,
+        &[CAPTION, &["reply_markup"]],
+    ),
+    (
+        "editEphemeralMessageReplyMarkup",
+        EPHEMERAL,
+        &[&["reply_markup"]],
+    ),
+    (
+        "approveSuggestedPost",
         &["chat_id", "message_id"],
-        &[&[
-            "business_connection_id",
-            "inline_message_id",
-            "caption",
-            "parse_mode",
-            "caption_entities",
-            "show_caption_above_media",
-            "reply_markup",
-        ]],
+        &[&["send_date"]],
+    ),
+    (
+        "declineSuggestedPost",
+        &["chat_id", "message_id"],
+        &[&["comment"]],
     ),
     ("deleteMessage", &["chat_id", "message_id"], &[]),
+    ("deleteMessages", &["chat_id", "message_ids"], &[]),
+    ("deleteEphemeralMessage", EPHEMERAL, &[]),
+    (
+        "deleteMessageReaction",
+        &["chat_id", "message_id"],
+        &[&["user_id", "actor_chat_id"]],
+    ),
+    (
+        "deleteAllMessageReactions",
+        &["chat_id"],
+        &[&["user_id", "actor_chat_id"]],
+    ),
+    (
+        "answerCallbackQuery",
+        &["callback_query_id"],
+        &[&["text", "show_alert", "url", "cache_time"]],
+    ),
+    ("answerWidgetQuery", &["widget_query_id"], &[&["data"]]),
+    ("answerGuestQuery", &["guest_query_id", "result"], &[]),
     ("getFile", &["file_id"], &[]),
     (
         "forwardMessage",
@@ -437,6 +579,27 @@ const ROUTE: &[&str] = &[
     "message_thread_id",
     "direct_messages_topic_id",
     "ephemeral_message_parameters",
+];
+
+/// How an edit names its message: a held one by its chat and id, or an inline one.
+const EDIT_TARGET: &[&str] = &[
+    "business_connection_id",
+    "chat_id",
+    "message_id",
+    "inline_message_id",
+];
+
+/// What every ephemeral edit and delete names: the chat, who received the message, and its id.
+const EPHEMERAL: &[&str] = &["chat_id", "receiver_user_id", "ephemeral_message_id"];
+
+/// The fields of a message that hold its media.
+const MEDIA_KINDS: &[&str] = &[
+    "photo",
+    "video",
+    "audio",
+    "document",
+    "animation",
+    "live_photo",
 ];
 
 /// What most sends end with.
@@ -711,6 +874,13 @@ struct RateLimit {
     retry_after: u64,
 }
 
+/// A query the fake issued: who sent it, and the parameters of the answer once the bot gave it.
+#[derive(Debug, Clone)]
+struct Query {
+    from: Option<i64>,
+    answer: Option<Value>,
+}
+
 #[derive(Default)]
 struct Store {
     /// Every chat the bot is in, as its `Chat` object.
@@ -729,6 +899,14 @@ struct Store {
     widgets: HashMap<String, Value>,
     /// The drafts the bot streamed, by chat and draft id: the parameters of the last call.
     drafts: HashMap<(i64, i64), Value>,
+    /// The ephemeral messages the bot sent, by chat, receiver and ephemeral message id.
+    ephemeral: HashMap<(i64, i64, i64), Value>,
+    /// The callback queries the fake issued, by id.
+    callbacks: HashMap<String, Query>,
+    /// The widget queries the fake issued, by id.
+    widget_queries: HashMap<String, Query>,
+    /// The guest queries the fake issued, by id.
+    guest_queries: HashMap<String, Query>,
     /// The pending updates, oldest first: the update's id, its kind (the `Update` field it is
     /// sent in) and its object.
     pending: Vec<(i64, String, Value)>,
@@ -982,6 +1160,29 @@ impl FakeTelegram {
             let id = object["message_id"].as_i64().expect("a message id");
             s.messages.insert((chat, id), object.clone());
         }
+        // A query is answered by the id Telegram issued it.
+        let query = Query {
+            from: object["from"]["id"].as_i64(),
+            answer: None,
+        };
+        match kind {
+            "callback_query" => {
+                if let Some(id) = object["id"].as_str() {
+                    s.callbacks.insert(id.to_string(), query);
+                }
+            }
+            "widget_query" | "shared_widget_query" => {
+                if let Some(id) = object["id"].as_str() {
+                    s.widget_queries.insert(id.to_string(), query);
+                }
+            }
+            "guest_message" => {
+                if let Some(id) = object["guest_query_id"].as_str().filter(|i| !i.is_empty()) {
+                    s.guest_queries.insert(id.to_string(), query);
+                }
+            }
+            _ => {}
+        }
         let update = s.next_update;
         s.next_update += 1;
         s.pending.push((update, kind.to_string(), object));
@@ -1145,6 +1346,87 @@ impl FakeTelegram {
             .get(&(chat, id))
             .copied()
             .unwrap_or(false)
+    }
+
+    /// `from` presses the button of the held message `message_id` in `chat` whose
+    /// `callback_data` is `callback_data`: a `callback_query` update is delivered, with a
+    /// minted id, that message and the data. Returns the query's id. Panics if the message is
+    /// not held or its inline keyboard has no such button.
+    pub fn press(&self, chat: i64, message_id: i64, from: i64, callback_data: &str) -> String {
+        let (message, user, id) = {
+            let mut s = lock(&self.store);
+            let message = s
+                .messages
+                .get(&(chat, message_id))
+                .cloned()
+                .unwrap_or_else(|| panic!("no message {message_id} in chat {chat}"));
+            let pressed = message["reply_markup"]["inline_keyboard"]
+                .as_array()
+                .is_some_and(|rows| {
+                    rows.iter()
+                        .filter_map(Value::as_array)
+                        .flatten()
+                        .any(|button| button["callback_data"] == callback_data)
+                });
+            assert!(
+                pressed,
+                "message {message_id} in chat {chat} has no button with the callback_data \
+                 `{callback_data}`: {}",
+                message["reply_markup"]
+            );
+            let user = s.users.get(&from).cloned().unwrap_or_else(
+                || json!({"id": from, "is_bot": false, "first_name": format!("User {from}")}),
+            );
+            s.minted += 1;
+            let id = format!("{}", 4_382_918_347_561_000_000_u64 + s.minted);
+            (message, user, id)
+        };
+        self.deliver_update(
+            "callback_query",
+            json!({
+                "id": id,
+                "from": user,
+                "message": message,
+                "chat_instance": "-5834012345678901234",
+                "data": callback_data,
+            }),
+        );
+        id
+    }
+
+    /// The answer the bot gave the callback query `id`, as the parameters of its
+    /// `answerCallbackQuery`; `None` while it is unanswered or if the fake issued no such id.
+    pub fn callback_answer(&self, id: &str) -> Option<Value> {
+        lock(&self.store)
+            .callbacks
+            .get(id)
+            .and_then(|q| q.answer.clone())
+    }
+
+    /// The answer the bot gave the widget query `id`, as the parameters of its
+    /// `answerWidgetQuery`.
+    pub fn widget_answer(&self, id: &str) -> Option<Value> {
+        lock(&self.store)
+            .widget_queries
+            .get(id)
+            .and_then(|q| q.answer.clone())
+    }
+
+    /// The answer the bot gave the guest query `id`, as the parameters of its
+    /// `answerGuestQuery`.
+    pub fn guest_answer(&self, id: &str) -> Option<Value> {
+        lock(&self.store)
+            .guest_queries
+            .get(id)
+            .and_then(|q| q.answer.clone())
+    }
+
+    /// The ephemeral message of `id` that `receiver` has in `chat`, as the fake holds it now.
+    pub fn ephemeral(&self, chat: i64, receiver: i64, id: i64) -> Option<Value> {
+        lock(&self.store)
+            .ephemeral
+            .get(&(chat, receiver, id))
+            .cloned()
     }
 
     /// The webhook the bot has set, while it has one.
@@ -1520,6 +1802,26 @@ fn dispatch(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFi
         "setMessageReaction" => set_reaction(s, p),
         "editMessageText" => edit_text(s, p),
         "editMessageCaption" => edit_caption(s, p),
+        "editMessageMedia" => edit_media(s, p, files),
+        "editMessageLiveLocation" => edit_live_location(s, p),
+        "stopMessageLiveLocation" => stop_live_location(s, p),
+        "editMessageChecklist" => edit_checklist(s, p),
+        "editMessageWidgetData" => edit_widget_data(s, p),
+        "editSharedWidgetData" => edit_shared_widget_data(s, p),
+        "editMessageReplyMarkup" => edit_reply_markup(s, p),
+        "stopPoll" => stop_poll(s, p),
+        "editEphemeralMessageText"
+        | "editEphemeralMessageMedia"
+        | "editEphemeralMessageCaption"
+        | "editEphemeralMessageReplyMarkup" => edit_ephemeral(s, method, p, files),
+        "deleteEphemeralMessage" => delete_ephemeral(s, p),
+        "approveSuggestedPost" | "declineSuggestedPost" => review_suggested_post(s, method, p),
+        "deleteMessages" => delete_messages(s, p),
+        "deleteMessageReaction" => delete_message_reaction(s, p),
+        "deleteAllMessageReactions" => delete_all_message_reactions(s, p),
+        "answerCallbackQuery" | "answerWidgetQuery" | "answerGuestQuery" => {
+            answer_query(s, method, p)
+        }
         "deleteMessage" => {
             let (chat, id) = target(s, method, p)?;
             if s.messages.remove(&(chat, id)).is_none() {
@@ -1718,12 +2020,7 @@ fn send_message(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     let reply = replied(s, "sendMessage", chat, p)?;
     let mut m = bot_message(s, "sendMessage", chat);
     m["text"] = json!(body);
-    if let Some(reply) = reply {
-        m["reply_to_message"] = reply;
-    }
-    let id = m["message_id"].as_i64().unwrap_or_default();
-    s.messages.insert((chat, id), m.clone());
-    Ok(m)
+    finish(s, chat, m, reply, p)
 }
 
 /// Hold a new file of the kind of `field`, under a minted id: its id and its unique id.
@@ -1873,14 +2170,102 @@ fn caption_of(s: &mut Store, method: &str, p: &Map<String, Value>) -> Result<Str
     Ok(caption)
 }
 
-/// Finish a send: the message it replies to nested, and held under its id.
-fn finish(s: &mut Store, chat: i64, mut m: Value, reply: Option<Value>) -> Value {
+/// Hold the message `m` the bot sent in `chat` under its id, the message it replies to nested.
+fn hold(s: &mut Store, chat: i64, mut m: Value, reply: Option<Value>) -> Value {
     if let Some(reply) = reply {
         m["reply_to_message"] = reply;
     }
     let id = m["message_id"].as_i64().unwrap_or_default();
     s.messages.insert((chat, id), m.clone());
     m
+}
+
+/// The inline keyboard the `reply_markup` of `p` is: one with at least a row. Any other markup
+/// (a reply keyboard, a removal, a forced reply) is not kept on a message, as Telegram keeps
+/// only the inline keyboard.
+fn keyboard(p: &Map<String, Value>) -> Option<Value> {
+    let markup = structured(p.get("reply_markup")?);
+    let has_rows = markup["inline_keyboard"]
+        .as_array()
+        .is_some_and(|rows| !rows.is_empty());
+    has_rows.then_some(markup)
+}
+
+/// Put `keyboard` on the message `m`, or take the one it has off.
+fn set_keyboard(m: &mut Value, keyboard: Option<Value>) {
+    match keyboard {
+        Some(keyboard) => m["reply_markup"] = keyboard,
+        None => {
+            if let Some(o) = m.as_object_mut() {
+                o.remove("reply_markup");
+            }
+        }
+    }
+}
+
+/// Finish a send: the inline keyboard `p` carries kept on the message, as Telegram echoes it,
+/// the message it replies to nested, and the message held. A message sent with
+/// `ephemeral_message_parameters` is held as an ephemeral one instead.
+fn finish(
+    s: &mut Store,
+    chat: i64,
+    mut m: Value,
+    reply: Option<Value>,
+    p: &Map<String, Value>,
+) -> Outcome {
+    set_keyboard(&mut m, keyboard(p));
+    match p.get("ephemeral_message_parameters") {
+        Some(params) => hold_ephemeral(s, chat, m, reply, &structured(params)),
+        None => Ok(hold(s, chat, m, reply)),
+    }
+}
+
+/// Hold the message `m` as the ephemeral message `params` (an `EphemeralMessageParameters`)
+/// sends to a user: its receiver the `receiver_user_id`, or, for a reply to a callback query,
+/// the user who pressed the button. As Telegram documents it, its `message_id` is 0, and it
+/// carries its `receiver_user` and a minted `ephemeral_message_id`, one past the highest the
+/// chat holds.
+fn hold_ephemeral(
+    s: &mut Store,
+    chat: i64,
+    mut m: Value,
+    reply: Option<Value>,
+    params: &Value,
+) -> Outcome {
+    let receiver = match (
+        int(&params["receiver_user_id"]),
+        params["callback_query_id"].as_str(),
+    ) {
+        (Some(user), _) => user,
+        (None, Some(query)) => match s.callbacks.get(query).and_then(|q| q.from) {
+            Some(user) => user,
+            None => return Err(s.refusal("query_too_old")),
+        },
+        (None, None) => {
+            return Err(s.malformed(
+                "ephemeral_message_parameters",
+                "neither receiver_user_id nor callback_query_id is given",
+            ))
+        }
+    };
+    let id = s
+        .ephemeral
+        .keys()
+        .filter(|(c, _, _)| *c == chat)
+        .map(|(_, _, id)| *id)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    if let Some(reply) = reply {
+        m["reply_to_message"] = reply;
+    }
+    m["message_id"] = json!(0);
+    m["receiver_user"] = s.users.get(&receiver).cloned().unwrap_or_else(
+        || json!({"id": receiver, "is_bot": false, "first_name": format!("User {receiver}")}),
+    );
+    m["ephemeral_message_id"] = json!(id);
+    s.ephemeral.insert((chat, receiver, id), m.clone());
+    Ok(m)
 }
 
 fn send_file(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
@@ -1901,7 +2286,7 @@ fn send_file(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenF
     if !caption.is_empty() {
         m["caption"] = json!(caption);
     }
-    Ok(finish(s, chat, m, reply))
+    finish(s, chat, m, reply, p)
 }
 
 /// The ids a plural method takes, `message_ids`: a non-empty list of integers.
@@ -1948,6 +2333,7 @@ fn content_of(original: &Value) -> Map<String, Value> {
         "edit_date",
         "forward_origin",
         "media_group_id",
+        "reply_markup",
     ];
     let mut content = original.as_object().cloned().unwrap_or_default();
     content.retain(|key, _| !OWN.contains(&key.as_str()));
@@ -1966,7 +2352,7 @@ fn forwarded(s: &mut Store, chat: i64, original: &Value) -> Value {
     } else {
         json!({"type": "chat", "date": original["date"], "sender_chat": original["chat"]})
     };
-    finish(s, chat, m, None)
+    hold(s, chat, m, None)
 }
 
 fn forward_message(s: &mut Store, p: &Map<String, Value>) -> Outcome {
@@ -2020,7 +2406,7 @@ fn copied(
             m["caption"] = json!(caption);
         }
     }
-    let m = finish(s, chat, m, None);
+    let m = hold(s, chat, m, None);
     json!({"message_id": m["message_id"]})
 }
 
@@ -2033,11 +2419,12 @@ fn copy_message(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     };
     let reply = replied(s, "copyMessage", chat, p)?;
     let copy = copied(s, chat, &original, caption, false);
-    if let Some(reply) = reply {
-        let id = copy["message_id"].as_i64().unwrap_or_default();
-        if let Some(m) = s.messages.get_mut(&(chat, id)) {
+    let id = copy["message_id"].as_i64().unwrap_or_default();
+    if let Some(m) = s.messages.get_mut(&(chat, id)) {
+        if let Some(reply) = reply {
             m["reply_to_message"] = reply;
         }
+        set_keyboard(m, keyboard(p));
     }
     Ok(copy)
 }
@@ -2090,7 +2477,7 @@ fn send_widget(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     if !caption.is_empty() {
         m["caption"] = json!(caption);
     }
-    Ok(finish(s, chat, m, reply))
+    finish(s, chat, m, reply, p)
 }
 
 fn send_shared_widget(s: &mut Store, p: &Map<String, Value>) -> Outcome {
@@ -2109,7 +2496,7 @@ fn send_shared_widget(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     if !caption.is_empty() {
         m["caption"] = json!(caption);
     }
-    Ok(finish(s, chat, m, reply))
+    finish(s, chat, m, reply, p)
 }
 
 /// The items of the list parameter `field`, each an object.
@@ -2175,7 +2562,7 @@ fn send_paid_media(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) ->
     if !caption.is_empty() {
         m["caption"] = json!(caption);
     }
-    Ok(finish(s, chat, m, reply))
+    finish(s, chat, m, reply, p)
 }
 
 fn send_media_group(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
@@ -2207,7 +2594,7 @@ fn send_media_group(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -
             m["caption"] = json!(caption);
         }
         // Telegram replies with the first message of the group only.
-        sent.push(finish(s, chat, m, reply.take()));
+        sent.push(hold(s, chat, m, reply.take()));
     }
     Ok(Value::Array(sent))
 }
@@ -2245,7 +2632,7 @@ fn send_location(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     let reply = replied(s, "sendLocation", chat, p)?;
     let mut m = bot_message(s, "sendLocation", chat);
     m["location"] = location;
-    Ok(finish(s, chat, m, reply))
+    finish(s, chat, m, reply, p)
 }
 
 fn send_venue(s: &mut Store, p: &Map<String, Value>) -> Outcome {
@@ -2268,7 +2655,7 @@ fn send_venue(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     let mut m = bot_message(s, "sendVenue", chat);
     m["location"] = venue["location"].clone();
     m["venue"] = venue;
-    Ok(finish(s, chat, m, reply))
+    finish(s, chat, m, reply, p)
 }
 
 fn send_contact(s: &mut Store, p: &Map<String, Value>) -> Outcome {
@@ -2283,7 +2670,7 @@ fn send_contact(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     }
     let mut m = bot_message(s, "sendContact", chat);
     m["contact"] = contact;
-    Ok(finish(s, chat, m, reply))
+    finish(s, chat, m, reply, p)
 }
 
 /// The `PollMedia` an `InputPollMedia` or an `InputPollOptionMedia` is: the file it names held
@@ -2416,16 +2803,15 @@ fn send_poll(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outco
     }
     let mut m = bot_message(s, "sendPoll", chat);
     m["poll"] = poll;
-    Ok(finish(s, chat, m, reply))
+    finish(s, chat, m, reply, p)
 }
 
-fn send_checklist(s: &mut Store, p: &Map<String, Value>) -> Outcome {
-    let chat = s.chat(&p["chat_id"])?;
-    let input = structured(&p["checklist"]);
+/// The `Checklist` an `InputChecklist` makes, which a send holds and an edit replaces.
+fn checklist_of(s: &mut Store, method: &str, input: &Value) -> Result<Value, Answer> {
+    let input = structured(input);
     let (Some(title), Some(tasks)) = (input["title"].as_str(), input["tasks"].as_array()) else {
-        return Err(s.malformed("sendChecklist", "checklist has no title or tasks"));
+        return Err(s.malformed(method, "checklist has no title or tasks"));
     };
-    let reply = replied(s, "sendChecklist", chat, p)?;
     let mut checklist = json!({
         "title": title,
         "tasks": tasks.iter().map(|t| {
@@ -2445,9 +2831,16 @@ fn send_checklist(s: &mut Store, p: &Map<String, Value>) -> Outcome {
             checklist[field] = input[field].clone();
         }
     }
+    Ok(checklist)
+}
+
+fn send_checklist(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let checklist = checklist_of(s, "sendChecklist", &p["checklist"])?;
+    let reply = replied(s, "sendChecklist", chat, p)?;
     let mut m = bot_message(s, "sendChecklist", chat);
     m["checklist"] = checklist;
-    Ok(finish(s, chat, m, reply))
+    finish(s, chat, m, reply, p)
 }
 
 fn send_dice(s: &mut Store, p: &Map<String, Value>) -> Outcome {
@@ -2463,7 +2856,7 @@ fn send_dice(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     let mut m = bot_message(s, "sendDice", chat);
     let value = 1 + m["message_id"].as_i64().unwrap_or_default() % faces;
     m["dice"] = json!({"emoji": emoji, "value": value});
-    Ok(finish(s, chat, m, reply))
+    finish(s, chat, m, reply, p)
 }
 
 /// Hold the draft, the chat's own streaming of a message the bot has not sent.
@@ -2600,9 +2993,46 @@ fn editable(s: &Store, chat: i64, id: i64) -> Result<Value, Answer> {
     Ok(m.clone())
 }
 
+/// The message an edit names: one the bot sent, by its chat and id, or an inline one, which the
+/// fake does not hold.
+enum Edited {
+    Held(i64, i64),
+    Inline,
+}
+
+/// The message `p` names as Telegram takes it: `inline_message_id`, or `chat_id` with
+/// `message_id`.
+fn edit_target(s: &mut Store, method: &str, p: &Map<String, Value>) -> Result<Edited, Answer> {
+    if p.get("inline_message_id").is_some() {
+        return Ok(Edited::Inline);
+    }
+    if !p.contains_key("chat_id") || !p.contains_key("message_id") {
+        return Err(s.malformed(
+            method,
+            "chat_id and message_id, or inline_message_id, are required",
+        ));
+    }
+    let (chat, id) = target(s, method, p)?;
+    Ok(Edited::Held(chat, id))
+}
+
+/// Hold the edited message `m` in `chat` as of now, or refuse the edit that changed nothing
+/// of it, as Telegram does: `old` is what it was.
+fn hold_edit(s: &mut Store, chat: i64, id: i64, old: &Value, mut m: Value) -> Outcome {
+    if *old == m {
+        return Err(s.refusal("not_modified"));
+    }
+    m["edit_date"] = json!(now_secs());
+    s.messages.insert((chat, id), m.clone());
+    Ok(m)
+}
+
 fn edit_text(s: &mut Store, p: &Map<String, Value>) -> Outcome {
-    let (chat, id) = target(s, "editMessageText", p)?;
-    let mut m = editable(s, chat, id)?;
+    let target = edit_target(s, "editMessageText", p)?;
+    let held = match target {
+        Edited::Held(chat, id) => Some((chat, id, editable(s, chat, id)?)),
+        Edited::Inline => None,
+    };
     let body = text(&p["text"]).unwrap_or_default();
     if body.trim().is_empty() {
         return Err(s.invalid("editMessageText", "text_empty", "an empty text"));
@@ -2611,41 +3041,461 @@ fn edit_text(s: &mut Store, p: &Map<String, Value>) -> Outcome {
         let why = format!("a text of {} UTF-16 units", utf16_len(&body));
         return Err(s.invalid("editMessageText", "text_too_long", &why));
     }
-    if m.get("text").is_none() {
+    let Some((chat, id, old)) = held else {
+        return Ok(json!(true));
+    };
+    if old.get("text").is_none() {
         return Err(s.refusal("no_text_to_edit"));
     }
-    if m["text"] == body {
-        return Err(s.refusal("not_modified"));
-    }
+    let mut m = old.clone();
     m["text"] = json!(body);
-    m["edit_date"] = json!(now_secs());
-    s.messages.insert((chat, id), m.clone());
-    Ok(m)
+    set_keyboard(&mut m, keyboard(p));
+    hold_edit(s, chat, id, &old, m)
 }
 
-fn edit_caption(s: &mut Store, p: &Map<String, Value>) -> Outcome {
-    let (chat, id) = target(s, "editMessageCaption", p)?;
-    let mut m = editable(s, chat, id)?;
+/// The caption `p` carries, refused over the 1024 UTF-16 units Telegram takes.
+fn edit_caption_of(s: &mut Store, method: &str, p: &Map<String, Value>) -> Result<String, Answer> {
     let caption = p.get("caption").and_then(text).unwrap_or_default();
     if utf16_len(&caption) > 1024 {
         let why = format!("a caption of {} UTF-16 units", utf16_len(&caption));
-        return Err(s.invalid("editMessageCaption", "caption_too_long", &why));
+        return Err(s.invalid(method, "caption_too_long", &why));
     }
-    if m.get("text").is_some() {
+    Ok(caption)
+}
+
+/// `m` with the caption `p` gives it (none, if empty), shown above its media as `p` says, and
+/// the keyboard `p` carries.
+fn recaptioned(mut m: Value, caption: &str, p: &Map<String, Value>) -> Value {
+    if let Some(o) = m.as_object_mut() {
+        if caption.is_empty() {
+            o.remove("caption");
+        } else {
+            o.insert("caption".into(), json!(caption));
+        }
+        if flag(p.get("show_caption_above_media")) {
+            o.insert("show_caption_above_media".into(), json!(true));
+        } else {
+            o.remove("show_caption_above_media");
+        }
+    }
+    set_keyboard(&mut m, keyboard(p));
+    m
+}
+
+fn edit_caption(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let target = edit_target(s, "editMessageCaption", p)?;
+    let held = match target {
+        Edited::Held(chat, id) => Some((chat, id, editable(s, chat, id)?)),
+        Edited::Inline => None,
+    };
+    let caption = edit_caption_of(s, "editMessageCaption", p)?;
+    let Some((chat, id, old)) = held else {
+        return Ok(json!(true));
+    };
+    if old.get("text").is_some() {
         return Err(s.refusal("no_caption_to_edit"));
     }
-    if m.get("caption").and_then(Value::as_str).unwrap_or("") == caption {
+    let m = recaptioned(old.clone(), &caption, p);
+    hold_edit(s, chat, id, &old, m)
+}
+
+/// The media of an `InputMedia` `input` held as the file it names: its type, and the object a
+/// message holds it as, a part referred to as `attach://<name>` kept under a minted id.
+fn edit_media_item(
+    s: &mut Store,
+    method: &str,
+    input: &Value,
+    files: &[SeenFile],
+) -> Result<(String, Value), Answer> {
+    let input = structured(input);
+    if !input.is_object() {
+        return Err(s.malformed(method, "media is not an object"));
+    }
+    media_item(s, method, &input, files)
+}
+
+/// `m` with the media `kind` and `object` in place of the one it held, and the caption of the
+/// `input` that brought them, as Telegram takes it.
+fn remedia(mut m: Value, kind: &str, object: Value, input: &Value) -> Value {
+    if let Some(o) = m.as_object_mut() {
+        for own in MEDIA_KINDS {
+            o.remove(*own);
+        }
+        o.remove("caption");
+        o.remove("show_caption_above_media");
+        if let Some(caption) = input["caption"].as_str().filter(|c| !c.is_empty()) {
+            o.insert("caption".into(), json!(caption));
+        }
+        if input["show_caption_above_media"] == true {
+            o.insert("show_caption_above_media".into(), json!(true));
+        }
+        o.insert(kind.into(), object);
+    }
+    m
+}
+
+fn edit_media(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let target = edit_target(s, "editMessageMedia", p)?;
+    let held = match target {
+        Edited::Held(chat, id) => Some((chat, id, editable(s, chat, id)?)),
+        Edited::Inline => None,
+    };
+    let input = structured(&p["media"]);
+    if utf16_len(input["caption"].as_str().unwrap_or("")) > 1024 {
+        return Err(s.invalid(
+            "editMessageMedia",
+            "caption_too_long",
+            "a caption over 1024",
+        ));
+    }
+    let (kind, object) = edit_media_item(s, "editMessageMedia", &input, files)?;
+    let Some((chat, id, old)) = held else {
+        return Ok(json!(true));
+    };
+    if !MEDIA_KINDS.iter().any(|k| old.get(*k).is_some()) {
+        return Err(s.refusal("no_media_to_edit"));
+    }
+    let mut m = remedia(old.clone(), &kind, object, &input);
+    set_keyboard(&mut m, keyboard(p));
+    hold_edit(s, chat, id, &old, m)
+}
+
+/// The live location of the message `m`, or `None` if it holds none, or one that was stopped.
+fn live_location(m: &Value) -> Option<&Value> {
+    Some(&m["location"]).filter(|l| l["live_period"].is_number() && m.get("venue").is_none())
+}
+
+fn edit_live_location(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let target = edit_target(s, "editMessageLiveLocation", p)?;
+    let held = match target {
+        Edited::Held(chat, id) => Some((chat, id, editable(s, chat, id)?)),
+        Edited::Inline => None,
+    };
+    let location = location_of(s, "editMessageLiveLocation", p)?;
+    let Some((chat, id, old)) = held else {
+        return Ok(json!(true));
+    };
+    let Some(live) = live_location(&old) else {
+        return Err(s.refusal("cant_be_edited"));
+    };
+    // What the edit does not say stays: the period, the accuracy, the heading and the radius.
+    let mut new = live.clone();
+    for (field, value) in location.as_object().into_iter().flatten() {
+        new[field.as_str()] = value.clone();
+    }
+    let mut m = old.clone();
+    m["location"] = new;
+    set_keyboard(&mut m, keyboard(p));
+    hold_edit(s, chat, id, &old, m)
+}
+
+fn stop_live_location(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let target = edit_target(s, "stopMessageLiveLocation", p)?;
+    let held = match target {
+        Edited::Held(chat, id) => Some((chat, id, editable(s, chat, id)?)),
+        Edited::Inline => None,
+    };
+    let Some((chat, id, old)) = held else {
+        return Ok(json!(true));
+    };
+    if live_location(&old).is_none() {
+        return Err(s.refusal("live_location_not_found"));
+    }
+    let mut m = old.clone();
+    if let Some(o) = m["location"].as_object_mut() {
+        o.remove("live_period");
+    }
+    set_keyboard(&mut m, keyboard(p));
+    hold_edit(s, chat, id, &old, m)
+}
+
+fn edit_checklist(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let (chat, id) = target(s, "editMessageChecklist", p)?;
+    let old = editable(s, chat, id)?;
+    let checklist = checklist_of(s, "editMessageChecklist", &p["checklist"])?;
+    if old.get("checklist").is_none() {
+        return Err(s.refusal("cant_be_edited"));
+    }
+    let mut m = old.clone();
+    m["checklist"] = checklist;
+    set_keyboard(&mut m, keyboard(p));
+    hold_edit(s, chat, id, &old, m)
+}
+
+/// Change the data of `widget` as `p` says: a `public_data` or a `chat_data` given replaces it,
+/// an empty one removes it, one left out leaves it.
+fn change_widget_data(widget: &mut Value, p: &Map<String, Value>) {
+    for field in ["public_data", "chat_data"] {
+        match p.get(field).and_then(text) {
+            Some(data) if data.is_empty() => {
+                if let Some(o) = widget.as_object_mut() {
+                    o.remove(field);
+                }
+            }
+            Some(data) => widget[field] = json!(data),
+            None => {}
+        }
+    }
+}
+
+fn edit_widget_data(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let target = edit_target(s, "editMessageWidgetData", p)?;
+    let Edited::Held(chat, id) = target else {
+        return Ok(json!(true));
+    };
+    let mut m = editable(s, chat, id)?;
+    if !m["widget"].is_object() {
+        return Err(s.refusal("cant_be_edited"));
+    }
+    change_widget_data(&mut m["widget"], p);
+    // The public data of a shared widget is the widget's, wherever it was sent.
+    if let (Some(widget), Some(public)) = (m["widget"]["id"].as_str(), p.get("public_data")) {
+        let public = Map::from_iter([("public_data".to_string(), public.clone())]);
+        let widget = widget.to_string();
+        if let Some(held) = s.widgets.get_mut(&widget) {
+            change_widget_data(held, &public);
+        }
+        for other in s.messages.values_mut() {
+            if other["widget"]["id"] == widget.as_str() {
+                change_widget_data(&mut other["widget"], &public);
+            }
+        }
+    }
+    s.messages.insert((chat, id), m);
+    Ok(s.template("editMessageWidgetData"))
+}
+
+fn edit_shared_widget_data(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let id = p.get("widget_id").and_then(text).unwrap_or_default();
+    if !s.widgets.contains_key(&id) {
+        return Err(s.refusal("widget_not_found"));
+    }
+    let public = Map::from_iter([("public_data".to_string(), p["public_data"].clone())]);
+    if let Some(widget) = s.widgets.get_mut(&id) {
+        change_widget_data(widget, &public);
+    }
+    for m in s.messages.values_mut() {
+        if m["widget"]["id"] == id.as_str() {
+            change_widget_data(&mut m["widget"], &public);
+        }
+    }
+    Ok(s.template("editSharedWidgetData"))
+}
+
+fn edit_reply_markup(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let target = edit_target(s, "editMessageReplyMarkup", p)?;
+    let Edited::Held(chat, id) = target else {
+        return Ok(json!(true));
+    };
+    let old = editable(s, chat, id)?;
+    let mut m = old.clone();
+    set_keyboard(&mut m, keyboard(p));
+    hold_edit(s, chat, id, &old, m)
+}
+
+/// Close the poll of the message the bot sent, which `reply_markup` may give a new keyboard,
+/// and answer the closed `Poll`.
+fn stop_poll(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let (chat, id) = target(s, "stopPoll", p)?;
+    let Some(old) = s.messages.get(&(chat, id)).cloned() else {
+        return Err(s.refusal("poll_not_found"));
+    };
+    if old["from"]["id"] != BOT_ID || !old["poll"].is_object() {
+        return Err(s.refusal("poll_not_found"));
+    }
+    if old["poll"]["is_closed"] == true {
+        return Err(s.refusal("poll_closed"));
+    }
+    let mut m = old.clone();
+    m["poll"]["is_closed"] = json!(true);
+    set_keyboard(&mut m, keyboard(p));
+    let poll = m["poll"].clone();
+    hold_edit(s, chat, id, &old, m)?;
+    Ok(poll)
+}
+
+/// The ephemeral message `p` names by its chat, its receiver and its id.
+fn ephemeral_target(
+    s: &mut Store,
+    method: &str,
+    p: &Map<String, Value>,
+) -> Result<(i64, i64, i64), Answer> {
+    let chat = s.chat(&p["chat_id"])?;
+    let (Some(receiver), Some(id)) = (
+        p.get("receiver_user_id").and_then(int),
+        p.get("ephemeral_message_id").and_then(int),
+    ) else {
+        return Err(s.malformed(
+            method,
+            "receiver_user_id and ephemeral_message_id are not integers",
+        ));
+    };
+    if !s.ephemeral.contains_key(&(chat, receiver, id)) {
+        return Err(s.refusal("ephemeral_not_found"));
+    }
+    Ok((chat, receiver, id))
+}
+
+/// Edit an ephemeral message, as the same edit of a message of the chat does: its text, its
+/// media, its caption or its keyboard. The fake holds what Telegram would show the receiver.
+fn edit_ephemeral(
+    s: &mut Store,
+    method: &str,
+    p: &Map<String, Value>,
+    files: &[SeenFile],
+) -> Outcome {
+    let key = ephemeral_target(s, method, p)?;
+    let old = s.ephemeral[&key].clone();
+    let mut m = old.clone();
+    match method {
+        "editEphemeralMessageText" => {
+            let body = text(&p["text"]).unwrap_or_default();
+            if body.trim().is_empty() {
+                return Err(s.invalid(method, "text_empty", "an empty text"));
+            }
+            if utf16_len(&body) > 4096 {
+                let why = format!("a text of {} UTF-16 units", utf16_len(&body));
+                return Err(s.invalid(method, "text_too_long", &why));
+            }
+            if old.get("text").is_none() {
+                return Err(s.refusal("no_text_to_edit"));
+            }
+            m["text"] = json!(body);
+            set_keyboard(&mut m, keyboard(p));
+        }
+        "editEphemeralMessageMedia" => {
+            let input = structured(&p["media"]);
+            if utf16_len(input["caption"].as_str().unwrap_or("")) > 1024 {
+                return Err(s.invalid(method, "caption_too_long", "a caption over 1024"));
+            }
+            let (kind, object) = edit_media_item(s, method, &input, files)?;
+            if !MEDIA_KINDS.iter().any(|k| old.get(*k).is_some()) {
+                return Err(s.refusal("no_media_to_edit"));
+            }
+            m = remedia(m, &kind, object, &input);
+            set_keyboard(&mut m, keyboard(p));
+        }
+        "editEphemeralMessageCaption" => {
+            let caption = edit_caption_of(s, method, p)?;
+            if old.get("text").is_some() {
+                return Err(s.refusal("no_caption_to_edit"));
+            }
+            m = recaptioned(m, &caption, p);
+        }
+        _ => set_keyboard(&mut m, keyboard(p)),
+    }
+    if old == m {
         return Err(s.refusal("not_modified"));
     }
-    match m.as_object_mut() {
-        Some(o) if caption.is_empty() => {
-            o.remove("caption");
-        }
-        _ => m["caption"] = json!(caption),
-    }
     m["edit_date"] = json!(now_secs());
-    s.messages.insert((chat, id), m.clone());
-    Ok(m)
+    s.ephemeral.insert(key, m);
+    Ok(s.template(method))
+}
+
+fn delete_ephemeral(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let key = ephemeral_target(s, "deleteEphemeralMessage", p)?;
+    s.ephemeral.remove(&key);
+    Ok(s.template("deleteEphemeralMessage"))
+}
+
+/// Approve or decline the suggested post of a message the fake holds.
+fn review_suggested_post(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let (chat, id) = target(s, method, p)?;
+    if !s.messages.contains_key(&(chat, id)) {
+        return Err(s.refusal("message_not_found"));
+    }
+    Ok(s.template(method))
+}
+
+/// Delete the 1-100 messages `message_ids` names that the fake holds; one it does not hold is
+/// skipped, and none held is Telegram's refusal. A dice in a private chat is not deleted within
+/// a day of being sent, which refuses the whole call.
+fn delete_messages(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let ids = message_ids(s, "deleteMessages", p)?;
+    if ids.len() > 100 {
+        return Err(s.refusal("delete_too_many"));
+    }
+    let held: Vec<i64> = ids
+        .into_iter()
+        .filter(|id| s.messages.contains_key(&(chat, *id)))
+        .collect();
+    if held.is_empty() {
+        return Err(s.refusal("delete_not_found"));
+    }
+    let private = s.chats[&chat]["type"] == "private";
+    let fresh = |m: &Value| {
+        m["date"]
+            .as_i64()
+            .is_some_and(|d| now_secs() - d < 24 * 60 * 60)
+    };
+    if private
+        && held.iter().any(|id| {
+            s.messages[&(chat, *id)].get("dice").is_some() && fresh(&s.messages[&(chat, *id)])
+        })
+    {
+        return Err(s.refusal("cant_be_deleted"));
+    }
+    for id in held {
+        s.messages.remove(&(chat, id));
+    }
+    Ok(s.template("deleteMessages"))
+}
+
+fn delete_message_reaction(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let (chat, id) = target(s, "deleteMessageReaction", p)?;
+    if !s.messages.contains_key(&(chat, id)) {
+        return Err(s.refusal("react_not_found"));
+    }
+    s.reactions.remove(&(chat, id));
+    s.big.remove(&(chat, id));
+    Ok(s.template("deleteMessageReaction"))
+}
+
+fn delete_all_message_reactions(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    s.reactions.retain(|(c, _), _| *c != chat);
+    s.big.retain(|(c, _), _| *c != chat);
+    Ok(s.template("deleteAllMessageReactions"))
+}
+
+/// Answer a query the fake issued and has not had answered, and hold the answer. Any other id,
+/// and a second answer, is Telegram's refusal. An answer to a guest query is the inline message
+/// it sent.
+fn answer_query(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let (field, guest) = match method {
+        "answerCallbackQuery" => ("callback_query_id", false),
+        "answerWidgetQuery" => ("widget_query_id", false),
+        _ => ("guest_query_id", true),
+    };
+    let id = p.get(field).and_then(text).unwrap_or_default();
+    if guest {
+        let result = structured(&p["result"]);
+        if !result.is_object() || result["type"].as_str().is_none() {
+            return Err(s.malformed(method, "result is not an InlineQueryResult"));
+        }
+    }
+    let queries = match method {
+        "answerCallbackQuery" => &mut s.callbacks,
+        "answerWidgetQuery" => &mut s.widget_queries,
+        _ => &mut s.guest_queries,
+    };
+    match queries.get_mut(&id) {
+        Some(query) if query.answer.is_none() => {
+            let mut answer = Value::Object(p.clone());
+            if guest {
+                answer["result"] = structured(&p["result"]);
+            }
+            query.answer = Some(answer);
+        }
+        _ => return Err(s.refusal("query_too_old")),
+    }
+    let mut result = s.template(method);
+    if guest {
+        s.minted += 1;
+        result["inline_message_id"] = json!(format!("AgAAAFgqBwDu{:06}", s.minted));
+    }
+    Ok(result)
 }
 
 /// A valid PNG of one black pixel that also holds every byte value: a private ancillary

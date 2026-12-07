@@ -30,6 +30,11 @@
 //!   gone once the message is done, and the daemon drains clean.
 //! - The **per-call** leg runs an interval service that sends a text and edits the message it
 //!   got back, as the `telegram.Bot` its config writes: the plugin has no settings file.
+//! - The **keyboard** leg runs a service that asks for `Message` and `Callback_Query`: its run
+//!   replies with an inline keyboard of two rows (two callback buttons, one URL button); a
+//!   button pressed on the fake starts a run that answers the query by its id
+//!   (`answer_callback_query`, with an alert) and takes the keyboard off the message
+//!   (`edit_message_reply_markup`), which the fake holds with no keyboard left.
 //! - The **validate** legs hold `afk validate` to a `service(telegram)` that writes every
 //!   setting and whose slots call every action with the parameters of each kind (an enum, a
 //!   struct, a list, a file path, a file id, a URL), to refusing one without `token` or
@@ -1114,6 +1119,139 @@ fn per_call_leg_an_interval_service_sends_and_edits_as_the_bot_it_passes() {
     drain(daemon, &fake);
 }
 
+/// The text of the answer the keyboard leg's run gives the pressed button.
+const ANSWER: &str = "デプロイ queued — see the log";
+
+/// The keyboard leg's service: it asks for `Message` and `Callback_Query`. Its run replies to a
+/// message with a keyboard of two rows — two callback buttons, then one that opens a URL — and
+/// writes the id of the reply to `sent.txt`; given a pressed button, it answers the query with
+/// an alert and takes the keyboard off the message the button was on. Every action is checked for
+/// its error.
+fn keyboard_service(home: &Path, base_url: &str) -> String {
+    format!(
+        r##"import "afkd"
+import "std:int"
+import "@afkd/telegram"
+
+ops :: service(telegram) {{
+  token           "{TOKEN}"
+  chats           "{GROUP}", "{PRIVATE}"
+  allowed_updates Message, Callback_Query
+  base_url        "{base_url}"
+  every           1s
+  keep_runs       Always
+  work_dir        "{home}"
+
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {{
+    message := update.message
+    if message != nil {{
+      match telegram.send_message(
+        bot,
+        chat_id="#{{int.to_str(message.chat.id)}}",
+        text="Deploy to staging? — デプロイ",
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [
+            [
+              telegram.InlineKeyboardButton{{ text: "Yes", callback_data: "deploy:yes" }},
+              telegram.InlineKeyboardButton{{ text: "No", callback_data: "deploy:no" }},
+            ],
+            [ telegram.InlineKeyboardButton{{ text: "Log", url: "https://example.com/log" }} ],
+          ],
+        }},
+      ) {{
+        Ok(sent) => {{
+          $ echo #{{int.to_str(sent.message_id)}} > sent.txt
+        }}
+        Err(e) => fail("telegram.send_message: #{{e.message}}")
+      }}
+    }}
+    pressed := update.callback_query
+    if pressed != nil {{
+      match telegram.answer_callback_query(bot, callback_query_id=pressed.id, text="{ANSWER}", show_alert=true) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.answer_callback_query: #{{e.message}}")
+      }}
+      held := pressed.message
+      if held != nil {{
+        match telegram.edit_message_reply_markup(bot, chat_id="#{{int.to_str(held.chat.id)}}", message_id=held.message_id) {{
+          Ok(_) => {{ }}
+          Err(e) => fail("telegram.edit_message_reply_markup: #{{e.message}}")
+        }}
+      }}
+    }}
+  }}
+}}
+"##,
+        home = home.display()
+    )
+}
+
+/// A reply with a two-row inline keyboard is pressed on a real daemon: the press starts a run
+/// that answers the query by its id, with an alert, and takes the keyboard off the message.
+#[test]
+fn keyboard_leg_a_two_row_keyboard_is_pressed_and_answered_on_a_real_daemon() {
+    let home = installed();
+    let home = home.path();
+    let fake = FakeTelegram::start();
+    fake.deliver(recorded(GROUP, MESSAGE));
+    write_config(home, &keyboard_service(home, fake.base_url()));
+    let (code, report) = validate(home);
+    assert_eq!(code, Some(0), "the service validates:\n{report}");
+
+    let daemon = spawn_headless_streaming(home, &[]);
+    wait_for(
+        home,
+        &fake,
+        &daemon,
+        "the run replied with a keyboard",
+        || home.join("sent.txt").exists(),
+    );
+    let sent: i64 = read(&home.join("sent.txt"))
+        .trim()
+        .parse()
+        .expect("the reply's id");
+    let keyboard = fake.message(GROUP, sent).expect("the reply is held")["reply_markup"]
+        ["inline_keyboard"]
+        .clone();
+    assert_eq!(
+        keyboard,
+        json!([
+            [
+                {"text": "Yes", "callback_data": "deploy:yes"},
+                {"text": "No", "callback_data": "deploy:no"},
+            ],
+            [{"text": "Log", "url": "https://example.com/log"}],
+        ]),
+        "the reply carries both rows"
+    );
+
+    let query = fake.press(GROUP, sent, PRIVATE, "deploy:yes");
+    wait_for(home, &fake, &daemon, "the run answered the query", || {
+        fake.callback_answer(&query).is_some()
+    });
+    let answer = fake.callback_answer(&query).expect("the answer");
+    assert_eq!(answer["text"], ANSWER);
+    assert_eq!(answer["show_alert"], true);
+    wait_for(
+        home,
+        &fake,
+        &daemon,
+        "the run took the keyboard off",
+        || {
+            fake.message(GROUP, sent)
+                .is_some_and(|m| m["reply_markup"].is_null())
+        },
+    );
+    assert_eq!(fake.calls("answerCallbackQuery").len(), 1);
+    assert_eq!(fake.calls("editMessageReplyMarkup").len(), 1);
+    assert_eq!(
+        run_dirs(home, "ops").len(),
+        2,
+        "one run for the message and one for the press"
+    );
+    drain(daemon, &fake);
+}
+
 /// A config that writes every setting the kind declares and afkd's own claim keys, whose
 /// four slots call every action with every named parameter, each checked for its error,
 /// validates: afkd types every call, and every returning action's result, against the
@@ -1783,6 +1921,273 @@ ops :: service(telegram) {{
       ) {{
         Ok() => {{ }}
         Err(e) => fail("telegram.set_user_emoji_status: #{{e.message}}")
+      }}
+      match telegram.edit_message_caption(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_id=message.message_id,
+        caption="*edited* — 編集",
+        parse_mode=Markdown_V2,
+        caption_entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 4 }} ],
+        show_caption_above_media=true,
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.edit_message_caption: #{{e.message}}")
+      }}
+      match telegram.edit_message_caption(BOT, inline_message_id="AgAAAFgqBwDu7PQ", caption="inline") {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.edit_message_caption: #{{e.message}}")
+      }}
+      match telegram.edit_message_media(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_id=message.message_id,
+        media=telegram.InputMedia{{
+          type: Video,
+          media: "/srv/acme/widgets/new.mp4",
+          thumbnail: "/srv/acme/widgets/thumb.jpg",
+          cover: "AgACAgQAAxkBAAISZ2cvPhoto_x",
+          start_timestamp: 2,
+          width: 640,
+          height: 360,
+          duration: 4,
+          supports_streaming: true,
+          caption: "new — ny",
+          parse_mode: Html,
+          caption_entities: [ telegram.MessageEntity{{ type: Italic, offset: 0, length: 3 }} ],
+          show_caption_above_media: true,
+          has_spoiler: true,
+        }},
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.edit_message_media: #{{e.message}}")
+      }}
+      match telegram.edit_message_live_location(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_id=message.message_id,
+        latitude=59.3275,
+        longitude=18.0541,
+        live_period=1800,
+        horizontal_accuracy=12.5,
+        heading=90,
+        proximity_alert_radius=50,
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Stop", callback_data: "stop" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.edit_message_live_location: #{{e.message}}")
+      }}
+      match telegram.stop_message_live_location(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_id=message.message_id,
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Again", callback_data: "again" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.stop_message_live_location: #{{e.message}}")
+      }}
+      match telegram.edit_message_checklist(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_id=message.message_id,
+        checklist=telegram.InputChecklist{{
+          title: "Release 2",
+          parse_mode: Html,
+          title_entities: [ telegram.MessageEntity{{ type: Bold, offset: 0, length: 3 }} ],
+          tasks: [
+            telegram.InputChecklistTask{{ id: 1, text: "tag", parse_mode: Html }},
+            telegram.InputChecklistTask{{
+              id: 2,
+              text: "push",
+              text_entities: [ telegram.MessageEntity{{ type: Bold, offset: 0, length: 2 }} ],
+            }},
+          ],
+          others_can_add_tasks: true,
+          others_can_mark_tasks_as_done: false,
+        }},
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(edited) => {{
+          $ echo #{{int.to_str(edited.message_id)}}
+        }}
+        Err(e) => fail("telegram.edit_message_checklist: #{{e.message}}")
+      }}
+      match telegram.edit_message_widget_data(
+        BOT,
+        chat_id=chat,
+        message_id=message.message_id,
+        public_data="{{}}",
+        chat_data="{{}}",
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.edit_message_widget_data: #{{e.message}}")
+      }}
+      match telegram.edit_shared_widget_data(BOT, widget_id="shw-1", public_data="{{}}", cache_time=60) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.edit_shared_widget_data: #{{e.message}}")
+      }}
+      match telegram.edit_message_reply_markup(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_id=message.message_id,
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Done", callback_data: "done" }} ] ],
+        }},
+      ) {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.edit_message_reply_markup: #{{e.message}}")
+      }}
+      match telegram.stop_poll(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_id=message.message_id,
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Results", callback_data: "results" }} ] ],
+        }},
+      ) {{
+        Ok(poll) => {{
+          $ echo #{{poll.id}} #{{poll.question}}
+        }}
+        Err(e) => fail("telegram.stop_poll: #{{e.message}}")
+      }}
+      match telegram.edit_ephemeral_message_text(
+        BOT,
+        chat_id=chat,
+        receiver_user_id=111111111,
+        ephemeral_message_id=1,
+        text="*edited* for Anna",
+        parse_mode=Markdown_V2,
+        entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 3 }} ],
+        link_preview_options=telegram.LinkPreviewOptions{{ is_disabled: true }},
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Ok", callback_data: "ok" }} ] ],
+        }},
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.edit_ephemeral_message_text: #{{e.message}}")
+      }}
+      match telegram.edit_ephemeral_message_media(
+        BOT,
+        chat_id=chat,
+        receiver_user_id=111111111,
+        ephemeral_message_id=1,
+        media=telegram.InputMedia{{ type: Photo, media: "/srv/acme/widgets/new.png", caption: "a new picture" }},
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Ok", callback_data: "ok" }} ] ],
+        }},
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.edit_ephemeral_message_media: #{{e.message}}")
+      }}
+      match telegram.edit_ephemeral_message_caption(
+        BOT,
+        chat_id=chat,
+        receiver_user_id=111111111,
+        ephemeral_message_id=1,
+        caption="*the dashboard*, now",
+        parse_mode=Markdown_V2,
+        caption_entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 3 }} ],
+        show_caption_above_media=true,
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Ok", callback_data: "ok" }} ] ],
+        }},
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.edit_ephemeral_message_caption: #{{e.message}}")
+      }}
+      match telegram.edit_ephemeral_message_reply_markup(
+        BOT,
+        chat_id=chat,
+        receiver_user_id=111111111,
+        ephemeral_message_id=1,
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Later", callback_data: "later" }} ] ],
+        }},
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.edit_ephemeral_message_reply_markup: #{{e.message}}")
+      }}
+      match telegram.approve_suggested_post(BOT, chat_id=message.chat.id, message_id=message.message_id, send_date=1794300000) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.approve_suggested_post: #{{e.message}}")
+      }}
+      match telegram.decline_suggested_post(BOT, chat_id=message.chat.id, message_id=message.message_id, comment="not this week") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.decline_suggested_post: #{{e.message}}")
+      }}
+      match telegram.delete_messages(BOT, chat_id=chat, message_ids=[ message.message_id, 4712 ]) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_messages: #{{e.message}}")
+      }}
+      match telegram.delete_ephemeral_message(BOT, chat_id=chat, receiver_user_id=111111111, ephemeral_message_id=1) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_ephemeral_message: #{{e.message}}")
+      }}
+      match telegram.delete_message_reaction(BOT, chat_id=chat, message_id=message.message_id, user_id=111111111, actor_chat_id=message.chat.id) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_message_reaction: #{{e.message}}")
+      }}
+      match telegram.delete_all_message_reactions(BOT, chat_id=chat, user_id=111111111, actor_chat_id=message.chat.id) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_all_message_reactions: #{{e.message}}")
+      }}
+      match telegram.answer_callback_query(
+        BOT,
+        callback_query_id="4382918347561029384",
+        text="Deploying …",
+        show_alert=true,
+        url="https://t.me/afkd_drift_bot?start=deploy",
+        cache_time=30,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.answer_callback_query: #{{e.message}}")
+      }}
+      match telegram.answer_widget_query(BOT, widget_query_id="wq-1", data="{{}}") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.answer_widget_query: #{{e.message}}")
+      }}
+      match telegram.answer_guest_query(
+        BOT,
+        guest_query_id="gq-77",
+        result=telegram.InlineQueryResult{{
+          type: Article,
+          id: "r-1",
+          title: "Deployed",
+          description: "all green",
+          input_message_content: telegram.InputMessageContent{{
+            message_text: "*deployed*",
+            parse_mode: Markdown_V2,
+            entities: [ telegram.MessageEntity{{ type: Bold, offset: 0, length: 3 }} ],
+            link_preview_options: telegram.LinkPreviewOptions{{ is_disabled: true }},
+          }},
+          reply_markup: telegram.InlineKeyboardMarkup{{
+            inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Log", url: "https://example.com/log" }} ] ],
+          }},
+        }},
+      ) {{
+        Ok(answered) => {{
+          $ echo #{{answered.inline_message_id}}
+        }}
+        Err(e) => fail("telegram.answer_guest_query: #{{e.message}}")
       }}
       match telegram.get_me(BOT) {{
         Ok(me) => {{

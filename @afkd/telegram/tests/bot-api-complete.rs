@@ -1469,6 +1469,47 @@ fn the_rules_give_what_the_brief_names() {
     assert!(want.enums["UpdateType"].contains(&"Edited_Message".to_string()));
     assert!(want.enums["MessageEntityType"].contains(&"Bot_Command".to_string()));
     assert!(!want.enums.contains_key("InputFile"));
+    // The editing, deleting and answering actions, by their shapes.
+    let man = read_manifest(MANIFEST);
+    let action = |name: &str| {
+        man.actions
+            .iter()
+            .find(|a| a.name == name)
+            .unwrap_or_else(|| panic!("no action `{name}`"))
+    };
+    let param = |name: &str, p: &str| {
+        action(name)
+            .params
+            .iter()
+            .find(|q| q.name == p)
+            .unwrap_or_else(|| panic!("no parameter `{name}.{p}`"))
+    };
+    assert_eq!(param("edit_message_media", "media").ty, "InputMedia");
+    assert!(param("edit_message_media", "media").required);
+    assert_eq!(param("delete_messages", "message_ids").ty, "list[int]");
+    assert_eq!(
+        param("answer_guest_query", "result").ty,
+        "InlineQueryResult"
+    );
+    assert_eq!(
+        param("edit_ephemeral_message_text", "receiver_user_id").ty,
+        "int"
+    );
+    assert_eq!(
+        action("edit_message_reply_markup").returns.as_deref(),
+        Some("Message?")
+    );
+    assert_eq!(
+        action("edit_message_checklist").returns.as_deref(),
+        Some("Message")
+    );
+    assert_eq!(action("stop_poll").returns.as_deref(), Some("Poll"));
+    assert_eq!(
+        action("answer_guest_query").returns.as_deref(),
+        Some("SentGuestMessage")
+    );
+    assert_eq!(action("answer_callback_query").returns, None);
+    assert_eq!(action("delete_ephemeral_message").returns, None);
 }
 
 #[test]

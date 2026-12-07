@@ -208,3 +208,44 @@ fn attach_is_held_for_every_method() {
     assert_eq!(invalid.len(), 1, "{invalid:?}");
     assert!(invalid[0].starts_with("getMe: "), "{invalid:?}");
 }
+
+/// An edit names its message by `chat_id` with `message_id`, or by `inline_message_id`: one that
+/// names neither is recorded as invalid, and an inline one is answered `true`.
+#[test]
+fn an_edit_names_its_message_one_way_or_the_other() {
+    let fake = FakeTelegram::start();
+    let json = "application/json";
+    let (status, answer) = post(
+        &fake,
+        "editMessageReplyMarkup",
+        json,
+        json!({"chat_id": GROUP.to_string()}).to_string().as_bytes(),
+    );
+    assert_eq!((status, &answer["ok"]), (400, &json!(false)), "{answer}");
+    let invalid = fake.invalid_requests();
+    assert_eq!(invalid.len(), 1, "{invalid:?}");
+    assert!(
+        invalid[0].starts_with("editMessageReplyMarkup: "),
+        "{invalid:?}"
+    );
+
+    let (status, answer) = post(
+        &fake,
+        "editMessageReplyMarkup",
+        json,
+        json!({"inline_message_id": "AgAAAFgqBwDu7PQ"})
+            .to_string()
+            .as_bytes(),
+    );
+    assert_eq!((status, answer), (200, json!({"ok": true, "result": true})));
+    assert_eq!(fake.invalid_requests().len(), 1);
+}
+
+/// Pressing a button the held message's keyboard does not have is a mistake of the test.
+#[test]
+#[should_panic(expected = "has no button with the callback_data `nope`")]
+fn pressing_a_button_the_keyboard_lacks_panics() {
+    let fake = FakeTelegram::start();
+    fake.deliver(common::fake::recorded(GROUP, 4711));
+    fake.press(GROUP, 4711, 111_111_111, "nope");
+}
