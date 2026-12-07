@@ -1,5 +1,5 @@
 name = "@afkd/telegram"
-version = "0.9.0"
+version = "0.10.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -15044,6 +15044,95 @@ returns = "File"
   required = true
 
 [[action]]
+name = "answer_callback_query"
+doc = "Use this method to send answers to callback queries sent from inline keyboards o"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "callback_query_id"
+  doc = "Unique identifier for the query to be answered"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "text"
+  doc = "Text of the notification"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "show_alert"
+  doc = "If True, an alert will be shown by the client instead of a notification at the t"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "url"
+  doc = "URL that will be opened by the user's client"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "cache_time"
+  doc = "The maximum amount of time in seconds that the result of the callback query may"
+  type = "int"
+  named_only = true
+
+[[action]]
+name = "answer_widget_query"
+doc = "Use this method to send an answer to a query from a widget"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "widget_query_id"
+  doc = "Unique identifier for the query to be answered"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "data"
+  doc = "Data to be returned to the widget, 0-1024 bytes"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "answer_guest_query"
+doc = "Use this method to reply to a received guest message"
+returns = "SentGuestMessage"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "guest_query_id"
+  doc = "Unique identifier for the query to be answered"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "result"
+  doc = "A JSON-serialized object describing the message to be sent"
+  type = "InlineQueryResult"
+  named_only = true
+  required = true
+
+[[action]]
 name = "edit_message_text"
 doc = "Use this method to edit text, rich and game messages"
 returns = "Message?"
@@ -15115,6 +15204,701 @@ returns = "Message?"
   named_only = true
 
 [[action]]
+name = "edit_message_caption"
+doc = "Use this method to edit captions of messages"
+returns = "Message?"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message to b"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "inline_message_id"
+  doc = "Required if chat_id and message_id are not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "New caption of the message, 0-1024 characters after entities parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the message caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "show_caption_above_media"
+  doc = "Pass True if the caption must be shown above the message media"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for an inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "edit_message_media"
+doc = "Use this method to edit animation, audio, document, live photo, photo, or video"
+returns = "Message?"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message to b"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "inline_message_id"
+  doc = "Required if chat_id and message_id are not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "media"
+  doc = "A JSON-serialized object for the new media content of the message"
+  type = "InputMedia"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for a new inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "edit_message_live_location"
+doc = "Use this method to edit live location messages"
+returns = "Message?"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message to b"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "inline_message_id"
+  doc = "Required if chat_id and message_id are not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "latitude"
+  doc = "Latitude of new location"
+  type = "float"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "longitude"
+  doc = "Longitude of new location"
+  type = "float"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "live_period"
+  doc = "New period in seconds during which the location can be updated, starting from th"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "horizontal_accuracy"
+  doc = "The radius of uncertainty for the location, measured in meters"
+  type = "float"
+  named_only = true
+
+  [[action.param]]
+  name = "heading"
+  doc = "Direction in which the user is moving, in degrees"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "proximity_alert_radius"
+  doc = "The maximum distance for proximity alerts about approaching another chat member"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for a new inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "stop_message_live_location"
+doc = "Use this method to stop updating a live location message before live_period expi"
+returns = "Message?"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message to b"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "inline_message_id"
+  doc = "Required if chat_id and message_id are not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for a new inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "edit_message_checklist"
+doc = "Use this method to edit a checklist on behalf of a connected business account"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message to b"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot in the forma"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Unique identifier for the target message"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "checklist"
+  doc = "A JSON-serialized object for the new checklist"
+  type = "InputChecklist"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for the new inline keyboard for the message"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "edit_message_widget_data"
+doc = "Use this method to edit data of a widget in a message sent by the bot or via the"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "inline_message_id"
+  doc = "Required if chat_id and message_id are not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "public_data"
+  doc = "New public data of the widget, 0-1024 bytes"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_data"
+  doc = "New data of the widget, which is specific to the message, 0-1024 bytes"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "edit_shared_widget_data"
+doc = "Use this method to edit public data of a shared widget created by the bot"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "widget_id"
+  doc = "Unique identifier of the shared widget"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "public_data"
+  doc = "New public data of the widget, 0-1024 bytes"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "cache_time"
+  doc = "The maximum amount of time in seconds that the public data of the widget may be"
+  type = "int"
+  named_only = true
+
+[[action]]
+name = "edit_message_reply_markup"
+doc = "Use this method to edit only the reply markup of messages"
+returns = "Message?"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message to b"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "inline_message_id"
+  doc = "Required if chat_id and message_id are not specified"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for an inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "stop_poll"
+doc = "Use this method to stop a poll which was sent by the bot"
+returns = "Poll"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message to b"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Identifier of the original message with the poll"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for a new message inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "edit_ephemeral_message_text"
+doc = "Use this method to edit an ephemeral text or rich message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "receiver_user_id"
+  doc = "Identifier of the user who received the message"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "ephemeral_message_id"
+  doc = "Identifier of the ephemeral message to edit"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "text"
+  doc = "New text of the message, 1-4096 characters after entity parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the message text"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "entities"
+  doc = "A JSON-serialized list of special entities that appear in message text, which ca"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "rich_message"
+  doc = "New rich content of the message"
+  type = "InputRichMessage"
+  named_only = true
+
+  [[action.param]]
+  name = "link_preview_options"
+  doc = "Link preview generation options for the message"
+  type = "LinkPreviewOptions"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for an inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "edit_ephemeral_message_media"
+doc = "Use this method to edit the media of an ephemeral message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "receiver_user_id"
+  doc = "Identifier of the user who received the message"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "ephemeral_message_id"
+  doc = "Identifier of the ephemeral message to edit"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "media"
+  doc = "A JSON-serialized object for the new media content of the message"
+  type = "InputMedia"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for an inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "edit_ephemeral_message_caption"
+doc = "Use this method to edit the caption of an ephemeral message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "receiver_user_id"
+  doc = "Identifier of the user who received the message"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "ephemeral_message_id"
+  doc = "Identifier of the ephemeral message to edit"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "New caption of the message, 0-1024 characters after entities parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the message caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "show_caption_above_media"
+  doc = "Pass True if the caption must be shown above the message media"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for an inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "edit_ephemeral_message_reply_markup"
+doc = "Use this method to edit only the reply markup of an ephemeral message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "receiver_user_id"
+  doc = "Identifier of the user who received the message"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "ephemeral_message_id"
+  doc = "Identifier of the ephemeral message to edit"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for an inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "approve_suggested_post"
+doc = "Use this method to approve a suggested post in a direct messages chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target direct messages chat"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Identifier of a suggested post message to approve"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "send_date"
+  doc = "Point in time (Unix timestamp) when the post is expected to be published"
+  type = "int"
+  named_only = true
+
+[[action]]
+name = "decline_suggested_post"
+doc = "Use this method to decline a suggested post in a direct messages chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target direct messages chat"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Identifier of a suggested post message to decline"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "comment"
+  doc = "Comment for the creator of the suggested post"
+  type = "str"
+  named_only = true
+
+[[action]]
 name = "delete_message"
 doc = "Use this method to delete a message, including service messages, with the follow"
 
@@ -15137,6 +15921,126 @@ doc = "Use this method to delete a message, including service messages, with the
   type = "int"
   named_only = true
   required = true
+
+[[action]]
+name = "delete_messages"
+doc = "Use this method to delete multiple messages simultaneously"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_ids"
+  doc = "A JSON-serialized list of 1-100 identifiers of messages to delete"
+  type = "list[int]"
+  named_only = true
+  required = true
+
+[[action]]
+name = "delete_ephemeral_message"
+doc = "Use this method to delete an ephemeral message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "receiver_user_id"
+  doc = "Identifier of the user who received the message"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "ephemeral_message_id"
+  doc = "Identifier of the ephemeral message to delete"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "delete_message_reaction"
+doc = "Use this method to remove a reaction from a message in a group or a supergroup c"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Identifier of the target message"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Identifier of the user whose reaction will be removed, if the reaction was added"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "actor_chat_id"
+  doc = "Identifier of the chat whose reaction will be removed, if the reaction was added"
+  type = "int"
+  named_only = true
+
+[[action]]
+name = "delete_all_message_reactions"
+doc = "Use this method to remove up to 10000 recent reactions in a group or a supergrou"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Identifier of the user whose reactions will be removed, if the reactions were ad"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "actor_chat_id"
+  doc = "Identifier of the chat whose reactions will be removed, if the reactions were ad"
+  type = "int"
+  named_only = true
 
 # The update a `service(telegram)` claims, Telegram's own `Update`: its id is the
 # update_id and its key `telegram:<bot id>/<update_id>`.

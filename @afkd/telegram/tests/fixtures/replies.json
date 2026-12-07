@@ -353,5 +353,98 @@
       ]
     }
   },
-  "setUserEmojiStatus": {"ok": true, "result": true}
+  "setUserEmojiStatus": {"ok": true, "result": true},
+  "editMessageMedia": {
+    "ok": true,
+    "result": {
+      "message_id": 4717,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218520,
+      "edit_date": 1794218720,
+      "photo": [
+        {"file_id": "AgACAgQAAxkDAAISfGcvEdit_s", "file_unique_id": "AQADy8YxG3", "file_size": 1104, "width": 90, "height": 51},
+        {"file_id": "AgACAgQAAxkDAAISfGcvEdit_x", "file_unique_id": "AQADy8YxG4", "file_size": 66710, "width": 1280, "height": 720}
+      ],
+      "caption": "the new dashboard"
+    }
+  },
+  "editMessageLiveLocation": {
+    "ok": true,
+    "result": {
+      "message_id": 4735,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218640,
+      "edit_date": 1794218740,
+      "location": {"latitude": 59.3275, "longitude": 18.0541, "live_period": 900}
+    }
+  },
+  "stopMessageLiveLocation": {
+    "ok": true,
+    "result": {
+      "message_id": 4735,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218640,
+      "edit_date": 1794218760,
+      "location": {"latitude": 59.3275, "longitude": 18.0541}
+    }
+  },
+  "editMessageChecklist": {
+    "ok": true,
+    "result": {
+      "message_id": 4739,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": 111111111, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "type": "private"},
+      "date": 1794218680,
+      "edit_date": 1794218780,
+      "checklist": {"title": "Release", "tasks": [{"id": 1, "text": "tag"}, {"id": 2, "text": "push"}]}
+    }
+  },
+  "editMessageWidgetData": {"ok": true, "result": true},
+  "editSharedWidgetData": {"ok": true, "result": true},
+  "editMessageReplyMarkup": {
+    "ok": true,
+    "result": {
+      "message_id": 4715,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218500,
+      "edit_date": 1794218800,
+      "text": "Deploy to prod?",
+      "reply_markup": {"inline_keyboard": [[{"text": "Deploy", "callback_data": "deploy:yes"}, {"text": "Cancel", "callback_data": "deploy:no"}]]}
+    }
+  },
+  "stopPoll": {
+    "ok": true,
+    "result": {
+      "id": "5195512738591481892",
+      "question": "Ship it?",
+      "options": [
+        {"persistent_id": "0", "text": "yes", "voter_count": 0},
+        {"persistent_id": "1", "text": "no", "voter_count": 0}
+      ],
+      "total_voter_count": 0,
+      "is_closed": true,
+      "is_anonymous": true,
+      "type": "regular",
+      "allows_multiple_answers": false,
+      "allows_revoting": false,
+      "members_only": false
+    }
+  },
+  "editEphemeralMessageText": {"ok": true, "result": true},
+  "editEphemeralMessageMedia": {"ok": true, "result": true},
+  "editEphemeralMessageCaption": {"ok": true, "result": true},
+  "editEphemeralMessageReplyMarkup": {"ok": true, "result": true},
+  "approveSuggestedPost": {"ok": true, "result": true},
+  "declineSuggestedPost": {"ok": true, "result": true},
+  "deleteMessages": {"ok": true, "result": true},
+  "deleteEphemeralMessage": {"ok": true, "result": true},
+  "deleteMessageReaction": {"ok": true, "result": true},
+  "deleteAllMessageReactions": {"ok": true, "result": true},
+  "answerCallbackQuery": {"ok": true, "result": true},
+  "answerWidgetQuery": {"ok": true, "result": true},
+  "answerGuestQuery": {"ok": true, "result": {"inline_message_id": "AgAAAFgqBwDu7PQ"}}
 }

@@ -1982,11 +1982,23 @@ fn edit_message_text_edits_and_gives_the_message_back() {
         })
     );
 
+    // The keyboard is on the message, as Telegram echoes it.
+    assert_eq!(
+        edited["value"]["reply_markup"]["inline_keyboard"][0][0]["url"],
+        "https://example.com/log"
+    );
+    // The same text and the same keyboard change nothing; the text alone would take the
+    // keyboard off.
     let same = act(
         &mut plugin,
         &fake,
         "edit_message_text",
-        json!({"chat_id": chat, "message_id": id, "text": "deployed ✓ — 完了"}),
+        json!({
+            "chat_id": chat, "message_id": id, "text": "deployed ✓ — 完了",
+            "reply_markup": bound("InlineKeyboardMarkup", json!({"inline_keyboard": [[
+                {"text": "Log", "url": "https://example.com/log"},
+            ]]})),
+        }),
     );
     assert!(
         same["error"]
@@ -3495,5 +3507,1367 @@ fn the_profile_of_a_user_is_read_by_offset_and_limit() {
         json!({"user_id": 424242}),
     );
     assert_eq!(unknown["ok"], false);
+    end(plugin, &fake);
+}
+
+// ---- edits, deletes and answers ----------------------------------------------------------
+
+/// An inline keyboard of one callback button, as an edit gives it.
+fn keyboard_of(text: &str, data: &str) -> Value {
+    bound(
+        "InlineKeyboardMarkup",
+        json!({"inline_keyboard": [[{"text": text, "callback_data": data}]]}),
+    )
+}
+
+/// The keyboard `keyboard_of` is, as Telegram gets it.
+fn keyboard_json(text: &str, data: &str) -> Value {
+    json!({"inline_keyboard": [[{"text": text, "callback_data": data}]]})
+}
+
+/// What a call of `action` Telegram refused with `description` comes back as.
+fn refused(action: &str, description: &str) -> Value {
+    json!({"ok": false, "error": format!(
+        "{action}: Telegram refused it (error_code 400): Bad Request: {description}"
+    )})
+}
+
+/// The description Telegram refuses an answer to a query it never issued, or one already
+/// answered, with.
+const QUERY_TOO_OLD: &str = "query is too old and response timeout expired or query ID is invalid";
+
+/// The id of an inline message, which the fake does not hold: an edit of it is answered `true`.
+const INLINE: &str = "AgAAAFgqBwDu7PQ";
+
+/// `edit_message_caption` gives the edited message, with every optional it takes, and nil for
+/// an inline message; a text has no caption to edit.
+#[test]
+fn edit_message_caption_gives_the_message_and_nil_for_an_inline_one() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("edit-caption");
+    let (path, _) = upload_png(&dir);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let photo = act(
+        &mut plugin,
+        &fake,
+        "send_photo",
+        json!({"chat_id": chat, "photo": path, "caption": "the dashboard"}),
+    );
+    let id = photo["value"]["message_id"].as_i64().unwrap();
+
+    let entities = bound(
+        "list[MessageEntity]",
+        json!([{"type": "Bold", "offset": 0, "length": 3}]),
+    );
+    let edited = act(
+        &mut plugin,
+        &fake,
+        "edit_message_caption",
+        json!({
+            "business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+            "caption": "*the dashboard*, final", "parse_mode": "Markdown_V2",
+            "caption_entities": entities, "show_caption_above_media": true,
+            "reply_markup": keyboard_of("Open", "open"),
+        }),
+    );
+    assert_eq!(edited["ok"], true, "{edited}");
+    assert_eq!(
+        sent(&fake, "editMessageCaption"),
+        json!({
+            "business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+            "caption": "*the dashboard*, final", "parse_mode": "MarkdownV2",
+            "caption_entities": [{"type": "bold", "offset": 0, "length": 3}],
+            "show_caption_above_media": true,
+            "reply_markup": keyboard_json("Open", "open"),
+        })
+    );
+    let message = &edited["value"];
+    assert_typed("Message", message);
+    assert_eq!(message["message_id"], id);
+    assert_eq!(message["caption"], "*the dashboard*, final");
+    assert_eq!(message["show_caption_above_media"], true);
+    assert_eq!(
+        message["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+        "open"
+    );
+    assert!(message["edit_date"].is_i64());
+    assert_eq!(
+        fake.message(GROUP, id).unwrap()["caption"],
+        "*the dashboard*, final"
+    );
+
+    let inline = act(
+        &mut plugin,
+        &fake,
+        "edit_message_caption",
+        json!({
+            "inline_message_id": INLINE, "caption": "inline", "parse_mode": "Html",
+            "caption_entities": entities, "show_caption_above_media": false,
+            "reply_markup": keyboard_of("Open", "open"),
+        }),
+    );
+    assert_eq!(inline, json!({"ok": true, "value": null}));
+    assert_eq!(
+        sent(&fake, "editMessageCaption"),
+        json!({
+            "inline_message_id": INLINE, "caption": "inline", "parse_mode": "HTML",
+            "caption_entities": [{"type": "bold", "offset": 0, "length": 3}],
+            "show_caption_above_media": false,
+            "reply_markup": keyboard_json("Open", "open"),
+        })
+    );
+
+    let text = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "no caption here"}),
+    );
+    let text_id = text["value"]["message_id"].as_i64().unwrap();
+    let no_caption = act(
+        &mut plugin,
+        &fake,
+        "edit_message_caption",
+        json!({"chat_id": chat, "message_id": text_id, "caption": "x"}),
+    );
+    assert_eq!(
+        no_caption,
+        refused(
+            "edit_message_caption",
+            "there is no caption in the message to edit"
+        )
+    );
+    end(plugin, &fake);
+}
+
+/// `edit_message_media` uploads a path as the part `file0` its `media` refers to as
+/// `attach://file0`, and sends a file id as JSON; an inline message gives nil.
+#[test]
+fn edit_message_media_uploads_a_path_and_sends_an_id_as_it_is() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("edit-media");
+    let (path, bytes) = upload_png(&dir);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let photo = act(
+        &mut plugin,
+        &fake,
+        "send_photo",
+        json!({"chat_id": chat, "photo": path, "caption": "the dashboard"}),
+    );
+    let id = photo["value"]["message_id"].as_i64().unwrap();
+
+    let by_path = act(
+        &mut plugin,
+        &fake,
+        "edit_message_media",
+        json!({
+            "business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+            "media": bound("InputMedia", json!({
+                "type": "Photo", "media": path, "caption": "*the new dashboard*",
+                "parse_mode": "Markdown_V2",
+                "caption_entities": [{"type": "Bold", "offset": 0, "length": 3}],
+                "show_caption_above_media": true, "has_spoiler": true,
+            })),
+            "reply_markup": keyboard_of("Open", "open"),
+        }),
+    );
+    assert_eq!(by_path["ok"], true, "{by_path}");
+    let call = fake.calls("editMessageMedia").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(
+        parts(&fake, "editMessageMedia"),
+        [("file0".to_string(), bytes.clone())]
+    );
+    assert_eq!(call.params["chat_id"], chat);
+    assert_eq!(call.params["message_id"], id.to_string());
+    assert_eq!(call.params["business_connection_id"], "bc-1");
+    assert_eq!(
+        json_field(&fake, "editMessageMedia", "media"),
+        json!({
+            "type": "photo", "media": "attach://file0", "caption": "*the new dashboard*",
+            "parse_mode": "MarkdownV2",
+            "caption_entities": [{"type": "bold", "offset": 0, "length": 3}],
+            "show_caption_above_media": true, "has_spoiler": true,
+        })
+    );
+    assert_eq!(
+        json_field(&fake, "editMessageMedia", "reply_markup"),
+        keyboard_json("Open", "open")
+    );
+    let message = &by_path["value"];
+    assert_typed("Message", message);
+    assert_eq!(message["message_id"], id);
+    assert_eq!(message["caption"], "*the new dashboard*");
+    assert_eq!(message["show_caption_above_media"], true);
+    assert_eq!(
+        message["reply_markup"]["inline_keyboard"][0][0]["text"],
+        "Open"
+    );
+    let new_id = largest(&message["photo"]);
+    assert_eq!(fake.file(&new_id), Some(bytes.clone()));
+
+    // By its id the same media is JSON, and a caption left out takes the caption off.
+    let by_id = act(
+        &mut plugin,
+        &fake,
+        "edit_message_media",
+        json!({
+            "chat_id": chat, "message_id": id,
+            "media": bound("InputMedia", json!({"type": "Photo", "media": new_id})),
+        }),
+    );
+    assert_eq!(by_id["ok"], true, "{by_id}");
+    let call = fake.calls("editMessageMedia").pop().unwrap();
+    assert_eq!(call.content_type, "application/json");
+    assert!(call.files.is_empty());
+    assert_eq!(
+        Value::Object(call.params),
+        json!({"chat_id": chat, "message_id": id,
+               "media": {"type": "photo", "media": new_id}})
+    );
+    assert_typed("Message", &by_id["value"]);
+    assert_eq!(by_id["value"]["caption"], Value::Null);
+    assert_eq!(largest(&by_id["value"]["photo"]), new_id);
+
+    let inline = act(
+        &mut plugin,
+        &fake,
+        "edit_message_media",
+        json!({
+            "inline_message_id": INLINE,
+            "media": bound("InputMedia", json!({"type": "Photo", "media": path})),
+            "reply_markup": keyboard_of("Open", "open"),
+        }),
+    );
+    assert_eq!(inline, json!({"ok": true, "value": null}));
+    assert_eq!(
+        parts(&fake, "editMessageMedia"),
+        [("file0".to_string(), bytes)]
+    );
+    assert_eq!(
+        json_field(&fake, "editMessageMedia", "media"),
+        json!({"type": "photo", "media": "attach://file0"})
+    );
+    assert_eq!(sent(&fake, "editMessageMedia")["inline_message_id"], INLINE);
+
+    // A text has no media to edit.
+    let text = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "no media here"}),
+    );
+    let refused_edit = act(
+        &mut plugin,
+        &fake,
+        "edit_message_media",
+        json!({"chat_id": chat, "message_id": text["value"]["message_id"],
+               "media": bound("InputMedia", json!({"type": "Photo", "media": new_id}))}),
+    );
+    assert_eq!(
+        refused_edit,
+        refused(
+            "edit_message_media",
+            "there is no media in the message to edit"
+        )
+    );
+    end(plugin, &fake);
+}
+
+/// `edit_message_reply_markup` sets a keyboard, takes it off when none is given, and gives nil
+/// for an inline message; the keyboard a message was sent with is on the `Message` it comes
+/// back as.
+#[test]
+fn edit_message_reply_markup_sets_and_takes_off_a_keyboard() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let sent_message = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "Deploy to prod?", "reply_markup": bound(
+            "ReplyMarkup",
+            json!({"inline_keyboard": [[{"text": "Deploy", "callback_data": "deploy:yes"}]]}),
+        )}),
+    );
+    assert_eq!(sent_message["ok"], true, "{sent_message}");
+    assert_typed("Message", &sent_message["value"]);
+    assert_eq!(
+        sent_message["value"]["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+        "deploy:yes"
+    );
+    let id = sent_message["value"]["message_id"].as_i64().unwrap();
+
+    let set = act(
+        &mut plugin,
+        &fake,
+        "edit_message_reply_markup",
+        json!({"business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+               "reply_markup": keyboard_of("Done", "done")}),
+    );
+    assert_eq!(set["ok"], true, "{set}");
+    assert_eq!(
+        sent(&fake, "editMessageReplyMarkup"),
+        json!({"business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+               "reply_markup": keyboard_json("Done", "done")})
+    );
+    assert_typed("Message", &set["value"]);
+    assert_eq!(set["value"]["text"], "Deploy to prod?");
+    assert_eq!(
+        set["value"]["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+        "done"
+    );
+    assert_eq!(
+        fake.message(GROUP, id).unwrap()["reply_markup"],
+        keyboard_json("Done", "done")
+    );
+
+    let off = act(
+        &mut plugin,
+        &fake,
+        "edit_message_reply_markup",
+        json!({"chat_id": chat, "message_id": id}),
+    );
+    assert_eq!(off["ok"], true, "{off}");
+    assert_eq!(
+        sent(&fake, "editMessageReplyMarkup"),
+        json!({"chat_id": chat, "message_id": id})
+    );
+    assert_typed("Message", &off["value"]);
+    assert_eq!(off["value"]["reply_markup"], Value::Null);
+    assert!(fake
+        .message(GROUP, id)
+        .unwrap()
+        .get("reply_markup")
+        .is_none());
+    let again = act(
+        &mut plugin,
+        &fake,
+        "edit_message_reply_markup",
+        json!({"chat_id": chat, "message_id": id}),
+    );
+    assert_eq!(again["ok"], false);
+    assert!(
+        again["error"]
+            .as_str()
+            .unwrap()
+            .contains("Bad Request: message is not modified"),
+        "{again}"
+    );
+
+    let inline = act(
+        &mut plugin,
+        &fake,
+        "edit_message_reply_markup",
+        json!({"inline_message_id": INLINE, "reply_markup": keyboard_of("Done", "done")}),
+    );
+    assert_eq!(inline, json!({"ok": true, "value": null}));
+    assert_eq!(
+        sent(&fake, "editMessageReplyMarkup"),
+        json!({"inline_message_id": INLINE, "reply_markup": keyboard_json("Done", "done")})
+    );
+    let inline_off = act(
+        &mut plugin,
+        &fake,
+        "edit_message_reply_markup",
+        json!({"inline_message_id": INLINE}),
+    );
+    assert_eq!(inline_off, json!({"ok": true, "value": null}));
+    end(plugin, &fake);
+}
+
+/// A live location is edited with every optional it takes and stopped; both give the message,
+/// and nil for an inline one. Once stopped, it is edited and stopped no more.
+#[test]
+fn a_live_location_is_edited_and_stopped_and_then_refused() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let live = act(
+        &mut plugin,
+        &fake,
+        "send_location",
+        json!({"chat_id": chat, "latitude": 59.3293, "longitude": 18.0686, "live_period": 900}),
+    );
+    let id = live["value"]["message_id"].as_i64().unwrap();
+
+    let edited = act(
+        &mut plugin,
+        &fake,
+        "edit_message_live_location",
+        json!({
+            "business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+            "latitude": 59.3275, "longitude": 18.0541, "live_period": 1800,
+            "horizontal_accuracy": 12.5, "heading": 90, "proximity_alert_radius": 50,
+            "reply_markup": keyboard_of("Stop", "stop"),
+        }),
+    );
+    assert_eq!(edited["ok"], true, "{edited}");
+    assert_eq!(
+        sent(&fake, "editMessageLiveLocation"),
+        json!({
+            "business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+            "latitude": 59.3275, "longitude": 18.0541, "live_period": 1800,
+            "horizontal_accuracy": 12.5, "heading": 90, "proximity_alert_radius": 50,
+            "reply_markup": keyboard_json("Stop", "stop"),
+        })
+    );
+    let message = &edited["value"];
+    assert_typed("Message", message);
+    assert_eq!(message["message_id"], id);
+    let held = &message["location"];
+    assert_eq!(held["latitude"], 59.3275);
+    assert_eq!(held["longitude"], 18.0541);
+    assert_eq!(held["live_period"], 1800);
+    assert_eq!(held["horizontal_accuracy"], 12.5);
+    assert_eq!(held["heading"], 90);
+    assert_eq!(held["proximity_alert_radius"], 50);
+    assert_eq!(
+        message["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+        "stop"
+    );
+
+    let inline = act(
+        &mut plugin,
+        &fake,
+        "edit_message_live_location",
+        json!({"inline_message_id": INLINE, "latitude": 59.33, "longitude": 18.07,
+               "live_period": 3600, "horizontal_accuracy": 5.0, "heading": 180,
+               "proximity_alert_radius": 10, "reply_markup": keyboard_of("Stop", "stop")}),
+    );
+    assert_eq!(inline, json!({"ok": true, "value": null}));
+
+    let stopped = act(
+        &mut plugin,
+        &fake,
+        "stop_message_live_location",
+        json!({"business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+               "reply_markup": keyboard_of("Again", "again")}),
+    );
+    assert_eq!(stopped["ok"], true, "{stopped}");
+    assert_eq!(
+        sent(&fake, "stopMessageLiveLocation"),
+        json!({"business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+               "reply_markup": keyboard_json("Again", "again")})
+    );
+    assert_typed("Message", &stopped["value"]);
+    assert_eq!(stopped["value"]["location"]["latitude"], 59.3275);
+    assert_eq!(stopped["value"]["location"]["live_period"], Value::Null);
+    assert_eq!(
+        stopped["value"]["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+        "again"
+    );
+    assert!(fake.message(GROUP, id).unwrap()["location"]
+        .get("live_period")
+        .is_none());
+
+    let inline_stop = act(
+        &mut plugin,
+        &fake,
+        "stop_message_live_location",
+        json!({"inline_message_id": INLINE, "reply_markup": keyboard_of("Again", "again")}),
+    );
+    assert_eq!(inline_stop, json!({"ok": true, "value": null}));
+
+    // Stopped, it is edited no more, and stopped no more.
+    let edit_again = act(
+        &mut plugin,
+        &fake,
+        "edit_message_live_location",
+        json!({"chat_id": chat, "message_id": id, "latitude": 1.0, "longitude": 2.0}),
+    );
+    assert_eq!(
+        edit_again,
+        refused("edit_message_live_location", "message can't be edited")
+    );
+    let stop_again = act(
+        &mut plugin,
+        &fake,
+        "stop_message_live_location",
+        json!({"chat_id": chat, "message_id": id}),
+    );
+    assert_eq!(
+        stop_again,
+        refused(
+            "stop_message_live_location",
+            "message with live location not found"
+        )
+    );
+    end(plugin, &fake);
+}
+
+/// `edit_message_checklist` replaces the checklist of a message with a struct of a list of
+/// structs, and its keyboard; a message with no checklist is Telegram's refusal.
+#[test]
+fn edit_message_checklist_replaces_the_checklist() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, PRIVATE, 513);
+    let mut plugin = child();
+    let chat = PRIVATE.to_string();
+    let checklist = act(
+        &mut plugin,
+        &fake,
+        "send_checklist",
+        json!({"business_connection_id": "bc-1", "chat_id": chat,
+        "checklist": bound("InputChecklist", json!({
+            "title": "Release", "tasks": [{"id": 1, "text": "tag"}],
+        }))}),
+    );
+    let id = checklist["value"]["message_id"].as_i64().unwrap();
+
+    let edited = act(
+        &mut plugin,
+        &fake,
+        "edit_message_checklist",
+        json!({
+            "business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+            "checklist": bound("InputChecklist", json!({
+                "title": "Release 2", "parse_mode": "Html",
+                "tasks": [{"id": 1, "text": "tag"}, {"id": 2, "text": "push", "parse_mode": "Html"}],
+                "others_can_add_tasks": true, "others_can_mark_tasks_as_done": false,
+            })),
+            "reply_markup": keyboard_of("Open", "open"),
+        }),
+    );
+    assert_eq!(edited["ok"], true, "{edited}");
+    assert_eq!(
+        sent(&fake, "editMessageChecklist"),
+        json!({
+            "business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+            "checklist": {
+                "title": "Release 2", "parse_mode": "HTML",
+                "tasks": [{"id": 1, "text": "tag"}, {"id": 2, "text": "push", "parse_mode": "HTML"}],
+                "others_can_add_tasks": true, "others_can_mark_tasks_as_done": false,
+            },
+            "reply_markup": keyboard_json("Open", "open"),
+        })
+    );
+    let message = &edited["value"];
+    assert_typed("Message", message);
+    assert_eq!(message["message_id"], id);
+    assert_eq!(message["checklist"]["title"], "Release 2");
+    assert_eq!(message["checklist"]["tasks"][1]["text"], "push");
+    assert_eq!(message["checklist"]["others_can_add_tasks"], true);
+    assert_eq!(
+        fake.message(PRIVATE, id).unwrap()["checklist"]["tasks"]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
+
+    let text = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "no checklist"}),
+    );
+    let no_checklist = act(
+        &mut plugin,
+        &fake,
+        "edit_message_checklist",
+        json!({
+            "business_connection_id": "bc-1", "chat_id": chat,
+            "message_id": text["value"]["message_id"],
+            "checklist": bound("InputChecklist", json!({
+                "title": "x", "tasks": [{"id": 1, "text": "y"}],
+            })),
+        }),
+    );
+    assert_eq!(
+        no_checklist,
+        refused("edit_message_checklist", "message can't be edited")
+    );
+    end(plugin, &fake);
+}
+
+/// The data of a widget is edited for one message, and the public data of a shared widget for
+/// every message that holds it; both give nothing, and a message with no widget and a widget
+/// nobody made are Telegram's refusals.
+#[test]
+fn widget_data_is_edited_for_a_message_and_for_a_shared_widget() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let widget = act(
+        &mut plugin,
+        &fake,
+        "send_widget",
+        json!({"chat_id": chat, "html": "<p>deploys</p>", "width": 320, "height": 200,
+               "public_data": "{\"a\":1}", "chat_data": "{}", "is_shared": true}),
+    );
+    assert_eq!(widget["ok"], true, "{widget}");
+    let id = widget["value"]["message_id"].as_i64().unwrap();
+    let widget_id = widget["value"]["widget"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let edited = act(
+        &mut plugin,
+        &fake,
+        "edit_message_widget_data",
+        json!({"chat_id": chat, "message_id": id,
+               "public_data": "{\"a\":2}", "chat_data": "{\"b\":1}"}),
+    );
+    assert_eq!(edited, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "editMessageWidgetData"),
+        json!({"chat_id": chat, "message_id": id,
+               "public_data": "{\"a\":2}", "chat_data": "{\"b\":1}"})
+    );
+    let held = fake.message(GROUP, id).unwrap();
+    assert_eq!(held["widget"]["public_data"], "{\"a\":2}");
+    assert_eq!(held["widget"]["chat_data"], "{\"b\":1}");
+
+    // A second message of the shared widget has the public data, and a chat data of its own.
+    let again = act(
+        &mut plugin,
+        &fake,
+        "send_shared_widget",
+        json!({"chat_id": chat, "widget_id": widget_id, "chat_data": "{\"c\":1}"}),
+    );
+    assert_eq!(again["ok"], true, "{again}");
+    assert_eq!(again["value"]["widget"]["public_data"], "{\"a\":2}");
+    let second = again["value"]["message_id"].as_i64().unwrap();
+
+    let inline = act(
+        &mut plugin,
+        &fake,
+        "edit_message_widget_data",
+        json!({"inline_message_id": INLINE, "public_data": "{}", "chat_data": "{}"}),
+    );
+    assert_eq!(inline, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "editMessageWidgetData"),
+        json!({"inline_message_id": INLINE, "public_data": "{}", "chat_data": "{}"})
+    );
+
+    let shared = act(
+        &mut plugin,
+        &fake,
+        "edit_shared_widget_data",
+        json!({"widget_id": widget_id, "public_data": "{\"a\":3}", "cache_time": 60}),
+    );
+    assert_eq!(shared, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "editSharedWidgetData"),
+        json!({"widget_id": widget_id, "public_data": "{\"a\":3}", "cache_time": 60})
+    );
+    for message in [id, second] {
+        let held = fake.message(GROUP, message).unwrap();
+        assert_eq!(held["widget"]["public_data"], "{\"a\":3}", "{message}");
+    }
+    assert_eq!(
+        fake.message(GROUP, id).unwrap()["widget"]["chat_data"],
+        "{\"b\":1}",
+        "the chat data is the message's own"
+    );
+
+    let nobody = act(
+        &mut plugin,
+        &fake,
+        "edit_shared_widget_data",
+        json!({"widget_id": "shw-none", "public_data": "{}"}),
+    );
+    assert_eq!(
+        nobody,
+        refused("edit_shared_widget_data", "shared widget not found")
+    );
+    let text = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "no widget"}),
+    );
+    let no_widget = act(
+        &mut plugin,
+        &fake,
+        "edit_message_widget_data",
+        json!({"chat_id": chat, "message_id": text["value"]["message_id"], "chat_data": "{}"}),
+    );
+    assert_eq!(
+        no_widget,
+        refused("edit_message_widget_data", "message can't be edited")
+    );
+    end(plugin, &fake);
+}
+
+/// `stop_poll` closes a poll the bot sent and gives the closed `Poll`, with the keyboard it is
+/// given; a poll already closed, and a message with no poll, are Telegram's refusals.
+#[test]
+fn stop_poll_gives_the_closed_poll() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let poll = act(
+        &mut plugin,
+        &fake,
+        "send_poll",
+        json!({"chat_id": chat, "question": "Ship it?",
+               "options": bound("list[InputPollOption]", json!([{"text": "yes"}, {"text": "no"}]))}),
+    );
+    let id = poll["value"]["message_id"].as_i64().unwrap();
+    assert_eq!(poll["value"]["poll"]["is_closed"], false);
+
+    let stopped = act(
+        &mut plugin,
+        &fake,
+        "stop_poll",
+        json!({"business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+               "reply_markup": keyboard_of("Results", "results")}),
+    );
+    assert_eq!(stopped["ok"], true, "{stopped}");
+    assert_eq!(
+        sent(&fake, "stopPoll"),
+        json!({"business_connection_id": "bc-1", "chat_id": chat, "message_id": id,
+               "reply_markup": keyboard_json("Results", "results")})
+    );
+    assert_typed("Poll", &stopped["value"]);
+    assert_eq!(stopped["value"]["is_closed"], true);
+    assert_eq!(stopped["value"]["question"], "Ship it?");
+    assert_eq!(stopped["value"]["id"], poll["value"]["poll"]["id"]);
+    let held = fake.message(GROUP, id).unwrap();
+    assert_eq!(held["poll"]["is_closed"], true);
+    assert_eq!(held["reply_markup"], keyboard_json("Results", "results"));
+
+    let twice = act(
+        &mut plugin,
+        &fake,
+        "stop_poll",
+        json!({"chat_id": chat, "message_id": id}),
+    );
+    assert_eq!(twice, refused("stop_poll", "poll has already been closed"));
+    let text = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "no poll"}),
+    );
+    let no_poll = act(
+        &mut plugin,
+        &fake,
+        "stop_poll",
+        json!({"chat_id": chat, "message_id": text["value"]["message_id"]}),
+    );
+    assert_eq!(
+        no_poll,
+        refused("stop_poll", "message with poll to stop not found")
+    );
+    end(plugin, &fake);
+}
+
+/// An ephemeral message is sent to one user, is not a message of the chat, and is edited (its
+/// text, its media by path, its caption, its keyboard) and deleted by its chat, its receiver
+/// and its id; each edit gives nothing, and one that names no ephemeral message is Telegram's
+/// refusal.
+#[test]
+fn ephemeral_messages_are_edited_and_deleted() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("ephemeral");
+    let (path, bytes) = upload_png(&dir);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let receiver = PRIVATE;
+    let to_anna = bound(
+        "EphemeralMessageParameters",
+        json!({"receiver_user_id": receiver}),
+    );
+
+    let text = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "only for Anna",
+               "ephemeral_message_parameters": to_anna}),
+    );
+    assert_eq!(text["ok"], true, "{text}");
+    assert_eq!(
+        sent(&fake, "sendMessage")["ephemeral_message_parameters"],
+        json!({"receiver_user_id": receiver})
+    );
+    assert_typed("Message", &text["value"]);
+    assert_eq!(text["value"]["message_id"], 0);
+    assert_eq!(text["value"]["receiver_user"]["id"], receiver);
+    let eid = text["value"]["ephemeral_message_id"].as_i64().unwrap();
+    assert_eq!(
+        fake.ephemeral(GROUP, receiver, eid).unwrap()["text"],
+        "only for Anna"
+    );
+    assert!(
+        fake.message(GROUP, 0).is_none(),
+        "an ephemeral message is no message of the chat"
+    );
+
+    let edited = act(
+        &mut plugin,
+        &fake,
+        "edit_ephemeral_message_text",
+        json!({
+            "chat_id": chat, "receiver_user_id": receiver, "ephemeral_message_id": eid,
+            "text": "*edited* for Anna", "parse_mode": "Markdown_V2",
+            "entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 0, "length": 3},
+            ])),
+            "link_preview_options": bound("LinkPreviewOptions", json!({"is_disabled": true})),
+            "reply_markup": keyboard_of("Ok", "ok"),
+        }),
+    );
+    assert_eq!(edited, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "editEphemeralMessageText"),
+        json!({
+            "chat_id": chat, "receiver_user_id": receiver, "ephemeral_message_id": eid,
+            "text": "*edited* for Anna", "parse_mode": "MarkdownV2",
+            "entities": [{"type": "bold", "offset": 0, "length": 3}],
+            "link_preview_options": {"is_disabled": true},
+            "reply_markup": keyboard_json("Ok", "ok"),
+        })
+    );
+    let held = fake.ephemeral(GROUP, receiver, eid).unwrap();
+    assert_eq!(held["text"], "*edited* for Anna");
+    assert_eq!(held["reply_markup"], keyboard_json("Ok", "ok"));
+
+    let photo = act(
+        &mut plugin,
+        &fake,
+        "send_photo",
+        json!({"chat_id": chat, "photo": path, "caption": "the dashboard",
+               "ephemeral_message_parameters": to_anna}),
+    );
+    assert_eq!(photo["ok"], true, "{photo}");
+    let photo_eid = photo["value"]["ephemeral_message_id"].as_i64().unwrap();
+    assert_ne!(photo_eid, eid);
+
+    let captioned = act(
+        &mut plugin,
+        &fake,
+        "edit_ephemeral_message_caption",
+        json!({
+            "chat_id": chat, "receiver_user_id": receiver, "ephemeral_message_id": photo_eid,
+            "caption": "*the dashboard*, now", "parse_mode": "Html",
+            "caption_entities": bound("list[MessageEntity]", json!([
+                {"type": "Bold", "offset": 0, "length": 3},
+            ])),
+            "show_caption_above_media": true, "reply_markup": keyboard_of("Ok", "ok"),
+        }),
+    );
+    assert_eq!(captioned, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "editEphemeralMessageCaption")["parse_mode"],
+        "HTML"
+    );
+    let held = fake.ephemeral(GROUP, receiver, photo_eid).unwrap();
+    assert_eq!(held["caption"], "*the dashboard*, now");
+    assert_eq!(held["show_caption_above_media"], true);
+
+    let media = act(
+        &mut plugin,
+        &fake,
+        "edit_ephemeral_message_media",
+        json!({
+            "chat_id": chat, "receiver_user_id": receiver, "ephemeral_message_id": photo_eid,
+            "media": bound("InputMedia", json!({"type": "Photo", "media": path,
+                                                "caption": "a new picture"})),
+            "reply_markup": keyboard_of("Ok", "ok"),
+        }),
+    );
+    assert_eq!(media, json!({"ok": true}));
+    let call = fake.calls("editEphemeralMessageMedia").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(
+        parts(&fake, "editEphemeralMessageMedia"),
+        [("file0".to_string(), bytes.clone())]
+    );
+    assert_eq!(
+        json_field(&fake, "editEphemeralMessageMedia", "media"),
+        json!({"type": "photo", "media": "attach://file0", "caption": "a new picture"})
+    );
+    assert_eq!(call.params["receiver_user_id"], receiver.to_string());
+    assert_eq!(call.params["ephemeral_message_id"], photo_eid.to_string());
+    let held = fake.ephemeral(GROUP, receiver, photo_eid).unwrap();
+    assert_eq!(held["caption"], "a new picture");
+    assert_eq!(fake.file(&largest(&held["photo"])), Some(bytes));
+
+    let markup = act(
+        &mut plugin,
+        &fake,
+        "edit_ephemeral_message_reply_markup",
+        json!({"chat_id": chat, "receiver_user_id": receiver,
+               "ephemeral_message_id": photo_eid,
+               "reply_markup": keyboard_of("Later", "later")}),
+    );
+    assert_eq!(markup, json!({"ok": true}));
+    assert_eq!(
+        fake.ephemeral(GROUP, receiver, photo_eid).unwrap()["reply_markup"],
+        keyboard_json("Later", "later")
+    );
+    let cleared = act(
+        &mut plugin,
+        &fake,
+        "edit_ephemeral_message_reply_markup",
+        json!({"chat_id": chat, "receiver_user_id": receiver, "ephemeral_message_id": photo_eid}),
+    );
+    assert_eq!(cleared, json!({"ok": true}));
+    assert!(fake
+        .ephemeral(GROUP, receiver, photo_eid)
+        .unwrap()
+        .get("reply_markup")
+        .is_none());
+
+    let deleted = act(
+        &mut plugin,
+        &fake,
+        "delete_ephemeral_message",
+        json!({"chat_id": chat, "receiver_user_id": receiver, "ephemeral_message_id": eid}),
+    );
+    assert_eq!(deleted, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "deleteEphemeralMessage"),
+        json!({"chat_id": chat, "receiver_user_id": receiver, "ephemeral_message_id": eid})
+    );
+    assert!(fake.ephemeral(GROUP, receiver, eid).is_none());
+    assert!(fake.ephemeral(GROUP, receiver, photo_eid).is_some());
+    let gone = act(
+        &mut plugin,
+        &fake,
+        "delete_ephemeral_message",
+        json!({"chat_id": chat, "receiver_user_id": receiver, "ephemeral_message_id": eid}),
+    );
+    assert_eq!(
+        gone,
+        refused("delete_ephemeral_message", "ephemeral message not found")
+    );
+    let stranger = act(
+        &mut plugin,
+        &fake,
+        "edit_ephemeral_message_text",
+        json!({"chat_id": chat, "receiver_user_id": 424242, "ephemeral_message_id": photo_eid,
+               "text": "x"}),
+    );
+    assert_eq!(
+        stranger,
+        refused("edit_ephemeral_message_text", "ephemeral message not found")
+    );
+    end(plugin, &fake);
+}
+
+/// Approving and declining a suggested post give nothing, with their optionals; a message that
+/// is not held is Telegram's refusal.
+#[test]
+fn suggested_posts_are_approved_and_declined() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+
+    let approved = act(
+        &mut plugin,
+        &fake,
+        "approve_suggested_post",
+        json!({"chat_id": GROUP, "message_id": 4711, "send_date": 1794300000}),
+    );
+    assert_eq!(approved, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "approveSuggestedPost"),
+        json!({"chat_id": GROUP, "message_id": 4711, "send_date": 1794300000})
+    );
+    let declined = act(
+        &mut plugin,
+        &fake,
+        "decline_suggested_post",
+        json!({"chat_id": GROUP, "message_id": 4711, "comment": "not this week"}),
+    );
+    assert_eq!(declined, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "declineSuggestedPost"),
+        json!({"chat_id": GROUP, "message_id": 4711, "comment": "not this week"})
+    );
+    let missing = act(
+        &mut plugin,
+        &fake,
+        "approve_suggested_post",
+        json!({"chat_id": GROUP, "message_id": 99}),
+    );
+    assert_eq!(
+        missing,
+        refused("approve_suggested_post", "message not found")
+    );
+    end(plugin, &fake);
+}
+
+/// `delete_messages` deletes the held messages of a list and skips the others; none held, more
+/// than a hundred, and a dice thrown today in a private chat are Telegram's refusals.
+#[test]
+fn delete_messages_deletes_what_is_held() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let mut ids = Vec::new();
+    for text in ["one", "two", "three"] {
+        let sent_message = act(
+            &mut plugin,
+            &fake,
+            "send_message",
+            json!({"chat_id": chat, "text": text}),
+        );
+        ids.push(sent_message["value"]["message_id"].as_i64().unwrap());
+    }
+
+    let deleted = act(
+        &mut plugin,
+        &fake,
+        "delete_messages",
+        json!({"chat_id": chat, "message_ids": [ids[0], 9999, ids[1]]}),
+    );
+    assert_eq!(deleted, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "deleteMessages"),
+        json!({"chat_id": chat, "message_ids": [ids[0], 9999, ids[1]]})
+    );
+    assert!(fake.message(GROUP, ids[0]).is_none());
+    assert!(fake.message(GROUP, ids[1]).is_none());
+    assert!(fake.message(GROUP, ids[2]).is_some(), "the third stays");
+
+    let none = act(
+        &mut plugin,
+        &fake,
+        "delete_messages",
+        json!({"chat_id": chat, "message_ids": [9999]}),
+    );
+    assert_eq!(
+        none,
+        refused("delete_messages", "message to delete not found")
+    );
+    let many: Vec<i64> = (1..=101).collect();
+    let too_many = act(
+        &mut plugin,
+        &fake,
+        "delete_messages",
+        json!({"chat_id": chat, "message_ids": many}),
+    );
+    assert_eq!(
+        too_many,
+        refused("delete_messages", "too many messages to delete")
+    );
+
+    let dice = act(
+        &mut plugin,
+        &fake,
+        "send_dice",
+        json!({"chat_id": PRIVATE.to_string()}),
+    );
+    let dice_id = dice["value"]["message_id"].as_i64().unwrap();
+    let kept = act(
+        &mut plugin,
+        &fake,
+        "delete_messages",
+        json!({"chat_id": PRIVATE.to_string(), "message_ids": [dice_id]}),
+    );
+    assert_eq!(kept, refused("delete_messages", "message can't be deleted"));
+    assert!(fake.message(PRIVATE, dice_id).is_some());
+    end(plugin, &fake);
+}
+
+/// The reactions held on a message are deleted by `delete_message_reaction`, and every one in
+/// a chat by `delete_all_message_reactions`, each with the user and the chat it takes.
+#[test]
+fn message_reactions_are_deleted_one_message_or_all() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    deliver(&fake, GROUP, 4712);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    for id in [4711, 4712] {
+        let reacted = act(
+            &mut plugin,
+            &fake,
+            "set_message_reaction",
+            json!({"chat_id": chat, "message_id": id,
+                   "reaction": bound("list[ReactionType]",
+                       json!([{"type": "Emoji", "emoji": "👍"}]))}),
+        );
+        assert_eq!(reacted, json!({"ok": true}));
+    }
+
+    let one = act(
+        &mut plugin,
+        &fake,
+        "delete_message_reaction",
+        json!({"chat_id": chat, "message_id": 4711, "user_id": PRIVATE,
+               "actor_chat_id": GROUP}),
+    );
+    assert_eq!(one, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "deleteMessageReaction"),
+        json!({"chat_id": chat, "message_id": 4711, "user_id": PRIVATE,
+               "actor_chat_id": GROUP})
+    );
+    assert!(fake.reaction(GROUP, 4711).is_empty());
+    assert_eq!(fake.reaction(GROUP, 4712), ["👍"]);
+
+    let all = act(
+        &mut plugin,
+        &fake,
+        "delete_all_message_reactions",
+        json!({"chat_id": chat, "user_id": PRIVATE, "actor_chat_id": GROUP}),
+    );
+    assert_eq!(all, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "deleteAllMessageReactions"),
+        json!({"chat_id": chat, "user_id": PRIVATE, "actor_chat_id": GROUP})
+    );
+    assert!(fake.reaction(GROUP, 4712).is_empty());
+
+    let missing = act(
+        &mut plugin,
+        &fake,
+        "delete_message_reaction",
+        json!({"chat_id": chat, "message_id": 99}),
+    );
+    assert_eq!(
+        missing,
+        refused("delete_message_reaction", "message to react not found")
+    );
+    end(plugin, &fake);
+}
+
+/// A callback query is answered once, with every optional, and the fake holds the answer; an id
+/// it never issued and a second answer are Telegram's refusal.
+#[test]
+fn answer_callback_query_answers_a_query_once() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let message = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "Deploy to prod?", "reply_markup": bound(
+            "ReplyMarkup",
+            json!({"inline_keyboard": [[{"text": "Deploy", "callback_data": "deploy:yes"}]]}),
+        )}),
+    );
+    let id = message["value"]["message_id"].as_i64().unwrap();
+    let query = fake.press(GROUP, id, PRIVATE, "deploy:yes");
+    assert_eq!(fake.callback_answer(&query), None, "not answered yet");
+
+    let answered = act(
+        &mut plugin,
+        &fake,
+        "answer_callback_query",
+        json!({"callback_query_id": query, "text": "Deploying …", "show_alert": true,
+               "url": "https://t.me/afkd_drift_bot?start=deploy", "cache_time": 30}),
+    );
+    assert_eq!(answered, json!({"ok": true}));
+    let body = json!({"callback_query_id": query, "text": "Deploying …", "show_alert": true,
+                      "url": "https://t.me/afkd_drift_bot?start=deploy", "cache_time": 30});
+    assert_eq!(sent(&fake, "answerCallbackQuery"), body);
+    assert_eq!(fake.callback_answer(&query), Some(body));
+
+    let twice = act(
+        &mut plugin,
+        &fake,
+        "answer_callback_query",
+        json!({"callback_query_id": query}),
+    );
+    assert_eq!(twice, refused("answer_callback_query", QUERY_TOO_OLD));
+    let never = act(
+        &mut plugin,
+        &fake,
+        "answer_callback_query",
+        json!({"callback_query_id": "4382918347561999999"}),
+    );
+    assert_eq!(never, refused("answer_callback_query", QUERY_TOO_OLD));
+    assert_eq!(fake.callback_answer("4382918347561999999"), None);
+    end(plugin, &fake);
+}
+
+/// A widget query is answered once with its data, and a guest query once with an
+/// `InlineQueryResult`, which gives the inline message it sent; an id never issued, and a
+/// second answer, are Telegram's refusal.
+#[test]
+fn widget_and_guest_queries_are_answered_once() {
+    let fake = FakeTelegram::start();
+    let from = recorded(GROUP, 4711)["from"].clone();
+    fake.deliver_update(
+        "widget_query",
+        json!({"id": "wq-1", "from": from, "chat_instance": "-5834012345678901234",
+               "type": "query", "data": "refresh"}),
+    );
+    let mut guest = recorded(GROUP, 4711);
+    guest["message_id"] = json!(4800);
+    guest["guest_query_id"] = json!("gq-77");
+    fake.deliver_update("guest_message", guest);
+    let mut plugin = child();
+
+    let widget = act(
+        &mut plugin,
+        &fake,
+        "answer_widget_query",
+        json!({"widget_query_id": "wq-1", "data": "{\"deploys\":3}"}),
+    );
+    assert_eq!(widget, json!({"ok": true}));
+    let body = json!({"widget_query_id": "wq-1", "data": "{\"deploys\":3}"});
+    assert_eq!(sent(&fake, "answerWidgetQuery"), body);
+    assert_eq!(fake.widget_answer("wq-1"), Some(body));
+    for id in ["wq-1", "wq-none"] {
+        let refused_answer = act(
+            &mut plugin,
+            &fake,
+            "answer_widget_query",
+            json!({"widget_query_id": id}),
+        );
+        assert_eq!(
+            refused_answer,
+            refused("answer_widget_query", QUERY_TOO_OLD),
+            "{id}"
+        );
+    }
+
+    let result = bound(
+        "InlineQueryResult",
+        json!({
+            "type": "Article", "id": "r-1", "title": "Deployed", "description": "all green",
+            "input_message_content": {
+                "message_text": "*deployed*", "parse_mode": "Markdown_V2",
+                "entities": [{"type": "Bold", "offset": 0, "length": 3}],
+                "link_preview_options": {"is_disabled": true},
+            },
+            "reply_markup": {"inline_keyboard": [[{"text": "Log", "url": "https://example.com/log"}]]},
+        }),
+    );
+    let answered = act(
+        &mut plugin,
+        &fake,
+        "answer_guest_query",
+        json!({"guest_query_id": "gq-77", "result": result}),
+    );
+    assert_eq!(answered["ok"], true, "{answered}");
+    let result_sent = json!({
+        "type": "article", "id": "r-1", "title": "Deployed", "description": "all green",
+        "input_message_content": {
+            "message_text": "*deployed*", "parse_mode": "MarkdownV2",
+            "entities": [{"type": "bold", "offset": 0, "length": 3}],
+            "link_preview_options": {"is_disabled": true},
+        },
+        "reply_markup": {"inline_keyboard": [[{"text": "Log", "url": "https://example.com/log"}]]},
+    });
+    assert_eq!(
+        sent(&fake, "answerGuestQuery"),
+        json!({"guest_query_id": "gq-77", "result": result_sent})
+    );
+    assert_typed("SentGuestMessage", &answered["value"]);
+    assert!(!answered["value"]["inline_message_id"]
+        .as_str()
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        fake.guest_answer("gq-77"),
+        Some(json!({"guest_query_id": "gq-77", "result": result_sent}))
+    );
+    for id in ["gq-77", "gq-none"] {
+        let refused_answer = act(
+            &mut plugin,
+            &fake,
+            "answer_guest_query",
+            json!({"guest_query_id": id, "result": result}),
+        );
+        assert_eq!(
+            refused_answer,
+            refused("answer_guest_query", QUERY_TOO_OLD),
+            "{id}"
+        );
+    }
+    end(plugin, &fake);
+}
+
+/// A message sent with a keyboard of two rows holds it; a press of a button of it is a
+/// `callback_query` the service hands over, with that data and message, and its id answers
+/// the query.
+#[test]
+fn a_two_row_keyboard_is_pressed_and_its_query_answered() {
+    let fake = FakeTelegram::start();
+    let mut settings = settings(&fake);
+    settings["allowed_updates"] = json!([["Callback_Query"]]);
+    let mut plugin = Plugin::armed(settings);
+    let chat = GROUP.to_string();
+
+    let message = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "Deploy to prod?", "reply_markup": bound(
+            "ReplyMarkup",
+            json!({"inline_keyboard": [
+                [{"text": "Deploy", "callback_data": "deploy:yes"},
+                 {"text": "Cancel", "callback_data": "deploy:no"}],
+                [{"text": "Log", "url": "https://example.com/log"}],
+            ]}),
+        )}),
+    );
+    assert_eq!(message["ok"], true, "{message}");
+    assert_eq!(
+        sent(&fake, "sendMessage")["reply_markup"],
+        json!({"inline_keyboard": [
+            [{"text": "Deploy", "callback_data": "deploy:yes"},
+             {"text": "Cancel", "callback_data": "deploy:no"}],
+            [{"text": "Log", "url": "https://example.com/log"}],
+        ]})
+    );
+    assert_typed("Message", &message["value"]);
+    let rows = message["value"]["reply_markup"]["inline_keyboard"]
+        .as_array()
+        .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].as_array().map(Vec::len), Some(2));
+    assert_eq!(rows[0][1]["callback_data"], "deploy:no");
+    assert_eq!(rows[1][0]["url"], "https://example.com/log");
+    let id = message["value"]["message_id"].as_i64().unwrap();
+    assert_eq!(
+        fake.message(GROUP, id).unwrap()["reply_markup"]["inline_keyboard"][1][0]["text"],
+        "Log"
+    );
+
+    let query = fake.press(GROUP, id, PRIVATE, "deploy:yes");
+    let mut unit = Value::Null;
+    for _ in 0..50 {
+        let reply = plugin.poll();
+        if reply["fire"] == true {
+            unit = reply["unit"].clone();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(unit.is_object(), "the press was never handed over");
+    assert_handle_shape(&unit);
+    let pressed = &unit["fields"]["callback_query"];
+    assert_eq!(pressed["id"], query);
+    assert_eq!(pressed["data"], "deploy:yes");
+    assert_eq!(pressed["from"]["id"], PRIVATE);
+    assert_eq!(pressed["message"]["message_id"], id);
+    assert_eq!(
+        pressed["message"]["reply_markup"]["inline_keyboard"][0][0]["text"],
+        "Deploy"
+    );
+    assert_eq!(unit["env"]["TELEGRAM_MESSAGE_ID"], id.to_string());
+
+    let answered = act(
+        &mut plugin,
+        &fake,
+        "answer_callback_query",
+        json!({"callback_query_id": pressed["id"], "text": "Deploying …", "show_alert": false}),
+    );
+    assert_eq!(answered, json!({"ok": true}));
+    assert_eq!(
+        fake.callback_answer(&query),
+        Some(json!({"callback_query_id": query, "text": "Deploying …", "show_alert": false}))
+    );
+    assert_eq!(
+        plugin.poll(),
+        json!({"fire": false}),
+        "nothing else is pending"
+    );
     end(plugin, &fake);
 }

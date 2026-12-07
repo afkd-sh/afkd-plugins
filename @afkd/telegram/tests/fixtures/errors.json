@@ -30,5 +30,14 @@
   "dice_emoji_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: invalid dice emoji"},
   "media_group_size": {"ok": false, "error_code": 400, "description": "Bad Request: media group must include 2-10 items"},
   "paid_media_size": {"ok": false, "error_code": 400, "description": "Bad Request: paid media must include 1-10 items"},
-  "widget_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: shared widget not found"}
+  "widget_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: shared widget not found"},
+  "query_too_old": {"ok": false, "error_code": 400, "description": "Bad Request: query is too old and response timeout expired or query ID is invalid"},
+  "cant_be_deleted": {"ok": false, "error_code": 400, "description": "Bad Request: message can't be deleted"},
+  "delete_too_many": {"ok": false, "error_code": 400, "description": "Bad Request: too many messages to delete"},
+  "poll_closed": {"ok": false, "error_code": 400, "description": "Bad Request: poll has already been closed"},
+  "poll_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: message with poll to stop not found"},
+  "live_location_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: message with live location not found"},
+  "no_media_to_edit": {"ok": false, "error_code": 400, "description": "Bad Request: there is no media in the message to edit"},
+  "message_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: message not found"},
+  "ephemeral_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: ephemeral message not found"}
 }
