@@ -2351,7 +2351,7 @@ ops :: service(telegram) {{
     };
     // The seven actions this release replaced are undeclared now, and the refusal hints at the
     // ones it has: afkd lists them alphabetically and cuts the hint short, so only the first
-    // few, `delete_message` and `download_file` among them, are held to show.
+    // few, `answer_callback_query` and `delete_message` among them, are held to show.
     for old in [
         "send",
         "send_file",
@@ -2373,8 +2373,8 @@ ops :: service(telegram) {{
         assert!(
             report.contains("did you mean")
                 || (report.contains("its actions are")
-                    && report.contains("delete_message")
-                    && report.contains("download_file")),
+                    && report.contains("answer_callback_query")
+                    && report.contains("delete_message")),
             "and hints at the actions it has:\n{report}"
         );
     }
