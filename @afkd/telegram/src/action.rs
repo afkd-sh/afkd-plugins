@@ -1033,6 +1033,26 @@ mod tests {
         );
     }
 
+    /// A result Telegram writes as `String` (`exportChatInviteLink`'s link) is given as the string.
+    #[test]
+    fn a_str_result_is_given_as_the_string() {
+        let creds = decoded("log_out", json!({})).creds;
+        let returns = Returns {
+            ty: Ty::Str,
+            optional: false,
+        };
+        let link = "https://t.me/+AbCdEfGh1234";
+        assert_eq!(
+            given(&creds, Some(&returns), &json!(link)).unwrap(),
+            Done::Value(json!(link))
+        );
+        let e = given(&creds, Some(&returns), &json!({"invite_link": link})).unwrap_err();
+        assert_eq!(
+            e,
+            "Telegram's answer does not read as a str: the value is not a str"
+        );
+    }
+
     #[test]
     fn true_gives_nothing_and_nil_for_an_object_or_true() {
         let (clock, deadline) = clock();

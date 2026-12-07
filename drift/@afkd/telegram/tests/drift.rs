@@ -2189,6 +2189,134 @@ ops :: service(telegram) {{
         }}
         Err(e) => fail("telegram.answer_guest_query: #{{e.message}}")
       }}
+      match telegram.ban_chat_member(BOT, chat_id=chat, user_id=111111111, until_date=1794300000, revoke_messages=true) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.ban_chat_member: #{{e.message}}")
+      }}
+      match telegram.unban_chat_member(BOT, chat_id=chat, user_id=111111111, only_if_banned=true) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.unban_chat_member: #{{e.message}}")
+      }}
+      match telegram.restrict_chat_member(
+        BOT,
+        chat_id=chat,
+        user_id=111111111,
+        permissions=telegram.ChatPermissions{{ can_send_messages: false, can_send_photos: false, can_invite_users: true }},
+        use_independent_chat_permissions=true,
+        until_date=1794300000,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.restrict_chat_member: #{{e.message}}")
+      }}
+      match telegram.promote_chat_member(
+        BOT,
+        chat_id=chat,
+        user_id=111111111,
+        is_anonymous=false,
+        can_manage_chat=true,
+        can_delete_messages=true,
+        can_manage_video_chats=true,
+        can_restrict_members=false,
+        can_promote_members=false,
+        can_change_info=true,
+        can_invite_users=true,
+        can_post_stories=false,
+        can_edit_stories=false,
+        can_delete_stories=false,
+        can_post_messages=true,
+        can_edit_messages=true,
+        can_pin_messages=true,
+        can_manage_topics=true,
+        can_manage_direct_messages=false,
+        can_manage_tags=true,
+        can_send_welcome_messages=false,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.promote_chat_member: #{{e.message}}")
+      }}
+      match telegram.set_chat_administrator_custom_title(BOT, chat_id=chat, user_id=111111111, custom_title="Release captain") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_chat_administrator_custom_title: #{{e.message}}")
+      }}
+      match telegram.set_chat_member_tag(BOT, chat_id=chat, user_id=111111111, tag="SRE") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_chat_member_tag: #{{e.message}}")
+      }}
+      match telegram.ban_chat_sender_chat(BOT, chat_id=chat, sender_chat_id=message.chat.id) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.ban_chat_sender_chat: #{{e.message}}")
+      }}
+      match telegram.unban_chat_sender_chat(BOT, chat_id=chat, sender_chat_id=message.chat.id) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.unban_chat_sender_chat: #{{e.message}}")
+      }}
+      match telegram.set_chat_permissions(
+        BOT,
+        chat_id=chat,
+        permissions=telegram.ChatPermissions{{ can_send_messages: true, can_send_polls: false }},
+        use_independent_chat_permissions=true,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_chat_permissions: #{{e.message}}")
+      }}
+      match telegram.export_chat_invite_link(BOT, chat_id=chat) {{
+        Ok(primary) => {{
+          $ echo #{{primary}}
+        }}
+        Err(e) => fail("telegram.export_chat_invite_link: #{{e.message}}")
+      }}
+      match telegram.create_chat_invite_link(BOT, chat_id=chat, name="Spring", expire_date=1794300000, member_limit=25, creates_join_request=false) {{
+        Ok(link) => {{
+          match telegram.edit_chat_invite_link(
+            BOT,
+            chat_id=chat,
+            invite_link=link.invite_link,
+            name="Summer",
+            expire_date=1794400000,
+            member_limit=50,
+            creates_join_request=false,
+          ) {{
+            Ok(edited) => {{
+              $ echo #{{edited.invite_link}}
+            }}
+            Err(e) => fail("telegram.edit_chat_invite_link: #{{e.message}}")
+          }}
+          match telegram.revoke_chat_invite_link(BOT, chat_id=chat, invite_link=link.invite_link) {{
+            Ok(revoked) => {{
+              $ echo #{{revoked.invite_link}}
+            }}
+            Err(e) => fail("telegram.revoke_chat_invite_link: #{{e.message}}")
+          }}
+        }}
+        Err(e) => fail("telegram.create_chat_invite_link: #{{e.message}}")
+      }}
+      match telegram.create_chat_subscription_invite_link(BOT, chat_id="@ops_channel", name="Pro", subscription_period=2592000, subscription_price=250) {{
+        Ok(paid) => {{
+          match telegram.edit_chat_subscription_invite_link(BOT, chat_id="@ops_channel", invite_link=paid.invite_link, name="Pro plus") {{
+            Ok(edited) => {{
+              $ echo #{{edited.invite_link}}
+            }}
+            Err(e) => fail("telegram.edit_chat_subscription_invite_link: #{{e.message}}")
+          }}
+        }}
+        Err(e) => fail("telegram.create_chat_subscription_invite_link: #{{e.message}}")
+      }}
+      match telegram.approve_chat_join_request(BOT, chat_id=chat, user_id=444444444) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.approve_chat_join_request: #{{e.message}}")
+      }}
+      match telegram.decline_chat_join_request(BOT, chat_id=chat, user_id=444444444) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.decline_chat_join_request: #{{e.message}}")
+      }}
+      match telegram.answer_chat_join_request_query(BOT, chat_join_request_query_id="jq-1", result=Approve) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.answer_chat_join_request_query: #{{e.message}}")
+      }}
+      match telegram.send_chat_join_request_web_app(BOT, chat_join_request_query_id="jq-1", web_app_url="https://example.com/join") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.send_chat_join_request_web_app: #{{e.message}}")
+      }}
       match telegram.get_me(BOT) {{
         Ok(me) => {{
           $ echo #{{int.to_str(me.id)}}
