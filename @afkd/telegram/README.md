@@ -470,8 +470,9 @@ every release that completes it:
   After `bot`, every parameter is Telegram's, by Telegram's name, named-only, the ones
   Telegram requires required: `telegram.send_message(bot, chat_id="#{int.to_str(message.chat.id)}",
   text="klart")`. The action returns what Telegram's `result` is: an object its type, `Array
-  of X` a `list[X]`, `True` nothing, and a result that is an object or `True` the object's
-  `T?`.
+  of X` a `list[X]`, `True` nothing, a result Telegram writes as `String` (the link
+  `exportChatInviteLink` returns) a `str`, and a result that is an object or `True` the
+  object's `T?`.
 - **The service's updates and its `bot`.** A `service(telegram)` takes the updates of every
   kind the `Update` has, each as the handle itself: its `allowed_updates` is a
   `list[UpdateType]`, sent to `getUpdates` as Telegram's words (`[]` when left out, Telegram's
@@ -522,7 +523,22 @@ every release that completes it:
   `bot-api-pending.txt` beside the page. Each release removes its methods from that list, and
   the last one deletes the file.
 
-**This release, 0.10.0,** makes the twenty-two methods that edit and delete messages and
+**This release, 0.11.0,** makes the nineteen methods that manage chat members, permissions,
+invite links and join requests actions: `ban_chat_member`, `unban_chat_member`,
+`restrict_chat_member`, `promote_chat_member`, `set_chat_administrator_custom_title`,
+`set_chat_member_tag`, `ban_chat_sender_chat`, `unban_chat_sender_chat`,
+`set_chat_permissions`, `export_chat_invite_link`, `create_chat_invite_link`,
+`edit_chat_invite_link`, `create_chat_subscription_invite_link`,
+`edit_chat_subscription_invite_link`, `revoke_chat_invite_link`,
+`approve_chat_join_request`, `decline_chat_join_request`, `answer_chat_join_request_query` and
+`send_chat_join_request_web_app`. They give nothing, but `export_chat_invite_link`, which
+gives the new primary link as a `str`, and the five that make, edit or revoke a link, which
+give the `ChatInviteLink`; so the rules gain one case, a result Telegram writes as `String`
+is a `str`. The test fake holds a user's status in a chat, the sender chats banned from it,
+its default permissions, its invite links and its pending join requests with their query
+ids. The remaining methods are still pending.
+
+**0.10.0** made the twenty-two methods that edit and delete messages and
 answer queries actions: `edit_message_caption`, `edit_message_media`,
 `edit_message_live_location`, `stop_message_live_location`, `edit_message_checklist`,
 `edit_message_widget_data`, `edit_shared_widget_data`, `edit_message_reply_markup`,
@@ -620,7 +636,7 @@ manifest, the binary, the skill and the licences, and nothing else.
 ## The actions
 
 Every action is one call any service makes from any slot, as the `telegram.Bot` it passes
-first. Sixty-one are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
+first. Eighty are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
 the plugin's own. After `bot`, a parameter is Telegram's, by Telegram's name and named-only
 (`chat_id="-1001234567890"`, `text="klart"`), the ones Telegram requires required; a chat is
 its id as a string, or `@channel` for a public channel.
@@ -688,6 +704,25 @@ its id as a string, or `@channel` for a public channel.
 | `delete_ephemeral_message` | `deleteEphemeralMessage` | `result[nil, Error]`      |
 | `delete_message_reaction` | `deleteMessageReaction` | `result[nil, Error]`        |
 | `delete_all_message_reactions` | `deleteAllMessageReactions` | `result[nil, Error]` |
+| `ban_chat_member`     | `banChatMember`  | `result[nil, Error]`                 |
+| `unban_chat_member`   | `unbanChatMember` | `result[nil, Error]`                |
+| `restrict_chat_member` | `restrictChatMember` | `result[nil, Error]`            |
+| `promote_chat_member` | `promoteChatMember` | `result[nil, Error]`              |
+| `set_chat_administrator_custom_title` | `setChatAdministratorCustomTitle` | `result[nil, Error]` |
+| `set_chat_member_tag` | `setChatMemberTag` | `result[nil, Error]`               |
+| `ban_chat_sender_chat` | `banChatSenderChat` | `result[nil, Error]`             |
+| `unban_chat_sender_chat` | `unbanChatSenderChat` | `result[nil, Error]`         |
+| `set_chat_permissions` | `setChatPermissions` | `result[nil, Error]`            |
+| `export_chat_invite_link` | `exportChatInviteLink` | `result[str, Error]`       |
+| `create_chat_invite_link` | `createChatInviteLink` | `result[ChatInviteLink, Error]` |
+| `edit_chat_invite_link` | `editChatInviteLink` | `result[ChatInviteLink, Error]` |
+| `create_chat_subscription_invite_link` | `createChatSubscriptionInviteLink` | `result[ChatInviteLink, Error]` |
+| `edit_chat_subscription_invite_link` | `editChatSubscriptionInviteLink` | `result[ChatInviteLink, Error]` |
+| `revoke_chat_invite_link` | `revokeChatInviteLink` | `result[ChatInviteLink, Error]` |
+| `approve_chat_join_request` | `approveChatJoinRequest` | `result[nil, Error]`     |
+| `decline_chat_join_request` | `declineChatJoinRequest` | `result[nil, Error]`     |
+| `answer_chat_join_request_query` | `answerChatJoinRequestQuery` | `result[nil, Error]` |
+| `send_chat_join_request_web_app` | `sendChatJoinRequestWebApp` | `result[nil, Error]` |
 | `download_file`       | (the file's bytes) | `result[nil, Error]`               |
 
 - **The values are Telegram's.** `parse_mode` and `allowed_updates` are enums, written by
@@ -749,9 +784,69 @@ its id as a string, or `@channel` for a public channel.
 - **`delete_messages`** takes the `message_ids` as a `list[int]` and gives nothing;
   `delete_message_reaction` and `delete_all_message_reactions` take the `user_id` or the
   `actor_chat_id` whose reaction goes.
+- **Members and permissions.** `ban_chat_member` (with `until_date` and `revoke_messages`),
+  `unban_chat_member` (`only_if_banned` leaves a user who is not banned in the chat),
+  `restrict_chat_member`, `promote_chat_member` (a right left out is left as it is, and every
+  right `False` demotes), `set_chat_administrator_custom_title`, `set_chat_member_tag`,
+  `ban_chat_sender_chat` and `unban_chat_sender_chat` give nothing. A restriction and a chat's
+  default permissions, in `set_chat_permissions`, are a `telegram.ChatPermissions` with the
+  rights written (`telegram.ChatPermissions{ can_send_messages: false }`), and
+  `use_independent_chat_permissions` says they are set one by one.
+- **Invite links.** `export_chat_invite_link` gives the chat's new primary link as a `str`,
+  and the old one stops working. `create_chat_invite_link`, `edit_chat_invite_link`,
+  `create_chat_subscription_invite_link`, `edit_chat_subscription_invite_link` and
+  `revoke_chat_invite_link` give the `ChatInviteLink`, whose `invite_link` is the link; the
+  edits and the revoke name the link by it. Telegram refuses a `member_limit` on a link that
+  has `creates_join_request`, and a subscription period other than 2592000 seconds (30 days),
+  as the error.
+- **Join requests.** A `service(telegram)` that lists `Chat_Join_Request` in `allowed_updates`
+  gets each request as `update.chat_join_request`. `approve_chat_join_request` and
+  `decline_chat_join_request` take the `chat_id` and the `user_id` of its `from`, and give
+  nothing; a request that is not pending is Telegram's refusal, `HIDE_REQUESTER_MISSING`.
+  A request that carries a `query_id` is a query to answer once, by that id:
+  `answer_chat_join_request_query` takes `result=Approve`, `Decline` or `Queue` (leave the
+  decision to the chat's other administrators), and `send_chat_join_request_web_app` opens a
+  Mini App at `web_app_url` first, without answering it.
 - **`download_file(bot, file_path, to)`** writes the bytes a `File`'s `file_path` names, from
   `get_file`, to the absolute path `to`, whose directory must exist. Telegram hands a bot
   files of up to 20 MB, and refuses a larger one.
+
+A service that takes join requests answers the query of one that carries a `query_id`, and
+makes a link for the user who asked (a request without a `query_id` is approved with
+`telegram.approve_chat_join_request(bot, chat_id=chat, user_id=request.from.id)`):
+
+```conf
+import "afkd"
+import "std:int"
+import "@afkd/telegram"
+
+gate :: service(telegram) {
+  token           "7712345678:AAHfiqksKZ8WmR2zSjiQ7_v4TMAKdiHm9T0"
+  chats           "-1001234567890"
+  allowed_updates Chat_Join_Request
+  work_dir        "/srv/acme/widgets"
+
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+    request := update.chat_join_request
+    if request != nil {
+      chat := "#{int.to_str(request.chat.id)}"
+      query := request.query_id
+      if query != nil {
+        match telegram.answer_chat_join_request_query(bot, chat_join_request_query_id=query, result=Approve) {
+          Ok() => { }
+          Err(e) => fail("telegram.answer_chat_join_request_query: #{e.message}")
+        }
+      }
+      match telegram.create_chat_invite_link(bot, chat_id=chat, name="for #{request.from.first_name}", member_limit=1) {
+        Ok(link) => {
+          $ echo #{link.invite_link}
+        }
+        Err(e) => fail("telegram.create_chat_invite_link: #{e.message}")
+      }
+    }
+  }
+}
+```
 
 **Nothing is queued.** Every action is done at once or refused, and a Telegram out of reach
 is an error. A call Telegram refuses is an error that says `Telegram refused it (error_code
@@ -801,6 +896,20 @@ button of a held message (`press`), which delivers the `callback_query` with a m
 and the fake holds the answer each query is given, once. The wire suite presses a two-row
 keyboard and checks the answered query and the message left with no keyboard, and the drift
 gate does the same through a real daemon.
+
+The fake holds the members of a chat too: a user's status (`member`, `administrator`,
+`restricted`, `left` or `kicked`) with the until date, permissions, rights, custom title and
+tag the bot set, the messages a ban with `revoke_messages` deletes, the sender chats banned
+from a chat and its default permissions, its invite links with the primary one (an export
+revokes the one before it), and the join requests pending, each delivered as a
+`chat_join_request` update, with the `query_id` of one that carries it. It answers as
+Telegram does where Telegram refuses: a user or a chat it does not know, a request that is
+not pending (`HIDE_REQUESTER_MISSING`), an invite link the chat does not hold, a
+`member_limit` with `creates_join_request`, a subscription period other than 30 days, and a
+join request query it did not issue or that is answered already. The wire suite calls each of
+the nineteen actions with its required parameters and every optional, holds the body the fake
+got and the value given back (nothing, the `str` link, the `ChatInviteLink`) and the state the
+fake holds afterwards, and checks one refusal.
 
 The fake holds a file to Telegram's `attach://` rule as well, for every method: a value
 `attach://file0` needs a part of that name in the form, a part nothing refers to is invalid,

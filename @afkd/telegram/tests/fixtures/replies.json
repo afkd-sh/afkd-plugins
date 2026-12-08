@@ -446,5 +446,41 @@
   "deleteAllMessageReactions": {"ok": true, "result": true},
   "answerCallbackQuery": {"ok": true, "result": true},
   "answerWidgetQuery": {"ok": true, "result": true},
-  "answerGuestQuery": {"ok": true, "result": {"inline_message_id": "AgAAAFgqBwDu7PQ"}}
+  "answerGuestQuery": {"ok": true, "result": {"inline_message_id": "AgAAAFgqBwDu7PQ"}},
+  "banChatMember": {"ok": true, "result": true},
+  "unbanChatMember": {"ok": true, "result": true},
+  "restrictChatMember": {"ok": true, "result": true},
+  "promoteChatMember": {"ok": true, "result": true},
+  "setChatAdministratorCustomTitle": {"ok": true, "result": true},
+  "setChatMemberTag": {"ok": true, "result": true},
+  "banChatSenderChat": {"ok": true, "result": true},
+  "unbanChatSenderChat": {"ok": true, "result": true},
+  "setChatPermissions": {"ok": true, "result": true},
+  "exportChatInviteLink": {"ok": true, "result": "https://t.me/+Fk0000000001Qz"},
+  "createChatInviteLink": {
+    "ok": true,
+    "result": {
+      "invite_link": "https://t.me/+Fk0000000002Qz",
+      "creator": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "creates_join_request": false,
+      "is_primary": false,
+      "is_revoked": false
+    }
+  },
+  "createChatSubscriptionInviteLink": {
+    "ok": true,
+    "result": {
+      "invite_link": "https://t.me/+Fk0000000003Qz",
+      "creator": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "creates_join_request": false,
+      "is_primary": false,
+      "is_revoked": false,
+      "subscription_period": 2592000,
+      "subscription_price": 250
+    }
+  },
+  "approveChatJoinRequest": {"ok": true, "result": true},
+  "declineChatJoinRequest": {"ok": true, "result": true},
+  "answerChatJoinRequestQuery": {"ok": true, "result": true},
+  "sendChatJoinRequestWebApp": {"ok": true, "result": true}
 }

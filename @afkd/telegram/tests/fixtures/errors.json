@@ -39,5 +39,10 @@
   "live_location_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: message with live location not found"},
   "no_media_to_edit": {"ok": false, "error_code": 400, "description": "Bad Request: there is no media in the message to edit"},
   "message_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: message not found"},
-  "ephemeral_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: ephemeral message not found"}
+  "ephemeral_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: ephemeral message not found"},
+  "join_request_missing": {"ok": false, "error_code": 400, "description": "Bad Request: HIDE_REQUESTER_MISSING"},
+  "invite_link_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: INVITE_HASH_INVALID"},
+  "link_limit_with_request": {"ok": false, "error_code": 400, "description": "Bad Request: member_limit can't be used together with creates_join_request"},
+  "subscription_period_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: SUBSCRIPTION_PERIOD_INVALID"},
+  "join_query_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: chat join request query not found or already answered"}
 }

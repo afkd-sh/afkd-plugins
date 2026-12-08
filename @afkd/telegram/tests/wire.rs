@@ -4871,3 +4871,836 @@ fn a_two_row_keyboard_is_pressed_and_its_query_answered() {
     );
     end(plugin, &fake);
 }
+
+// ---- chat members, permissions, invite links and join requests -----------------------------
+
+/// Dana, who asked to join the group in the recorded `chat_join_request`.
+const DANA: i64 = 444_444_444;
+
+/// 陳, who sent the video of the recorded message 4713.
+const CHEN: i64 = 222_222_222;
+
+/// What a call naming a user Telegram does not know is refused with.
+const NO_USER: &str = "user not found";
+
+/// What a call naming a chat the bot is not in is refused with.
+const NO_CHAT: &str = "chat not found";
+
+/// What a join request query that was never issued, or is answered, is refused with.
+const QUERY_INVALID: &str = "chat join request query not found or already answered";
+
+/// What a member limit on a link that asks to approve its joiners is refused with.
+const LIMIT_WITH_REQUEST: &str = "member_limit can't be used together with creates_join_request";
+
+/// `base`, an object, with the entries of `extra` added.
+fn with(mut base: Value, extra: Value) -> Value {
+    if let (Some(base), Some(extra)) = (base.as_object_mut(), extra.as_object()) {
+        base.extend(extra.clone());
+    }
+    base
+}
+
+/// 陳, as the recorded message 4713 has them.
+fn chen() -> Value {
+    recorded(GROUP, 4713)["from"].clone()
+}
+
+/// A `ChatJoinRequest` of `user` to the group, as Telegram delivers it, with `query` as its
+/// `query_id` (none when it is empty).
+fn join_request_of(user: Value, query: &str) -> Value {
+    let mut request = recorded_update("chat_join_request");
+    request["user_chat_id"] = user["id"].clone();
+    request["from"] = user;
+    if query.is_empty() {
+        request.as_object_mut().unwrap().remove("query_id");
+    } else {
+        request["query_id"] = json!(query);
+    }
+    request
+}
+
+/// `ban_chat_member` bans a user with `until_date`, and with `revoke_messages` deletes what the
+/// user sent; the others' messages stay, and a user Telegram does not know is refused.
+#[test]
+fn a_member_is_banned_with_until_date_and_revoked_messages() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    deliver(&fake, GROUP, 4713);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    assert_eq!(fake.member(GROUP, PRIVATE).status, "member");
+
+    let banned = act(
+        &mut plugin,
+        &fake,
+        "ban_chat_member",
+        json!({"chat_id": chat, "user_id": PRIVATE, "until_date": 1794300000,
+               "revoke_messages": true}),
+    );
+    assert_eq!(banned, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "banChatMember"),
+        json!({"chat_id": chat, "user_id": PRIVATE, "until_date": 1794300000,
+               "revoke_messages": true})
+    );
+    let member = fake.member(GROUP, PRIVATE);
+    assert_eq!(member.status, "kicked");
+    assert_eq!(member.until_date, Some(1794300000));
+    assert!(fake.message(GROUP, 4711).is_none(), "Anna's messages go");
+    assert!(fake.message(GROUP, 4713).is_some(), "another user's stay");
+
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "ban_chat_member",
+        json!({"chat_id": chat, "user_id": 424242}),
+    );
+    assert_eq!(unknown, refused("ban_chat_member", NO_USER));
+    end(plugin, &fake);
+}
+
+/// `unban_chat_member` lets a banned user back, and with `only_if_banned` leaves a member as
+/// it is, where without it a member is removed.
+#[test]
+fn a_member_is_unbanned_only_if_banned() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let banned = act(
+        &mut plugin,
+        &fake,
+        "ban_chat_member",
+        json!({"chat_id": chat, "user_id": PRIVATE}),
+    );
+    assert_eq!(banned, json!({"ok": true}));
+    assert_eq!(fake.member(GROUP, PRIVATE).status, "kicked");
+    assert_eq!(fake.member(GROUP, PRIVATE).until_date, None);
+
+    let unbanned = act(
+        &mut plugin,
+        &fake,
+        "unban_chat_member",
+        json!({"chat_id": chat, "user_id": PRIVATE, "only_if_banned": true}),
+    );
+    assert_eq!(unbanned, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "unbanChatMember"),
+        json!({"chat_id": chat, "user_id": PRIVATE, "only_if_banned": true})
+    );
+    assert_eq!(fake.member(GROUP, PRIVATE).status, "left");
+
+    let kept = act(
+        &mut plugin,
+        &fake,
+        "unban_chat_member",
+        json!({"chat_id": chat, "user_id": CHEN, "only_if_banned": true}),
+    );
+    assert_eq!(kept, json!({"ok": true}));
+    assert_eq!(fake.member(GROUP, CHEN).status, "member", "not banned");
+    let removed = act(
+        &mut plugin,
+        &fake,
+        "unban_chat_member",
+        json!({"chat_id": chat, "user_id": CHEN}),
+    );
+    assert_eq!(removed, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "unbanChatMember"),
+        json!({"chat_id": chat, "user_id": CHEN})
+    );
+    assert_eq!(fake.member(GROUP, CHEN).status, "left");
+
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "unban_chat_member",
+        json!({"chat_id": chat, "user_id": 424242}),
+    );
+    assert_eq!(unknown, refused("unban_chat_member", NO_USER));
+    end(plugin, &fake);
+}
+
+/// `restrict_chat_member` takes a `ChatPermissions` struct, `use_independent_chat_permissions`
+/// and `until_date`, and the member is held restricted with them; a chat the bot is not in is
+/// refused.
+#[test]
+fn a_member_is_restricted_with_permissions() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let permissions = json!({"can_send_messages": false, "can_send_photos": false,
+                             "can_invite_users": true});
+    let restricted = act(
+        &mut plugin,
+        &fake,
+        "restrict_chat_member",
+        json!({"chat_id": chat, "user_id": PRIVATE,
+               "permissions": bound("ChatPermissions", permissions.clone()),
+               "use_independent_chat_permissions": true, "until_date": 1794300000}),
+    );
+    assert_eq!(restricted, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "restrictChatMember"),
+        json!({"chat_id": chat, "user_id": PRIVATE, "permissions": permissions,
+               "use_independent_chat_permissions": true, "until_date": 1794300000})
+    );
+    let member = fake.member(GROUP, PRIVATE);
+    assert_eq!(member.status, "restricted");
+    assert_eq!(member.permissions, Some(permissions));
+    assert_eq!(member.until_date, Some(1794300000));
+
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "restrict_chat_member",
+        json!({"chat_id": "-100999", "user_id": PRIVATE,
+               "permissions": bound("ChatPermissions", json!({"can_send_messages": false}))}),
+    );
+    assert_eq!(elsewhere, refused("restrict_chat_member", NO_CHAT));
+    end(plugin, &fake);
+}
+
+/// `promote_chat_member` takes every right and the member is held an administrator with them;
+/// every right `false` demotes; a user Telegram does not know is refused.
+#[test]
+fn a_member_is_promoted_with_its_rights_and_demoted() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let rights = json!({
+        "is_anonymous": true, "can_manage_chat": true, "can_delete_messages": true,
+        "can_manage_video_chats": true, "can_restrict_members": false,
+        "can_promote_members": false, "can_change_info": true, "can_invite_users": true,
+        "can_post_stories": false, "can_edit_stories": false, "can_delete_stories": false,
+        "can_post_messages": true, "can_edit_messages": true, "can_pin_messages": true,
+        "can_manage_topics": true, "can_manage_direct_messages": false,
+        "can_manage_tags": true, "can_send_welcome_messages": false,
+    });
+    let call = with(json!({"chat_id": chat, "user_id": PRIVATE}), rights.clone());
+    let promoted = act(&mut plugin, &fake, "promote_chat_member", call.clone());
+    assert_eq!(promoted, json!({"ok": true}));
+    assert_eq!(sent(&fake, "promoteChatMember"), call);
+    let member = fake.member(GROUP, PRIVATE);
+    assert_eq!(member.status, "administrator");
+    assert_eq!(member.rights, Some(rights));
+
+    let demoted = act(
+        &mut plugin,
+        &fake,
+        "promote_chat_member",
+        json!({"chat_id": chat, "user_id": PRIVATE, "can_manage_chat": false,
+               "is_anonymous": false}),
+    );
+    assert_eq!(demoted, json!({"ok": true}));
+    let member = fake.member(GROUP, PRIVATE);
+    assert_eq!(member.status, "member");
+    assert_eq!(member.rights, None);
+
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "promote_chat_member",
+        json!({"chat_id": chat, "user_id": 424242, "can_manage_chat": true}),
+    );
+    assert_eq!(unknown, refused("promote_chat_member", NO_USER));
+    end(plugin, &fake);
+}
+
+/// An administrator's custom title and a member's tag are set, and a tag left out clears it;
+/// a user Telegram does not know is refused.
+#[test]
+fn a_custom_title_and_a_tag_are_set() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let promoted = act(
+        &mut plugin,
+        &fake,
+        "promote_chat_member",
+        json!({"chat_id": chat, "user_id": PRIVATE, "can_pin_messages": true}),
+    );
+    assert_eq!(promoted, json!({"ok": true}));
+    let titled = act(
+        &mut plugin,
+        &fake,
+        "set_chat_administrator_custom_title",
+        json!({"chat_id": chat, "user_id": PRIVATE, "custom_title": "Release captain"}),
+    );
+    assert_eq!(titled, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setChatAdministratorCustomTitle"),
+        json!({"chat_id": chat, "user_id": PRIVATE, "custom_title": "Release captain"})
+    );
+    let member = fake.member(GROUP, PRIVATE);
+    assert_eq!(member.status, "administrator");
+    assert_eq!(member.custom_title.as_deref(), Some("Release captain"));
+
+    let tagged = act(
+        &mut plugin,
+        &fake,
+        "set_chat_member_tag",
+        json!({"chat_id": chat, "user_id": CHEN, "tag": "SRE"}),
+    );
+    assert_eq!(tagged, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setChatMemberTag"),
+        json!({"chat_id": chat, "user_id": CHEN, "tag": "SRE"})
+    );
+    assert_eq!(fake.member(GROUP, CHEN).tag.as_deref(), Some("SRE"));
+    let cleared = act(
+        &mut plugin,
+        &fake,
+        "set_chat_member_tag",
+        json!({"chat_id": chat, "user_id": CHEN}),
+    );
+    assert_eq!(cleared, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setChatMemberTag"),
+        json!({"chat_id": chat, "user_id": CHEN})
+    );
+    assert_eq!(fake.member(GROUP, CHEN).tag, None);
+
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "set_chat_member_tag",
+        json!({"chat_id": chat, "user_id": 424242, "tag": "SRE"}),
+    );
+    assert_eq!(unknown, refused("set_chat_member_tag", NO_USER));
+    let unknown_admin = act(
+        &mut plugin,
+        &fake,
+        "set_chat_administrator_custom_title",
+        json!({"chat_id": chat, "user_id": 424242, "custom_title": "x"}),
+    );
+    assert_eq!(
+        unknown_admin,
+        refused("set_chat_administrator_custom_title", NO_USER)
+    );
+    end(plugin, &fake);
+}
+
+/// A sender chat is banned from a chat and unbanned; a chat the bot is not in is refused.
+#[test]
+fn a_sender_chat_is_banned_and_unbanned() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    assert!(!fake.sender_banned(GROUP, CHANNEL));
+
+    let banned = act(
+        &mut plugin,
+        &fake,
+        "ban_chat_sender_chat",
+        json!({"chat_id": chat, "sender_chat_id": CHANNEL}),
+    );
+    assert_eq!(banned, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "banChatSenderChat"),
+        json!({"chat_id": chat, "sender_chat_id": CHANNEL})
+    );
+    assert!(fake.sender_banned(GROUP, CHANNEL));
+    assert!(!fake.sender_banned(ELSEWHERE, CHANNEL), "only in that chat");
+
+    let unbanned = act(
+        &mut plugin,
+        &fake,
+        "unban_chat_sender_chat",
+        json!({"chat_id": chat, "sender_chat_id": CHANNEL}),
+    );
+    assert_eq!(unbanned, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "unbanChatSenderChat"),
+        json!({"chat_id": chat, "sender_chat_id": CHANNEL})
+    );
+    assert!(!fake.sender_banned(GROUP, CHANNEL));
+
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "ban_chat_sender_chat",
+        json!({"chat_id": "-100999", "sender_chat_id": CHANNEL}),
+    );
+    assert_eq!(elsewhere, refused("ban_chat_sender_chat", NO_CHAT));
+    let unban_elsewhere = act(
+        &mut plugin,
+        &fake,
+        "unban_chat_sender_chat",
+        json!({"chat_id": "-100999", "sender_chat_id": CHANNEL}),
+    );
+    assert_eq!(unban_elsewhere, refused("unban_chat_sender_chat", NO_CHAT));
+    end(plugin, &fake);
+}
+
+/// `set_chat_permissions` takes a `ChatPermissions` struct and `use_independent_chat_permissions`,
+/// and the chat holds the permissions; a chat the bot is not in is refused.
+#[test]
+fn a_chats_default_permissions_are_set() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    assert_eq!(fake.chat_permissions(GROUP), None);
+    let permissions = json!({"can_send_messages": true, "can_send_polls": false,
+                             "can_pin_messages": false, "can_manage_topics": true});
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_chat_permissions",
+        json!({"chat_id": chat, "permissions": bound("ChatPermissions", permissions.clone()),
+               "use_independent_chat_permissions": true}),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setChatPermissions"),
+        json!({"chat_id": chat, "permissions": permissions,
+               "use_independent_chat_permissions": true})
+    );
+    assert_eq!(fake.chat_permissions(GROUP), Some(permissions));
+    assert_eq!(fake.chat_permissions(ELSEWHERE), None);
+
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "set_chat_permissions",
+        json!({"chat_id": "-100999",
+               "permissions": bound("ChatPermissions", json!({"can_send_messages": true}))}),
+    );
+    assert_eq!(elsewhere, refused("set_chat_permissions", NO_CHAT));
+    end(plugin, &fake);
+}
+
+/// `export_chat_invite_link` gives the new primary link as a `str`, and a second export revokes
+/// the first; a chat the bot is not in is refused.
+#[test]
+fn a_primary_invite_link_is_exported() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let exported = act(
+        &mut plugin,
+        &fake,
+        "export_chat_invite_link",
+        json!({"chat_id": chat}),
+    );
+    assert_eq!(exported["ok"], true, "{exported}");
+    let first = exported["value"].as_str().expect("the link is a str");
+    assert!(first.starts_with("https://t.me/+"), "{first}");
+    assert_eq!(
+        sent(&fake, "exportChatInviteLink"),
+        json!({"chat_id": chat})
+    );
+    let held = fake.invite_link(GROUP, first).expect("the link is held");
+    assert_eq!(held["is_primary"], true);
+    assert_eq!(held["is_revoked"], false);
+
+    let again = act(
+        &mut plugin,
+        &fake,
+        "export_chat_invite_link",
+        json!({"chat_id": chat}),
+    );
+    let second = again["value"].as_str().unwrap();
+    assert_ne!(second, first);
+    let old = fake.invite_link(GROUP, first).unwrap();
+    assert_eq!(old["is_primary"], false);
+    assert_eq!(old["is_revoked"], true);
+    assert_eq!(fake.invite_link(GROUP, second).unwrap()["is_primary"], true);
+    assert!(fake.invite_link(ELSEWHERE, second).is_none());
+
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "export_chat_invite_link",
+        json!({"chat_id": "-100999"}),
+    );
+    assert_eq!(elsewhere, refused("export_chat_invite_link", NO_CHAT));
+    end(plugin, &fake);
+}
+
+/// `create_chat_invite_link` and `edit_chat_invite_link` take every optional and give the
+/// `ChatInviteLink`; `revoke_chat_invite_link` revokes it. A member limit with
+/// `creates_join_request` and a link the chat does not hold are Telegram's refusals.
+#[test]
+fn an_invite_link_is_created_edited_and_revoked() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let created = act(
+        &mut plugin,
+        &fake,
+        "create_chat_invite_link",
+        json!({"chat_id": chat, "name": "Spring", "expire_date": 1794300000,
+               "member_limit": 25, "creates_join_request": false}),
+    );
+    assert_eq!(created["ok"], true, "{created}");
+    assert_eq!(
+        sent(&fake, "createChatInviteLink"),
+        json!({"chat_id": chat, "name": "Spring", "expire_date": 1794300000,
+               "member_limit": 25, "creates_join_request": false})
+    );
+    let link = &created["value"];
+    assert_typed("ChatInviteLink", link);
+    let url = link["invite_link"].as_str().unwrap().to_string();
+    assert_eq!(link["name"], "Spring");
+    assert_eq!(link["expire_date"], 1794300000);
+    assert_eq!(link["member_limit"], 25);
+    assert_eq!(link["creates_join_request"], false);
+    assert_eq!(link["is_primary"], false);
+    assert_eq!(link["is_revoked"], false);
+    assert_eq!(link["creator"]["id"], BOT_ID);
+    assert_eq!(link["subscription_period"], Value::Null);
+    assert_eq!(fake.invite_link(GROUP, &url).unwrap()["name"], "Spring");
+
+    let edited = act(
+        &mut plugin,
+        &fake,
+        "edit_chat_invite_link",
+        json!({"chat_id": chat, "invite_link": url, "name": "Summer",
+               "expire_date": 1794400000, "member_limit": 50,
+               "creates_join_request": false}),
+    );
+    assert_eq!(edited["ok"], true, "{edited}");
+    assert_eq!(
+        sent(&fake, "editChatInviteLink"),
+        json!({"chat_id": chat, "invite_link": url, "name": "Summer",
+               "expire_date": 1794400000, "member_limit": 50,
+               "creates_join_request": false})
+    );
+    assert_typed("ChatInviteLink", &edited["value"]);
+    assert_eq!(edited["value"]["invite_link"], url);
+    assert_eq!(edited["value"]["name"], "Summer");
+    assert_eq!(edited["value"]["member_limit"], 50);
+    let held = fake.invite_link(GROUP, &url).unwrap();
+    assert_eq!(held["name"], "Summer");
+    assert_eq!(held["expire_date"], 1794400000);
+
+    // A link that asks to approve its joiners takes no member limit.
+    let approving = act(
+        &mut plugin,
+        &fake,
+        "create_chat_invite_link",
+        json!({"chat_id": chat, "creates_join_request": true}),
+    );
+    assert_eq!(approving["value"]["creates_join_request"], true);
+    let both = act(
+        &mut plugin,
+        &fake,
+        "create_chat_invite_link",
+        json!({"chat_id": chat, "member_limit": 5, "creates_join_request": true}),
+    );
+    assert_eq!(both, refused("create_chat_invite_link", LIMIT_WITH_REQUEST));
+    let approving_url = approving["value"]["invite_link"].as_str().unwrap();
+    let limited = act(
+        &mut plugin,
+        &fake,
+        "edit_chat_invite_link",
+        json!({"chat_id": chat, "invite_link": approving_url, "member_limit": 5}),
+    );
+    assert_eq!(
+        limited,
+        refused("edit_chat_invite_link", LIMIT_WITH_REQUEST)
+    );
+    assert!(fake.invite_link(GROUP, approving_url).unwrap()["member_limit"].is_null());
+
+    let revoked = act(
+        &mut plugin,
+        &fake,
+        "revoke_chat_invite_link",
+        json!({"chat_id": chat, "invite_link": url}),
+    );
+    assert_eq!(revoked["ok"], true, "{revoked}");
+    assert_eq!(
+        sent(&fake, "revokeChatInviteLink"),
+        json!({"chat_id": chat, "invite_link": url})
+    );
+    assert_typed("ChatInviteLink", &revoked["value"]);
+    assert_eq!(revoked["value"]["is_revoked"], true);
+    assert_eq!(fake.invite_link(GROUP, &url).unwrap()["is_revoked"], true);
+
+    let unknown = "https://t.me/+NoSuchLink";
+    for (action, args) in [
+        (
+            "edit_chat_invite_link",
+            json!({"chat_id": chat, "invite_link": unknown, "name": "x"}),
+        ),
+        (
+            "revoke_chat_invite_link",
+            json!({"chat_id": chat, "invite_link": unknown}),
+        ),
+    ] {
+        let missing = act(&mut plugin, &fake, action, args);
+        assert_eq!(missing, refused(action, "INVITE_HASH_INVALID"), "{action}");
+    }
+    end(plugin, &fake);
+}
+
+/// The subscription invite links of a channel are created with their period, price and name and
+/// edited by name; a period other than 30 days and a link the chat does not hold are refused.
+#[test]
+fn a_subscription_invite_link_is_created_and_edited() {
+    let fake = FakeTelegram::start();
+    fake.deliver_update("channel_post", recorded_update("channel_post"));
+    let mut plugin = child();
+    let chat = CHANNEL.to_string();
+
+    let created = act(
+        &mut plugin,
+        &fake,
+        "create_chat_subscription_invite_link",
+        json!({"chat_id": chat, "name": "Pro", "subscription_period": 2592000,
+               "subscription_price": 250}),
+    );
+    assert_eq!(created["ok"], true, "{created}");
+    assert_eq!(
+        sent(&fake, "createChatSubscriptionInviteLink"),
+        json!({"chat_id": chat, "name": "Pro", "subscription_period": 2592000,
+               "subscription_price": 250})
+    );
+    let link = &created["value"];
+    assert_typed("ChatInviteLink", link);
+    assert_eq!(link["name"], "Pro");
+    assert_eq!(link["subscription_period"], 2592000);
+    assert_eq!(link["subscription_price"], 250);
+    let url = link["invite_link"].as_str().unwrap().to_string();
+    assert!(fake.invite_link(CHANNEL, &url).is_some());
+
+    let edited = act(
+        &mut plugin,
+        &fake,
+        "edit_chat_subscription_invite_link",
+        json!({"chat_id": chat, "invite_link": url, "name": "Pro plus"}),
+    );
+    assert_eq!(edited["ok"], true, "{edited}");
+    assert_eq!(
+        sent(&fake, "editChatSubscriptionInviteLink"),
+        json!({"chat_id": chat, "invite_link": url, "name": "Pro plus"})
+    );
+    assert_typed("ChatInviteLink", &edited["value"]);
+    assert_eq!(edited["value"]["name"], "Pro plus");
+    assert_eq!(edited["value"]["subscription_price"], 250);
+    assert_eq!(fake.invite_link(CHANNEL, &url).unwrap()["name"], "Pro plus");
+
+    let weekly = act(
+        &mut plugin,
+        &fake,
+        "create_chat_subscription_invite_link",
+        json!({"chat_id": chat, "subscription_period": 604800, "subscription_price": 250}),
+    );
+    assert_eq!(
+        weekly,
+        refused(
+            "create_chat_subscription_invite_link",
+            "SUBSCRIPTION_PERIOD_INVALID"
+        )
+    );
+    let missing = act(
+        &mut plugin,
+        &fake,
+        "edit_chat_subscription_invite_link",
+        json!({"chat_id": chat, "invite_link": "https://t.me/+NoSuchLink"}),
+    );
+    assert_eq!(
+        missing,
+        refused("edit_chat_subscription_invite_link", "INVITE_HASH_INVALID")
+    );
+    end(plugin, &fake);
+}
+
+/// A join request delivered as an update is handed over by the service, and approving it makes
+/// the user a member where declining only closes it; one that is no longer pending is
+/// Telegram's refusal.
+#[test]
+fn a_join_request_is_approved_or_declined() {
+    let fake = FakeTelegram::start();
+    fake.deliver_update("chat_join_request", recorded_update("chat_join_request"));
+    fake.deliver_update("chat_join_request", join_request_of(chen(), ""));
+    assert!(fake.join_request(GROUP, DANA).is_some());
+    let mut settings = settings(&fake);
+    settings["allowed_updates"] = json!([["Chat_Join_Request"]]);
+    let mut plugin = Plugin::armed(settings);
+    let chat = GROUP.to_string();
+
+    let reply = plugin.poll();
+    assert_eq!(reply["fire"], true, "{reply}");
+    assert_handle_shape(&reply["unit"]);
+    let request = &reply["unit"]["fields"]["chat_join_request"];
+    assert_eq!(request["from"]["id"], DANA);
+    assert_eq!(request["chat"]["id"], GROUP);
+    assert_eq!(request["bio"], "SRE, night shift");
+    assert_eq!(request["query_id"], Value::Null);
+
+    let approved = act(
+        &mut plugin,
+        &fake,
+        "approve_chat_join_request",
+        json!({"chat_id": chat, "user_id": request["from"]["id"]}),
+    );
+    assert_eq!(approved, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "approveChatJoinRequest"),
+        json!({"chat_id": chat, "user_id": DANA})
+    );
+    assert!(fake.join_request(GROUP, DANA).is_none());
+    assert_eq!(fake.member(GROUP, DANA).status, "member");
+    let again = act(
+        &mut plugin,
+        &fake,
+        "approve_chat_join_request",
+        json!({"chat_id": chat, "user_id": DANA}),
+    );
+    assert_eq!(
+        again,
+        refused("approve_chat_join_request", "HIDE_REQUESTER_MISSING")
+    );
+
+    assert!(fake.join_request(GROUP, CHEN).is_some());
+    let declined = act(
+        &mut plugin,
+        &fake,
+        "decline_chat_join_request",
+        json!({"chat_id": chat, "user_id": CHEN}),
+    );
+    assert_eq!(declined, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "declineChatJoinRequest"),
+        json!({"chat_id": chat, "user_id": CHEN})
+    );
+    assert!(fake.join_request(GROUP, CHEN).is_none());
+    let twice = act(
+        &mut plugin,
+        &fake,
+        "decline_chat_join_request",
+        json!({"chat_id": chat, "user_id": CHEN}),
+    );
+    assert_eq!(
+        twice,
+        refused("decline_chat_join_request", "HIDE_REQUESTER_MISSING")
+    );
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "decline_chat_join_request",
+        json!({"chat_id": chat, "user_id": 424242}),
+    );
+    assert_eq!(unknown, refused("decline_chat_join_request", NO_USER));
+    end(plugin, &fake);
+}
+
+/// A join request that carries a `query_id` is handed over with it, and the query is answered
+/// once with each `AnswerChatJoinRequestQueryResult`: `Approve` and `Decline` settle the request,
+/// `Queue` leaves it pending. An id the fake never issued and a second answer are refused.
+#[test]
+fn a_join_request_query_is_answered_once_with_each_result() {
+    let fake = FakeTelegram::start();
+    let anna = recorded(GROUP, 4711)["from"].clone();
+    let stranger = recorded(ELSEWHERE, 77)["from"].clone();
+    for (user, query) in [
+        (anna, "jq-approve"),
+        (chen(), "jq-decline"),
+        (stranger, "jq-queue"),
+    ] {
+        fake.deliver_update("chat_join_request", join_request_of(user, query));
+    }
+    let mut settings = settings(&fake);
+    settings["allowed_updates"] = json!([["Chat_Join_Request"]]);
+    let mut plugin = Plugin::armed(settings);
+
+    let reply = plugin.poll();
+    assert_eq!(reply["fire"], true, "{reply}");
+    assert_handle_shape(&reply["unit"]);
+    assert_eq!(
+        reply["unit"]["fields"]["chat_join_request"]["query_id"],
+        "jq-approve"
+    );
+    assert_eq!(
+        fake.join_query_answer("jq-approve"),
+        None,
+        "not answered yet"
+    );
+
+    for (query, result, word, user, settled) in [
+        ("jq-approve", "Approve", "approve", PRIVATE, true),
+        ("jq-decline", "Decline", "decline", CHEN, true),
+        ("jq-queue", "Queue", "queue", 333_333_333, false),
+    ] {
+        let answered = act(
+            &mut plugin,
+            &fake,
+            "answer_chat_join_request_query",
+            json!({"chat_join_request_query_id": query, "result": result}),
+        );
+        assert_eq!(answered, json!({"ok": true}), "{query}");
+        let body = json!({"chat_join_request_query_id": query, "result": word});
+        assert_eq!(sent(&fake, "answerChatJoinRequestQuery"), body);
+        assert_eq!(fake.join_query_answer(query), Some(body), "{query}");
+        assert_eq!(fake.join_request(GROUP, user).is_none(), settled, "{query}");
+    }
+    assert_eq!(fake.member(GROUP, PRIVATE).status, "member");
+
+    for id in ["jq-approve", "jq-never"] {
+        let refused_answer = act(
+            &mut plugin,
+            &fake,
+            "answer_chat_join_request_query",
+            json!({"chat_join_request_query_id": id, "result": "Approve"}),
+        );
+        assert_eq!(
+            refused_answer,
+            refused("answer_chat_join_request_query", QUERY_INVALID),
+            "{id}"
+        );
+    }
+    assert_eq!(fake.join_query_answer("jq-never"), None);
+    end(plugin, &fake);
+}
+
+/// A Mini App is shown for a join request query without answering it, and the query is then
+/// answered; a query that is answered, or never issued, takes no Mini App.
+#[test]
+fn a_join_request_query_opens_a_web_app() {
+    let fake = FakeTelegram::start();
+    fake.deliver_update("chat_join_request", join_request_of(chen(), "jq-web"));
+    let mut plugin = child();
+    let url = "https://example.com/join?room=drift";
+
+    let shown = act(
+        &mut plugin,
+        &fake,
+        "send_chat_join_request_web_app",
+        json!({"chat_join_request_query_id": "jq-web", "web_app_url": url}),
+    );
+    assert_eq!(shown, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "sendChatJoinRequestWebApp"),
+        json!({"chat_join_request_query_id": "jq-web", "web_app_url": url})
+    );
+    assert_eq!(fake.join_query_web_app("jq-web").as_deref(), Some(url));
+    assert_eq!(fake.join_query_answer("jq-web"), None, "still unanswered");
+    assert!(fake.join_request(GROUP, CHEN).is_some(), "still pending");
+
+    let answered = act(
+        &mut plugin,
+        &fake,
+        "answer_chat_join_request_query",
+        json!({"chat_join_request_query_id": "jq-web", "result": "Approve"}),
+    );
+    assert_eq!(answered, json!({"ok": true}));
+    assert!(fake.join_request(GROUP, CHEN).is_none());
+
+    for id in ["jq-web", "jq-never"] {
+        let late = act(
+            &mut plugin,
+            &fake,
+            "send_chat_join_request_web_app",
+            json!({"chat_join_request_query_id": id, "web_app_url": url}),
+        );
+        assert_eq!(
+            late,
+            refused("send_chat_join_request_web_app", QUERY_INVALID),
+            "{id}"
+        );
+    }
+    end(plugin, &fake);
+}
