@@ -100,6 +100,27 @@
 //! member), each a `ChatMember` of the status, the dates, the rights or permissions and the title
 //! or tag it holds.
 //!
+//! **The bot's own settings are held.** `setMySettings` keeps each setting sent, typed
+//! ([`FakeTelegram::bot_settings`]), and `getMe` answers its `BotFullInfo` with the ones that
+//! record holds changed. The bot's commands are held per scope and language code
+//! ([`FakeTelegram::my_commands`]; `getMyCommands` gives exactly the list of that scope and
+//! language, empty if none), its name, description and short description per language
+//! ([`FakeTelegram::my_name`] and its two kin; a getter gives the dedicated text, else the one
+//! for every language, else the recorded one, and an empty text removes the dedicated one), its
+//! profile photo from the `attach://` part or the file id it names, static or animated
+//! ([`FakeTelegram::profile_photo`]), its menu button per private chat or by default
+//! ([`FakeTelegram::menu_button`]), and the default administrator rights apart for groups and
+//! channels ([`FakeTelegram::default_administrator_rights`]; none sent clears them). The bots it
+//! manages are seeded with a token and access settings ([`FakeTelegram::seed_managed_bot`]);
+//! `getManagedBotToken` reads the token, `replaceManagedBotToken` mints one that differs, and
+//! `setManagedBotAccessSettings` changes who may use the bot. The users and chats it verified are
+//! held with their custom descriptions ([`FakeTelegram::verified`]). Telegram refuses a user that
+//! is no managed bot of this bot, a name over 64 characters, a description over 512 and a short
+//! description over 120, more than 100 commands, an `inline_feedback_share_denominator` other
+//! than 0, 1, 10, 100 or 1000, more than 10 `added_user_ids`, and a menu button for a chat that
+//! is no private chat the bot knows; a path on a disk inside `InputProfilePhoto` is recorded as
+//! invalid, as in any structured parameter.
+//!
 //! **`attach://` is general, for every method.** A file Telegram takes inside a JSON
 //! parameter (an item of a media group, an option of a poll) is a multipart part the JSON
 //! refers to as `attach://<name>`. The fake reads every parameter, a form field's JSON text
@@ -727,7 +748,112 @@ const METHODS: &[Method] = &[
     ("unhideGeneralForumTopic", &["chat_id"], &[]),
     ("unpinAllGeneralForumTopicMessages", &["chat_id"], &[]),
     ("getUserChatBoosts", &["chat_id", "user_id"], &[]),
+    ("getManagedBotToken", &["user_id"], &[]),
+    ("replaceManagedBotToken", &["user_id"], &[]),
+    ("getManagedBotAccessSettings", &["user_id"], &[]),
+    (
+        "setManagedBotAccessSettings",
+        &["user_id", "is_access_restricted"],
+        &[&["added_user_ids"]],
+    ),
+    ("setMySettings", &[], &[MY_SETTINGS]),
+    (
+        "setMyCommands",
+        &["commands"],
+        &[&["scope", "language_code"]],
+    ),
+    ("deleteMyCommands", &[], &[&["scope", "language_code"]]),
+    ("getMyCommands", &[], &[&["scope", "language_code"]]),
+    ("setMyName", &[], &[&["name", "language_code"]]),
+    ("getMyName", &[], &[&["language_code"]]),
+    (
+        "setMyDescription",
+        &[],
+        &[&["description", "language_code"]],
+    ),
+    ("getMyDescription", &[], &[&["language_code"]]),
+    (
+        "setMyShortDescription",
+        &[],
+        &[&["short_description", "language_code"]],
+    ),
+    ("getMyShortDescription", &[], &[&["language_code"]]),
+    ("setMyProfilePhoto", &["photo"], &[]),
+    ("removeMyProfilePhoto", &[], &[]),
+    ("setChatMenuButton", &[], &[&["chat_id", "menu_button"]]),
+    ("getChatMenuButton", &[], &[&["chat_id"]]),
+    (
+        "setMyDefaultAdministratorRights",
+        &[],
+        &[&["rights", "for_channels"]],
+    ),
+    ("getMyDefaultAdministratorRights", &[], &[&["for_channels"]]),
+    ("verifyUser", &["user_id"], &[VERIFICATION]),
+    ("verifyChat", &["chat_id"], &[VERIFICATION]),
+    ("removeUserVerification", &["user_id"], &[]),
+    ("removeChatVerification", &["chat_id"], &[]),
 ];
+
+/// What `setMySettings` takes, each one optional: a setting not sent stays as it is.
+const MY_SETTINGS: &[&str] = &[
+    "supports_inline_queries",
+    "inline_query_placeholder",
+    "needs_inline_query_location",
+    "inline_feedback_share_denominator",
+    "can_join_groups",
+    "can_read_all_group_messages",
+    "can_connect_to_business",
+    "can_manage_bots",
+    "supports_guest_queries",
+    "supports_join_request_queries",
+    "has_topics_enabled",
+    "allows_users_to_create_topics",
+    "has_topic_sidebar",
+    "can_communicate_with_bots",
+    "callback_query_mode",
+];
+
+/// The settings of `setMySettings` that are a `Boolean`.
+const MY_FLAGS: &[&str] = &[
+    "supports_inline_queries",
+    "needs_inline_query_location",
+    "can_join_groups",
+    "can_read_all_group_messages",
+    "can_connect_to_business",
+    "can_manage_bots",
+    "supports_guest_queries",
+    "supports_join_request_queries",
+    "has_topics_enabled",
+    "allows_users_to_create_topics",
+    "has_topic_sidebar",
+    "can_communicate_with_bots",
+];
+
+/// The optional parameters of `verifyUser` and `verifyChat`.
+const VERIFICATION: &[&str] = &[
+    "custom_description",
+    "custom_description_parse_mode",
+    "custom_description_entities",
+];
+
+/// The kinds of `BotCommandScope` Telegram takes, by their `type`.
+const COMMAND_SCOPES: &[&str] = &[
+    "default",
+    "all_private_chats",
+    "all_group_chats",
+    "all_chat_administrators",
+    "chat",
+    "chat_administrators",
+    "chat_member",
+];
+
+/// The most commands, and the most characters of a name, a description and a short description,
+/// Telegram takes, and the most users a managed bot's access settings add.
+const MAX_COMMANDS: usize = 100;
+const MAX_NAME: usize = 64;
+const MAX_DESCRIPTION: usize = 512;
+const MAX_SHORT_DESCRIPTION: usize = 120;
+const MAX_ADDED_USERS: usize = 10;
 
 /// The six colors, in RGB, Telegram takes for a forum topic's icon; the first is the one a topic
 /// created with no `icon_color` gets.
@@ -1158,6 +1284,43 @@ impl Default for General {
     }
 }
 
+/// The profile photo the bot set: its kind, and the file it names, held under `file_id`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProfilePhoto {
+    /// Whether it is an `InputProfilePhotoAnimated`, else a static one.
+    pub animated: bool,
+    pub file_id: String,
+    pub bytes: Vec<u8>,
+    /// The `main_frame_timestamp` of an animated photo, in seconds.
+    pub main_frame_timestamp: Option<f64>,
+}
+
+/// A bot this bot manages: its token, and who may use it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ManagedBot {
+    pub token: String,
+    pub is_access_restricted: bool,
+    /// The users the access settings add to the owner, as `User`s.
+    pub added_users: Vec<Value>,
+}
+
+/// A verification the bot gave on behalf of its organization.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Verification {
+    pub custom_description: Option<String>,
+    /// The `custom_description_parse_mode` as sent.
+    pub parse_mode: Option<String>,
+    /// The `custom_description_entities` as sent.
+    pub entities: Option<Value>,
+}
+
+/// Who the bot has verified, users and chats by id.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Verified {
+    pub users: HashMap<i64, Verification>,
+    pub chats: HashMap<i64, Verification>,
+}
+
 /// A join request query the fake issued: whose request it is, the answer once the bot gave it
 /// (the parameters of `answerChatJoinRequestQuery`), and the Mini App shown for it.
 #[derive(Debug, Clone)]
@@ -1195,6 +1358,23 @@ struct Store {
     boosts: HashMap<(i64, i64), Vec<Value>>,
     /// The messages in the personal chat of a user, oldest first.
     personal: HashMap<i64, Vec<Value>>,
+    /// The bot's own settings `setMySettings` changed, by parameter name, as typed values.
+    bot_settings: Map<String, Value>,
+    /// The commands of the bot, by scope (see `scope_key`) and language code.
+    commands: HashMap<(String, String), Vec<Value>>,
+    /// The name, description and short description of the bot, by the field the answer holds
+    /// them in and the language code (`""` for the default).
+    texts: HashMap<(&'static str, String), String>,
+    /// The profile photo the bot set.
+    profile_photo: Option<ProfilePhoto>,
+    /// The menu button of a private chat, or the default one under `None`.
+    menu_buttons: HashMap<Option<i64>, Value>,
+    /// The default administrator rights, for groups (`false`) and for channels (`true`).
+    admin_rights: HashMap<bool, Value>,
+    /// The bots this bot manages, by user id.
+    managed: HashMap<i64, ManagedBot>,
+    /// Who the bot verified.
+    verified: Verified,
     /// Every chat the bot is in, as its `Chat` object.
     chats: HashMap<i64, Value>,
     /// Every message the bot knows, by chat and id.
@@ -1913,6 +2093,106 @@ impl FakeTelegram {
         }
     }
 
+    /// What `setMySettings` changed, by parameter name, each as typed as it was sent (a flag a
+    /// `bool`, the denominator an `int`, the callback query mode its word).
+    pub fn bot_settings(&self) -> Map<String, Value> {
+        lock(&self.store).bot_settings.clone()
+    }
+
+    /// The commands the bot set for `scope`, a `BotCommandScope` as sent (`{"type": "default"}`
+    /// is the default scope) and `language_code` (`""` for every language); empty if none.
+    pub fn my_commands(&self, scope: Value, language_code: &str) -> Vec<Value> {
+        lock(&self.store)
+            .commands
+            .get(&(scope_key_of(&scope), language_code.to_string()))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The bot's own name for `language_code` (`""` for the default), if one was set.
+    pub fn my_name(&self, language_code: &str) -> Option<String> {
+        self.my_text("name", language_code)
+    }
+
+    /// The bot's own description for `language_code`, if one was set.
+    pub fn my_description(&self, language_code: &str) -> Option<String> {
+        self.my_text("description", language_code)
+    }
+
+    /// The bot's own short description for `language_code`, if one was set.
+    pub fn my_short_description(&self, language_code: &str) -> Option<String> {
+        self.my_text("short_description", language_code)
+    }
+
+    fn my_text(&self, field: &'static str, language_code: &str) -> Option<String> {
+        lock(&self.store)
+            .texts
+            .get(&(field, language_code.to_string()))
+            .cloned()
+    }
+
+    /// The profile photo the bot set, while it has one.
+    pub fn profile_photo(&self) -> Option<ProfilePhoto> {
+        lock(&self.store).profile_photo.clone()
+    }
+
+    /// The menu button the bot shows in the private chat `chat`, or by default with `None`: the
+    /// `MenuButton` `getChatMenuButton` gives.
+    pub fn menu_button(&self, chat: Option<i64>) -> Value {
+        menu_button_of(&lock(&self.store), chat)
+    }
+
+    /// The default administrator rights the bot set for groups, or for channels: `None` until
+    /// it set some, and again once it cleared them.
+    pub fn default_administrator_rights(&self, for_channels: bool) -> Option<Value> {
+        lock(&self.store).admin_rights.get(&for_channels).cloned()
+    }
+
+    /// The managed bot of the user `user`, if this bot manages one.
+    pub fn managed_bot(&self, user: i64) -> Option<ManagedBot> {
+        lock(&self.store).managed.get(&user).cloned()
+    }
+
+    /// The users and chats the bot verified, with their custom descriptions.
+    pub fn verified(&self) -> Verified {
+        lock(&self.store).verified.clone()
+    }
+
+    /// This bot manages the bot of `user`, which becomes known, under `token`, with its access
+    /// restricted or not, to its owner and the users `added`, who become known.
+    pub fn seed_managed_bot(
+        &self,
+        user: i64,
+        token: &str,
+        is_access_restricted: bool,
+        added: &[i64],
+    ) {
+        let mut s = lock(&self.store);
+        s.users.entry(user).or_insert_with(|| {
+            json!({"id": user, "is_bot": true, "first_name": format!("Managed {user}"),
+                   "username": format!("managed_{user}_bot")})
+        });
+        let added_users = added
+            .iter()
+            .map(|id| {
+                s.users
+                    .entry(*id)
+                    .or_insert_with(
+                        || json!({"id": id, "is_bot": false, "first_name": format!("User {id}")}),
+                    )
+                    .clone()
+            })
+            .collect();
+        s.managed.insert(
+            user,
+            ManagedBot {
+                token: token.to_string(),
+                is_access_restricted,
+                added_users,
+            },
+        );
+    }
+
     /// The webhook the bot has set, while it has one.
     pub fn webhook(&self) -> Option<Webhook> {
         lock(&self.store).webhook.clone()
@@ -2253,7 +2533,7 @@ fn answer(s: &mut Store, raw: &Raw) -> Option<(u16, String, Vec<u8>)> {
 fn dispatch(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
     match method {
         "getUpdates" => get_updates(s, p),
-        "getMe" => Ok(s.template("getMe")),
+        "getMe" => Ok(bot_info(s)),
         // Nothing the fake holds changes with the bot logged out or closed.
         "logOut" | "close" => Ok(json!(true)),
         "setWebhook" => set_webhook(s, p, files),
@@ -2389,6 +2669,30 @@ fn dispatch(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFi
         | "hideGeneralForumTopic"
         | "unhideGeneralForumTopic" => general_topic(s, method, p),
         "getUserChatBoosts" => user_boosts(s, p),
+        "getManagedBotToken" => get_managed_bot_token(s, p),
+        "replaceManagedBotToken" => replace_managed_bot_token(s, p),
+        "getManagedBotAccessSettings" => get_managed_bot_access_settings(s, p),
+        "setManagedBotAccessSettings" => set_managed_bot_access_settings(s, p),
+        "setMySettings" => set_my_settings(s, p),
+        "setMyCommands" => set_my_commands(s, p),
+        "deleteMyCommands" => delete_my_commands(s, p),
+        "getMyCommands" => get_my_commands(s, p),
+        "setMyName" => set_my_text(s, method, p),
+        "setMyDescription" => set_my_text(s, method, p),
+        "setMyShortDescription" => set_my_text(s, method, p),
+        "getMyName" => get_my_text(s, method, p),
+        "getMyDescription" => get_my_text(s, method, p),
+        "getMyShortDescription" => get_my_text(s, method, p),
+        "setMyProfilePhoto" => set_my_profile_photo(s, p, files),
+        "removeMyProfilePhoto" => remove_my_profile_photo(s),
+        "setChatMenuButton" => set_chat_menu_button(s, p),
+        "getChatMenuButton" => get_chat_menu_button(s, p),
+        "setMyDefaultAdministratorRights" => set_my_default_administrator_rights(s, p),
+        "getMyDefaultAdministratorRights" => get_my_default_administrator_rights(s, p),
+        "verifyUser" => verify_user(s, p),
+        "verifyChat" => verify_chat(s, p),
+        "removeUserVerification" => remove_user_verification(s, p),
+        "removeChatVerification" => remove_chat_verification(s, p),
         _ => send_file(s, method, p, files),
     }
 }
@@ -4097,6 +4401,447 @@ fn general_topic(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome
     }
     s.generals.insert(chat, changed);
     Ok(s.template(method))
+}
+
+/// The bot as `getMe` gives it: the recorded `BotFullInfo`, with the settings `setMySettings`
+/// changed. Only what `BotFullInfo` holds is reflected, and an empty inline placeholder is the
+/// default one, which it leaves out.
+fn bot_info(s: &Store) -> Value {
+    let mut info = s.template("getMe");
+    for (name, value) in &s.bot_settings {
+        if name == "inline_query_placeholder" {
+            match value.as_str() {
+                Some(placeholder) if !placeholder.is_empty() => info[name.as_str()] = value.clone(),
+                _ => {
+                    if let Some(fields) = info.as_object_mut() {
+                        fields.remove(name.as_str());
+                    }
+                }
+            }
+        } else if info.get(name.as_str()).is_some() {
+            info[name.as_str()] = value.clone();
+        }
+    }
+    info
+}
+
+/// The managed bot `user_id` names, one this bot manages, or the refusal for one it does not.
+fn managed_user(s: &Store, p: &Map<String, Value>) -> Result<i64, Answer> {
+    match p
+        .get("user_id")
+        .and_then(int)
+        .filter(|id| s.managed.contains_key(id))
+    {
+        Some(id) => Ok(id),
+        None => Err(s.refusal("managed_bot_not_found")),
+    }
+}
+
+/// The token of a bot this bot manages.
+fn get_managed_bot_token(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let user = managed_user(s, p)?;
+    Ok(json!(s.managed[&user].token))
+}
+
+/// Revoke the token of a managed bot and mint another, which differs from every one before it.
+fn replace_managed_bot_token(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let user = managed_user(s, p)?;
+    s.minted += 1;
+    let sample = s.template("replaceManagedBotToken");
+    let secret = sample
+        .as_str()
+        .and_then(|token| token.split_once(':'))
+        .map_or("", |(_, secret)| secret);
+    let kept = secret.get(..secret.len().saturating_sub(8)).unwrap_or("");
+    let token = format!("{user}:{kept}{:08}", s.minted);
+    if let Some(bot) = s.managed.get_mut(&user) {
+        bot.token = token.clone();
+    }
+    Ok(json!(token))
+}
+
+/// Who may use a managed bot, as a `BotAccessSettings`.
+fn get_managed_bot_access_settings(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let user = managed_user(s, p)?;
+    let bot = &s.managed[&user];
+    let mut settings = s.template("getManagedBotAccessSettings");
+    settings["is_access_restricted"] = json!(bot.is_access_restricted);
+    if !bot.added_users.is_empty() {
+        settings["added_users"] = json!(bot.added_users);
+    }
+    Ok(settings)
+}
+
+/// Restrict a managed bot to its owner and the users `added_user_ids` names, at most ten, each
+/// one the bot has met. The list is ignored while the access is not restricted.
+fn set_managed_bot_access_settings(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let user = managed_user(s, p)?;
+    let restricted = flag(p.get("is_access_restricted"));
+    let ids = p.get("added_user_ids").map(structured);
+    let ids = ids.as_ref().and_then(Value::as_array).cloned();
+    if ids.as_ref().is_some_and(|ids| ids.len() > MAX_ADDED_USERS) {
+        return Err(s.refusal("added_users_too_many"));
+    }
+    let mut added = Vec::new();
+    for id in ids.unwrap_or_default() {
+        let id = s.user(Some(&id))?;
+        added.push(s.users[&id].clone());
+    }
+    let bot = s.managed.get_mut(&user).expect("a managed bot");
+    bot.is_access_restricted = restricted;
+    if restricted {
+        bot.added_users = added;
+    }
+    Ok(s.template("setManagedBotAccessSettings"))
+}
+
+/// Change the settings of the bot: the ones sent, the others staying. Telegram takes only 0, 1,
+/// 10, 100 and 1000 as the share of chosen inline results, and the three words of the callback
+/// query mode. A refusal changes nothing.
+fn set_my_settings(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    if let Some(value) = p.get("inline_feedback_share_denominator") {
+        match int(value) {
+            Some(0 | 1 | 10 | 100 | 1000) => {}
+            Some(_) => return Err(s.refusal("feedback_denominator_invalid")),
+            None => {
+                return Err(s.malformed(
+                    "setMySettings",
+                    "inline_feedback_share_denominator is no integer",
+                ))
+            }
+        }
+    }
+    if let Some(mode) = p.get("callback_query_mode").and_then(Value::as_str) {
+        if !matches!(mode, "default" | "auto" | "inline") {
+            return Err(s.malformed(
+                "setMySettings",
+                "callback_query_mode is none of default, auto and inline",
+            ));
+        }
+    }
+    for (name, value) in p {
+        let typed = match name.as_str() {
+            n if MY_FLAGS.contains(&n) => json!(flag(Some(value))),
+            "inline_feedback_share_denominator" => json!(int(value)),
+            _ => json!(text(value)),
+        };
+        s.bot_settings.insert(name.clone(), typed);
+    }
+    Ok(s.template("setMySettings"))
+}
+
+/// A `BotCommandScope` as a key: its type with its chat and its user.
+fn scope_key_of(scope: &Value) -> String {
+    let part = |field: &str| match &scope[field] {
+        Value::Null => String::new(),
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    format!(
+        "{}|{}|{}",
+        scope["type"].as_str().unwrap_or("default"),
+        part("chat_id"),
+        part("user_id")
+    )
+}
+
+/// The scope a command call names, default when it names none: one of the seven kinds, with the
+/// chat of a chat kind a chat the bot is in and the user of `chat_member`.
+fn command_scope(s: &mut Store, method: &str, p: &Map<String, Value>) -> Result<Value, Answer> {
+    let scope = p
+        .get("scope")
+        .map_or_else(|| json!({"type": "default"}), structured);
+    let Some(kind) = scope["type"]
+        .as_str()
+        .filter(|kind| COMMAND_SCOPES.contains(kind))
+    else {
+        return Err(s.malformed(method, "scope.type is none of the seven kinds"));
+    };
+    if matches!(kind, "chat" | "chat_administrators" | "chat_member") {
+        s.chat(&scope["chat_id"])?;
+    }
+    if kind == "chat_member" && int(&scope["user_id"]).is_none() {
+        return Err(s.malformed(method, "scope.user_id is required for chat_member"));
+    }
+    Ok(scope)
+}
+
+/// The language code of a call: `""` for every language.
+fn language_code(p: &Map<String, Value>) -> String {
+    p.get("language_code").and_then(text).unwrap_or_default()
+}
+
+/// Set the bot's commands for a scope and a language. Telegram takes at most 100; an empty list
+/// is none.
+fn set_my_commands(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let scope = command_scope(s, "setMyCommands", p)?;
+    let commands = structured(&p["commands"]);
+    let Some(list) = commands.as_array() else {
+        return Err(s.malformed("setMyCommands", "commands is no list"));
+    };
+    if list.len() > MAX_COMMANDS {
+        return Err(s.refusal("commands_too_many"));
+    }
+    let sample = s.template("getMyCommands")[0].clone();
+    let mut held = Vec::new();
+    for command in list {
+        let (Some(name), Some(description)) =
+            (command["command"].as_str(), command["description"].as_str())
+        else {
+            return Err(s.malformed("setMyCommands", "a command has no command and description"));
+        };
+        let mut object = sample.clone();
+        object["command"] = json!(name);
+        object["description"] = json!(description);
+        if let Some(ephemeral) = command.get("is_ephemeral") {
+            object["is_ephemeral"] = ephemeral.clone();
+        }
+        held.push(object);
+    }
+    let key = (scope_key_of(&scope), language_code(p));
+    if held.is_empty() {
+        s.commands.remove(&key);
+    } else {
+        s.commands.insert(key, held);
+    }
+    Ok(s.template("setMyCommands"))
+}
+
+/// Delete the commands of a scope and a language.
+fn delete_my_commands(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let scope = command_scope(s, "deleteMyCommands", p)?;
+    s.commands.remove(&(scope_key_of(&scope), language_code(p)));
+    Ok(s.template("deleteMyCommands"))
+}
+
+/// The commands of a scope and a language: the list set, empty if none is.
+fn get_my_commands(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let scope = command_scope(s, "getMyCommands", p)?;
+    let held = s
+        .commands
+        .get(&(scope_key_of(&scope), language_code(p)))
+        .cloned()
+        .unwrap_or_default();
+    Ok(Value::Array(held))
+}
+
+/// The field of the bot's name, description or short description that a method sets or gets,
+/// the most characters Telegram takes of it, and the refusal for more.
+fn text_kind(method: &str) -> (&'static str, usize, &'static str) {
+    match method {
+        "setMyName" | "getMyName" => ("name", MAX_NAME, "name_too_long"),
+        "setMyDescription" | "getMyDescription" => {
+            ("description", MAX_DESCRIPTION, "description_too_long")
+        }
+        _ => (
+            "short_description",
+            MAX_SHORT_DESCRIPTION,
+            "short_description_too_long",
+        ),
+    }
+}
+
+/// Set the name, description or short description of the bot for a language; an empty one
+/// removes the dedicated text of that language.
+fn set_my_text(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let (field, most, refusal) = text_kind(method);
+    let value = p.get(field).and_then(text).unwrap_or_default();
+    if value.chars().count() > most {
+        return Err(s.refusal(refusal));
+    }
+    let key = (field, language_code(p));
+    if value.is_empty() {
+        s.texts.remove(&key);
+    } else {
+        s.texts.insert(key, value);
+    }
+    Ok(s.template(method))
+}
+
+/// The name, description or short description of the bot for a language: the dedicated one, else
+/// the one for every language, else the recorded one.
+fn get_my_text(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let (field, _, _) = text_kind(method);
+    let held = s
+        .texts
+        .get(&(field, language_code(p)))
+        .or_else(|| s.texts.get(&(field, String::new())))
+        .cloned();
+    let mut result = s.template(method);
+    if let Some(held) = held {
+        result[field] = json!(held);
+    }
+    Ok(result)
+}
+
+/// Set the bot's profile photo: an `InputProfilePhotoStatic` or an `InputProfilePhotoAnimated`,
+/// its file an `attach://` part, a file id the fake holds or a URL.
+fn set_my_profile_photo(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let method = "setMyProfilePhoto";
+    let photo = structured(&p["photo"]);
+    let animated = match photo["type"].as_str() {
+        Some("static") => false,
+        Some("animated") => true,
+        _ => {
+            return Err(s.malformed(method, "photo.type is neither static nor animated"));
+        }
+    };
+    let field = if animated { "animation" } else { "photo" };
+    let Some(value) = photo[field].as_str() else {
+        return Err(s.malformed(method, &format!("photo.{field} is no file")));
+    };
+    let held = resolve(s, method, field, value, files)?;
+    let bytes = s
+        .files
+        .get(&held.file_id)
+        .map(|f| f.bytes.clone())
+        .unwrap_or_default();
+    s.profile_photo = Some(ProfilePhoto {
+        animated,
+        file_id: held.file_id,
+        bytes,
+        main_frame_timestamp: float(photo.get("main_frame_timestamp")),
+    });
+    Ok(s.template(method))
+}
+
+/// Take the bot's profile photo off.
+fn remove_my_profile_photo(s: &mut Store) -> Outcome {
+    s.profile_photo = None;
+    Ok(s.template("removeMyProfilePhoto"))
+}
+
+/// The private chat a menu button call names, or `None` for the default button. Telegram does not
+/// know a chat that is no private chat of the bot.
+fn menu_chat(s: &Store, p: &Map<String, Value>) -> Result<Option<i64>, Answer> {
+    let Some(value) = p.get("chat_id") else {
+        return Ok(None);
+    };
+    let chat = s.chat(value)?;
+    if s.chats[&chat]["type"] == "private" {
+        Ok(Some(chat))
+    } else {
+        Err(s.refusal("chat_not_found"))
+    }
+}
+
+/// The menu button the bot shows in a chat: its own, else the default one, else the recorded one.
+fn menu_button_of(s: &Store, chat: Option<i64>) -> Value {
+    chat.and_then(|chat| s.menu_buttons.get(&Some(chat)))
+        .or_else(|| s.menu_buttons.get(&None))
+        .cloned()
+        .unwrap_or_else(|| s.template("getChatMenuButton"))
+}
+
+/// Set the menu button of a private chat, or the default one, to a `MenuButton`: commands,
+/// default, or a Mini App with its text and URL. None sent is the default button, which in a chat
+/// is the bot's default one.
+fn set_chat_menu_button(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "setChatMenuButton";
+    let chat = menu_chat(s, p)?;
+    let button = match p.get("menu_button").map(structured) {
+        None => json!({"type": "default"}),
+        Some(button) => match button["type"].as_str() {
+            Some(kind @ ("commands" | "default")) => json!({"type": kind}),
+            Some("web_app") => {
+                let (Some(label), Some(url)) =
+                    (button["text"].as_str(), button["web_app"]["url"].as_str())
+                else {
+                    return Err(s.malformed(method, "a web_app button has no text and URL"));
+                };
+                json!({"type": "web_app", "text": label, "web_app": {"url": url}})
+            }
+            _ => {
+                return Err(s.malformed(method, "menu_button.type is none of the three kinds"));
+            }
+        },
+    };
+    // A `MenuButtonDefault` for a chat is that chat showing the bot's default button again.
+    if chat.is_some() && button["type"] == "default" {
+        s.menu_buttons.remove(&chat);
+    } else {
+        s.menu_buttons.insert(chat, button);
+    }
+    Ok(s.template(method))
+}
+
+/// The menu button of a private chat, or the default one.
+fn get_chat_menu_button(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = menu_chat(s, p)?;
+    Ok(menu_button_of(s, chat))
+}
+
+/// Set the default administrator rights the bot asks for in groups, or in channels, to the
+/// rights sent over none granted; none sent clears them.
+fn set_my_default_administrator_rights(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "setMyDefaultAdministratorRights";
+    let channels = flag(p.get("for_channels"));
+    match p.get("rights").map(structured) {
+        None => {
+            s.admin_rights.remove(&channels);
+        }
+        Some(rights) => {
+            let Some(given) = rights.as_object() else {
+                return Err(s.malformed(method, "rights is no object"));
+            };
+            if let Some(name) = given.keys().find(|name| !RIGHTS.contains(&name.as_str())) {
+                return Err(s.malformed(method, &format!("`{name}` is no administrator right")));
+            }
+            let mut held = s.template("getMyDefaultAdministratorRights");
+            for (name, value) in given {
+                held[name.as_str()] = json!(flag(Some(value)));
+            }
+            s.admin_rights.insert(channels, held);
+        }
+    }
+    Ok(s.template(method))
+}
+
+/// The default administrator rights of the bot in groups, or in channels: none granted if it set
+/// none.
+fn get_my_default_administrator_rights(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let channels = flag(p.get("for_channels"));
+    Ok(s.admin_rights
+        .get(&channels)
+        .cloned()
+        .unwrap_or_else(|| s.template("getMyDefaultAdministratorRights")))
+}
+
+/// What a verification call carries.
+fn verification_of(p: &Map<String, Value>) -> Verification {
+    Verification {
+        custom_description: p.get("custom_description").and_then(text),
+        parse_mode: p.get("custom_description_parse_mode").and_then(text),
+        entities: p.get("custom_description_entities").map(structured),
+    }
+}
+
+/// Verify a user the bot has met.
+fn verify_user(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let user = s.user(p.get("user_id"))?;
+    s.verified.users.insert(user, verification_of(p));
+    Ok(s.template("verifyUser"))
+}
+
+/// Verify a chat the bot is in.
+fn verify_chat(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    s.verified.chats.insert(chat, verification_of(p));
+    Ok(s.template("verifyChat"))
+}
+
+/// Remove the verification of a user.
+fn remove_user_verification(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let user = s.user(p.get("user_id"))?;
+    s.verified.users.remove(&user);
+    Ok(s.template("removeUserVerification"))
+}
+
+/// Remove the verification of a chat.
+fn remove_chat_verification(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    s.verified.chats.remove(&chat);
+    Ok(s.template("removeChatVerification"))
 }
 
 /// Every `attach://<name>` in `value`, once each, in order.

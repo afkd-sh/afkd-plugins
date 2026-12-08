@@ -882,8 +882,41 @@ mod tests {
     #[test]
     fn the_methods_read_whole() {
         let schema = schema().unwrap();
-        assert_eq!(schema.methods.len(), 110);
+        assert_eq!(schema.methods.len(), 134);
         let returns = |action: &str| schema.methods[action].returns.as_ref().map(|r| &r.ty);
+        assert_eq!(returns("get_managed_bot_token"), Some(&Ty::Str));
+        assert_eq!(returns("replace_managed_bot_token"), Some(&Ty::Str));
+        assert_eq!(
+            returns("get_my_commands"),
+            Some(&Ty::List(Box::new(Ty::Struct("BotCommand".into()))))
+        );
+        assert_eq!(
+            returns("get_chat_menu_button"),
+            Some(&Ty::Struct("MenuButton".into()))
+        );
+        assert_eq!(
+            returns("get_managed_bot_access_settings"),
+            Some(&Ty::Struct("BotAccessSettings".into()))
+        );
+        for setter in [
+            "set_managed_bot_access_settings",
+            "set_my_settings",
+            "set_my_commands",
+            "delete_my_commands",
+            "set_my_name",
+            "set_my_description",
+            "set_my_short_description",
+            "set_my_profile_photo",
+            "remove_my_profile_photo",
+            "set_chat_menu_button",
+            "set_my_default_administrator_rights",
+            "verify_user",
+            "verify_chat",
+            "remove_user_verification",
+            "remove_chat_verification",
+        ] {
+            assert_eq!(returns(setter), None, "{setter}");
+        }
         assert_eq!(returns("get_chat_member_count"), Some(&Ty::Int));
         assert_eq!(
             returns("get_chat_administrators"),

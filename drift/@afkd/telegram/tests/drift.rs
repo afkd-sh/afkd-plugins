@@ -2462,6 +2462,203 @@ ops :: service(telegram) {{
         }}
         Err(e) => fail("telegram.get_user_chat_boosts: #{{e.message}}")
       }}
+      match telegram.get_managed_bot_token(BOT, user_id=8800000001) {{
+        Ok(secret) => {{
+          $ echo #{{secret}}
+        }}
+        Err(e) => fail("telegram.get_managed_bot_token: #{{e.message}}")
+      }}
+      match telegram.replace_managed_bot_token(BOT, user_id=8800000001) {{
+        Ok(fresh) => {{
+          $ echo #{{fresh}}
+        }}
+        Err(e) => fail("telegram.replace_managed_bot_token: #{{e.message}}")
+      }}
+      match telegram.set_managed_bot_access_settings(BOT, user_id=8800000001, is_access_restricted=true, added_user_ids=[ 111111111, 222222222 ]) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_managed_bot_access_settings: #{{e.message}}")
+      }}
+      match telegram.get_managed_bot_access_settings(BOT, user_id=8800000001) {{
+        Ok(access) => {{
+          if access.is_access_restricted {{
+            $ echo restricted
+          }}
+          added := access.added_users
+          if added != nil {{
+            for user in added {{
+              $ echo #{{int.to_str(user.id)}} #{{user.first_name}}
+            }}
+          }}
+        }}
+        Err(e) => fail("telegram.get_managed_bot_access_settings: #{{e.message}}")
+      }}
+      match telegram.set_my_settings(
+        BOT,
+        supports_inline_queries=true,
+        inline_query_placeholder="deploy what?",
+        needs_inline_query_location=false,
+        inline_feedback_share_denominator=100,
+        can_join_groups=true,
+        can_read_all_group_messages=false,
+        can_connect_to_business=false,
+        can_manage_bots=true,
+        supports_guest_queries=false,
+        supports_join_request_queries=false,
+        has_topics_enabled=true,
+        allows_users_to_create_topics=false,
+        has_topic_sidebar=true,
+        can_communicate_with_bots=true,
+        callback_query_mode=Auto,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_my_settings: #{{e.message}}")
+      }}
+      match telegram.set_my_commands(
+        BOT,
+        commands=[
+          telegram.BotCommand{{ command: "status", description: "Show what the bot is doing" }},
+          telegram.BotCommand{{ command: "deploy", description: "Deploy a build", is_ephemeral: true }},
+        ],
+        scope=telegram.BotCommandScope{{ type: Chat_Member, chat_id: chat, user_id: 111111111 }},
+        language_code="sv",
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_my_commands: #{{e.message}}")
+      }}
+      match telegram.get_my_commands(BOT, scope=telegram.BotCommandScope{{ type: All_Private_Chats }}, language_code="sv") {{
+        Ok(commands) => {{
+          for command in commands {{
+            $ echo #{{command.command}} #{{command.description}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_my_commands: #{{e.message}}")
+      }}
+      match telegram.delete_my_commands(BOT, scope=telegram.BotCommandScope{{ type: Chat_Member, chat_id: chat, user_id: 111111111 }}, language_code="sv") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_my_commands: #{{e.message}}")
+      }}
+      match telegram.set_my_name(BOT, name="Drift — 運用", language_code="sv") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_my_name: #{{e.message}}")
+      }}
+      match telegram.get_my_name(BOT, language_code="sv") {{
+        Ok(shown) => {{
+          $ echo #{{shown.name}}
+        }}
+        Err(e) => fail("telegram.get_my_name: #{{e.message}}")
+      }}
+      match telegram.set_my_description(BOT, description="Deploys and dashboards", language_code="sv") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_my_description: #{{e.message}}")
+      }}
+      match telegram.get_my_description(BOT, language_code="sv") {{
+        Ok(about) => {{
+          $ echo #{{about.description}}
+        }}
+        Err(e) => fail("telegram.get_my_description: #{{e.message}}")
+      }}
+      match telegram.set_my_short_description(BOT, short_description="Deploys", language_code="sv") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_my_short_description: #{{e.message}}")
+      }}
+      match telegram.get_my_short_description(BOT, language_code="sv") {{
+        Ok(about) => {{
+          $ echo #{{about.short_description}}
+        }}
+        Err(e) => fail("telegram.get_my_short_description: #{{e.message}}")
+      }}
+      match telegram.set_my_profile_photo(BOT, photo=telegram.InputProfilePhoto{{ type: Static, photo: "/srv/acme/widgets/me.png" }}) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_my_profile_photo: #{{e.message}}")
+      }}
+      match telegram.set_my_profile_photo(BOT, photo=telegram.InputProfilePhoto{{ type: Animated, animation: "CgACAgQAAxkDAAIprofile", main_frame_timestamp: 2.5 }}) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_my_profile_photo: #{{e.message}}")
+      }}
+      match telegram.remove_my_profile_photo(BOT) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.remove_my_profile_photo: #{{e.message}}")
+      }}
+      match telegram.set_chat_menu_button(
+        BOT,
+        chat_id=message.chat.id,
+        menu_button=telegram.MenuButton{{ type: Web_App, text: "Open", web_app: telegram.WebAppInfo{{ url: "https://example.com/app" }} }},
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_chat_menu_button: #{{e.message}}")
+      }}
+      match telegram.set_chat_menu_button(BOT, menu_button=telegram.MenuButton{{ type: Commands }}) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_chat_menu_button: #{{e.message}}")
+      }}
+      match telegram.get_chat_menu_button(BOT, chat_id=message.chat.id) {{
+        Ok(button) => {{
+          app := button.web_app
+          if app != nil {{
+            $ echo #{{str.from_enum(button.type)}} #{{button.text ?? ""}} #{{app.url}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_chat_menu_button: #{{e.message}}")
+      }}
+      match telegram.set_my_default_administrator_rights(
+        BOT,
+        rights=telegram.ChatAdministratorRights{{
+          is_anonymous: false,
+          can_manage_chat: true,
+          can_delete_messages: true,
+          can_manage_video_chats: false,
+          can_restrict_members: true,
+          can_promote_members: false,
+          can_change_info: false,
+          can_invite_users: true,
+          can_post_stories: false,
+          can_edit_stories: false,
+          can_delete_stories: false,
+          can_post_messages: true,
+          can_pin_messages: true,
+          can_send_welcome_messages: false,
+        }},
+        for_channels=true,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_my_default_administrator_rights: #{{e.message}}")
+      }}
+      match telegram.get_my_default_administrator_rights(BOT, for_channels=true) {{
+        Ok(rights) => {{
+          if rights.can_delete_messages {{
+            $ echo can delete
+          }}
+        }}
+        Err(e) => fail("telegram.get_my_default_administrator_rights: #{{e.message}}")
+      }}
+      match telegram.verify_user(
+        BOT,
+        user_id=111111111,
+        custom_description="Staff at Acme",
+        custom_description_parse_mode=Html,
+        custom_description_entities=[ telegram.MessageEntity{{ type: Text_Link, offset: 0, length: 5, url: "https://example.com/org" }} ],
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.verify_user: #{{e.message}}")
+      }}
+      match telegram.verify_chat(
+        BOT,
+        chat_id=chat,
+        custom_description="Acme's drift room",
+        custom_description_parse_mode=Html,
+        custom_description_entities=[ telegram.MessageEntity{{ type: Text_Link, offset: 0, length: 4, url: "https://example.com/org" }} ],
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.verify_chat: #{{e.message}}")
+      }}
+      match telegram.remove_user_verification(BOT, user_id=111111111) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.remove_user_verification: #{{e.message}}")
+      }}
+      match telegram.remove_chat_verification(BOT, chat_id=chat) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.remove_chat_verification: #{{e.message}}")
+      }}
       match telegram.get_me(BOT) {{
         Ok(me) => {{
           $ echo #{{int.to_str(me.id)}}

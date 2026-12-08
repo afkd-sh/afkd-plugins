@@ -524,7 +524,28 @@ every release that completes it:
   `bot-api-pending.txt` beside the page. Each release removes its methods from that list, and
   the last one deletes the file.
 
-**This release, 0.12.0,** makes the thirty methods that set up chats, pin messages, read
+**This release, 0.13.0,** makes the twenty-four methods for the bot's own settings actions:
+`get_managed_bot_token`, `replace_managed_bot_token`, `get_managed_bot_access_settings`,
+`set_managed_bot_access_settings`, `set_my_settings`, `set_my_commands`, `delete_my_commands`,
+`get_my_commands`, `set_my_name`, `get_my_name`, `set_my_description`, `get_my_description`,
+`set_my_short_description`, `get_my_short_description`, `set_my_profile_photo`,
+`remove_my_profile_photo`, `set_chat_menu_button`, `get_chat_menu_button`,
+`set_my_default_administrator_rights`, `get_my_default_administrator_rights`, `verify_user`,
+`verify_chat`, `remove_user_verification` and `remove_chat_verification`. The two managed-bot
+token calls give a `str`, `get_my_commands` a `list[BotCommand]`, `get_my_name` the `BotName`,
+`get_my_description` the `BotDescription`, `get_my_short_description` the
+`BotShortDescription`, `get_chat_menu_button` the `MenuButton`,
+`get_my_default_administrator_rights` the `ChatAdministratorRights` and
+`get_managed_bot_access_settings` the `BotAccessSettings`; the rest give nothing. The rules
+need no new case. `set_chat_menu_button` and `get_chat_menu_button` take `chat_id` as an `int`,
+since Telegram writes `Integer` there, and a path in the `photo` or `animation` of an
+`InputProfilePhoto` is uploaded as `attach://`. The test fake holds the bot's own settings (the
+ones `setMySettings` changed, which `get_me` reflects), its commands per scope and language, its
+name and descriptions per language, its profile photo, its menu buttons, its default
+administrator rights for groups and for channels, the bots it manages with their tokens and
+access settings, and the users and chats it verified. The remaining methods are still pending.
+
+**0.12.0** made the thirty methods that set up chats, pin messages, read
 chats and run forum topics actions: `set_chat_photo`, `delete_chat_photo`, `set_chat_title`,
 `set_chat_description`, `pin_chat_message`, `unpin_chat_message`, `unpin_all_chat_messages`,
 `leave_chat`, `get_chat`, `get_chat_administrators`, `get_chat_member_count`,
@@ -539,12 +560,12 @@ chats and run forum topics actions: `set_chat_photo`, `delete_chat_photo`, `set_
 as an `int`, `get_user_personal_chat_messages` a `list[Message]`,
 `get_forum_topic_icon_stickers` a `list[Sticker]`, `create_forum_topic` the `ForumTopic`,
 `get_chat_share_theme_backdrops` the `ChatShareThemeBackdrops` and `get_user_chat_boosts` the
-`UserChatBoosts`; the rest give nothing. So the rules gain one case, a result Telegram writes
+`UserChatBoosts`; the rest give nothing. So the rules gained one case, a result Telegram writes
 as `Integer` is an `int`. `set_chat_photo`'s `photo` is a plain `InputFile`, so it is always
 a path, uploaded. The test fake holds a chat's title, description, photo and sticker set, its
 pinned messages, its forum topics and its General topic, the boosts of a user and the
 messages of a user's personal chat, and builds a `ChatMember` from the members it already
-holds. The remaining methods are still pending.
+holds. The remaining methods were still pending.
 
 **0.11.0** made the nineteen methods that manage chat members, permissions,
 invite links and join requests actions: `ban_chat_member`, `unban_chat_member`,
@@ -659,7 +680,7 @@ manifest, the binary, the skill and the licences, and nothing else.
 ## The actions
 
 Every action is one call any service makes from any slot, as the `telegram.Bot` it passes
-first. One hundred and ten are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
+first. One hundred and thirty-four are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
 the plugin's own. After `bot`, a parameter is Telegram's, by Telegram's name and named-only
 (`chat_id="-1001234567890"`, `text="klart"`), the ones Telegram requires required; a chat is
 its id as a string, or `@channel` for a public channel.
@@ -776,6 +797,30 @@ its id as a string, or `@channel` for a public channel.
 | `unhide_general_forum_topic` | `unhideGeneralForumTopic` | `result[nil, Error]`   |
 | `unpin_all_general_forum_topic_messages` | `unpinAllGeneralForumTopicMessages` | `result[nil, Error]` |
 | `get_user_chat_boosts` | `getUserChatBoosts` | `result[UserChatBoosts, Error]`   |
+| `get_managed_bot_token` | `getManagedBotToken` | `result[str, Error]`            |
+| `replace_managed_bot_token` | `replaceManagedBotToken` | `result[str, Error]`    |
+| `get_managed_bot_access_settings` | `getManagedBotAccessSettings` | `result[BotAccessSettings, Error]` |
+| `set_managed_bot_access_settings` | `setManagedBotAccessSettings` | `result[nil, Error]` |
+| `set_my_settings`     | `setMySettings`  | `result[nil, Error]`                 |
+| `set_my_commands`     | `setMyCommands`  | `result[nil, Error]`                 |
+| `delete_my_commands`  | `deleteMyCommands` | `result[nil, Error]`               |
+| `get_my_commands`     | `getMyCommands`  | `result[list[BotCommand], Error]`    |
+| `set_my_name`         | `setMyName`      | `result[nil, Error]`                 |
+| `get_my_name`         | `getMyName`      | `result[BotName, Error]`             |
+| `set_my_description`  | `setMyDescription` | `result[nil, Error]`               |
+| `get_my_description`  | `getMyDescription` | `result[BotDescription, Error]`    |
+| `set_my_short_description` | `setMyShortDescription` | `result[nil, Error]`        |
+| `get_my_short_description` | `getMyShortDescription` | `result[BotShortDescription, Error]` |
+| `set_my_profile_photo` | `setMyProfilePhoto` | `result[nil, Error]`             |
+| `remove_my_profile_photo` | `removeMyProfilePhoto` | `result[nil, Error]`         |
+| `set_chat_menu_button` | `setChatMenuButton` | `result[nil, Error]`             |
+| `get_chat_menu_button` | `getChatMenuButton` | `result[MenuButton, Error]`      |
+| `set_my_default_administrator_rights` | `setMyDefaultAdministratorRights` | `result[nil, Error]` |
+| `get_my_default_administrator_rights` | `getMyDefaultAdministratorRights` | `result[ChatAdministratorRights, Error]` |
+| `verify_user`         | `verifyUser`     | `result[nil, Error]`                 |
+| `verify_chat`         | `verifyChat`     | `result[nil, Error]`                 |
+| `remove_user_verification` | `removeUserVerification` | `result[nil, Error]`        |
+| `remove_chat_verification` | `removeChatVerification` | `result[nil, Error]`        |
 | `download_file`       | (the file's bytes) | `result[nil, Error]`               |
 
 - **The values are Telegram's.** `parse_mode` and `allowed_updates` are enums, written by
@@ -889,6 +934,53 @@ its id as a string, or `@channel` for a public channel.
   `close_general_forum_topic`, `reopen_general_forum_topic`, `hide_general_forum_topic`,
   `unhide_general_forum_topic` and `unpin_all_general_forum_topic_messages` act on it, and
   give nothing.
+- **The bot's commands and their scopes.** `set_my_commands` takes the `commands` as a
+  `list[BotCommand]` (at most a hundred), a `scope` as a `telegram.BotCommandScope` and a
+  `language_code`: `telegram.BotCommandScope{ type: Chat_Member, chat_id: chat, user_id: 42 }`
+  sets them for one member of one chat, and none is the default scope for every language.
+  `get_my_commands` gives the `list[BotCommand]` of exactly that scope and language, empty if
+  none is set, and `delete_my_commands` removes them. Telegram shows a user the most specific
+  list that is set.
+- **Name and descriptions, per language.** `set_my_name`, `set_my_description` and
+  `set_my_short_description` set the bot's name (up to 64 characters), description (512) and
+  short description (120) for a `language_code`, or for every language with none, and an
+  empty text removes the dedicated one. `get_my_name`, `get_my_description` and
+  `get_my_short_description` give the `BotName`, `BotDescription` and `BotShortDescription`
+  of a language, the one for every language when it has none of its own.
+- **The profile photo.** `set_my_profile_photo` takes an `InputProfilePhoto`: `type: Static`
+  with a `photo`, or `type: Animated` with an `animation` and its `main_frame_timestamp` as a
+  `float`. A path in the `photo` or the `animation` is read and uploaded as `attach://file0`,
+  anything else is sent as it is, a file id or a URL. `remove_my_profile_photo` takes it off.
+- **The menu button.** `set_chat_menu_button` takes a `menu_button` as a `telegram.MenuButton`
+  (`type: Commands`, `Default`, or `Web_App` with its `text` and a `web_app:
+  telegram.WebAppInfo{ url: … }`) for the private chat `chat_id`, an `int`, or the bot's
+  default button with no `chat_id`. `get_chat_menu_button` gives the `MenuButton` of a chat,
+  the default one for a chat with none of its own. A chat that is no private chat of the bot
+  is Telegram's `chat not found`.
+- **Default administrator rights.** `set_my_default_administrator_rights` takes `rights` as a
+  `telegram.ChatAdministratorRights`: the rights Telegram suggests when a user adds the bot as
+  an administrator, for groups and supergroups, or for channels with `for_channels=true`, the
+  two kept apart; none clears them. `get_my_default_administrator_rights` gives them back for
+  either.
+- **`set_my_settings`** changes the bot's own settings, each one given and the rest left as
+  they are: whether it supports inline queries, its inline placeholder, whether it needs the
+  location, the share of chosen inline results it receives (`inline_feedback_share_denominator`:
+  0, 1, 10, 100 or 1000, another is refused), whether it can join groups, read all their
+  messages, connect to business, manage bots, take guest and join request queries, use topics
+  (`has_topics_enabled`, `allows_users_to_create_topics`, `has_topic_sidebar`) and talk to
+  other bots, and the `callback_query_mode` (`Default`, `Auto` or `Inline`, sent as
+  `default`, `auto` or `inline`). `get_me` gives them back.
+- **Managed bots.** `get_managed_bot_token` and `replace_managed_bot_token` take the
+  `user_id` of a bot this bot manages and give its token as a `str`; the replaced one stops
+  working. `set_managed_bot_access_settings` restricts it to its owner and the users of
+  `added_user_ids`, a `list[int]` of at most ten, and `get_managed_bot_access_settings` gives
+  the `BotAccessSettings`, whose `added_users` are those users. A user that is no managed bot of
+  this bot is Telegram's refusal.
+- **Verification.** `verify_user` and `verify_chat` verify a user or a chat on behalf of the
+  organization the bot represents, with a `custom_description` of up to seventy characters,
+  its `custom_description_parse_mode` as a `ParseMode` or its `custom_description_entities` as
+  a `list[MessageEntity]` (Telegram supports only `Text_Link` entities there), and `remove_user_verification` and
+  `remove_chat_verification` take it away. All give nothing.
 - **`download_file(bot, file_path, to)`** writes the bytes a `File`'s `file_path` names, from
   `get_file`, to the absolute path `to`, whose directory must exist. Telegram hands a bot
   files of up to 20 MB, and refuses a larger one.
@@ -972,6 +1064,54 @@ jobs :: service(telegram) {
 }
 ```
 
+A service that sets the bot's commands for the members of a chat in Swedish, and shows a Mini
+App as the menu button of the private chat it is talking in:
+
+```conf
+import "afkd"
+import "@afkd/telegram"
+
+setup :: service(telegram) {
+  token "7712345678:AAHfiqksKZ8WmR2zSjiQ7_v4TMAKdiHm9T0"
+  chats "-1001234567890", "111111111"
+  work_dir "/srv/acme/widgets"
+
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+    message := update.message
+    if message != nil {
+      match telegram.set_my_commands(
+        bot,
+        commands=[
+          telegram.BotCommand{ command: "status", description: "Visa läget" },
+          telegram.BotCommand{ command: "deploy", description: "Starta en utrullning" },
+        ],
+        scope=telegram.BotCommandScope{ type: Chat_Administrators, chat_id: "-1001234567890" },
+        language_code="sv",
+      ) {
+        Ok() => { }
+        Err(e) => fail("telegram.set_my_commands: #{e.message}")
+      }
+      match telegram.set_chat_menu_button(
+        bot,
+        chat_id=message.chat.id,
+        menu_button=telegram.MenuButton{ type: Web_App, text: "Dashboard", web_app: telegram.WebAppInfo{ url: "https://example.com/dashboard" } },
+      ) {
+        Ok() => { }
+        Err(e) => fail("telegram.set_chat_menu_button: #{e.message}")
+      }
+      match telegram.get_my_commands(bot, scope=telegram.BotCommandScope{ type: Chat_Administrators, chat_id: "-1001234567890" }, language_code="sv") {
+        Ok(commands) => {
+          for command in commands {
+            $ echo #{command.command} #{command.description}
+          }
+        }
+        Err(e) => fail("telegram.get_my_commands: #{e.message}")
+      }
+    }
+  }
+}
+```
+
 **Nothing is queued.** Every action is done at once or refused, and a Telegram out of reach
 is an error. A call Telegram refuses is an error that says `Telegram refused it (error_code
 400): Bad Request: chat not found`, its code and its description. A 429 is waited out while
@@ -1047,6 +1187,23 @@ that was left. The wire suite calls each of the thirty actions with its required
 and every optional, holds the body the fake got and the value given back (nothing, the
 `int` count, the `ChatFullInfo`, the `ChatMember`s, the `ForumTopic`, the `UserChatBoosts`)
 and the state the fake holds afterwards, and checks one refusal of each kind.
+
+The fake holds the bot's own settings too: what `setMySettings` changed, which `getMe`'s
+`BotFullInfo` reflects; its commands per scope and language code; its name, description and
+short description per language, the one for every language read when a language has none; its
+profile photo, from the `attach://` part or the file id it names; its menu button per private
+chat and by default; its default administrator rights, kept apart for groups and channels; the
+bots it manages, which a test seeds with a token and access settings and whose token a replace
+mints anew; and the users and chats it verified with their custom descriptions. It answers as
+Telegram does where Telegram refuses: a user that is no managed bot of the bot, a name over
+64 characters, a description over 512 or a short description over 120, more than a hundred
+commands, an `inline_feedback_share_denominator` other than 0, 1, 10, 100 or 1000, more than
+ten `added_user_ids`, a menu button for a chat that is no private chat it knows, and a path on
+a disk inside an `InputProfilePhoto`. The wire suite calls each of the twenty-four actions
+with its required parameters and every optional, holds the body the fake got and the value
+given back (nothing, the `str` token, the `list[BotCommand]`, the `BotName` and its two kin,
+the `MenuButton`, the `ChatAdministratorRights`, the `BotAccessSettings`) and the state the
+fake holds afterwards, and checks one refusal of each kind.
 
 The fake holds a file to Telegram's `attach://` rule as well, for every method: a value
 `attach://file0` needs a part of that name in the form, a part nothing refers to is invalid,
