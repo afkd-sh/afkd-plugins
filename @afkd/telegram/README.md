@@ -524,7 +524,34 @@ every release that completes it:
   `bot-api-pending.txt` beside the page. Each release removes its methods from that list, and
   the last one deletes the file.
 
-**This release, 0.13.0,** makes the twenty-four methods for the bot's own settings actions:
+**This release, 0.14.0,** makes the twenty methods for stickers, inline mode and web apps
+actions: `send_sticker`, `get_sticker_set`, `get_custom_emoji_stickers`, `upload_sticker_file`,
+`create_new_sticker_set`, `add_sticker_to_set`, `set_sticker_position_in_set`,
+`delete_sticker_from_set`, `replace_sticker_in_set`, `set_sticker_emoji_list`,
+`set_sticker_keywords`, `set_sticker_mask_position`, `set_sticker_set_title`,
+`set_sticker_set_thumbnail`, `set_custom_emoji_sticker_set_thumbnail`, `delete_sticker_set`,
+`answer_inline_query`, `answer_web_app_query`, `save_prepared_inline_message` and
+`save_prepared_keyboard_button`. `send_sticker` gives the `Message`, `get_sticker_set` the
+`StickerSet`, `get_custom_emoji_stickers` a `list[Sticker]`, `upload_sticker_file` the `File`,
+`answer_web_app_query` the `SentWebAppMessage`, `save_prepared_inline_message` the
+`PreparedInlineMessage` and `save_prepared_keyboard_button` the `PreparedKeyboardButton`; the
+other thirteen give nothing. The rules need no new case. The `sticker` of `upload_sticker_file`
+is a plain `InputFile`, so it is always a path, uploaded; the `sticker` of `send_sticker` and
+the `thumbnail` of `set_sticker_set_thumbnail` are an `InputFile or String`, so a path is
+uploaded and anything else is a file id or a URL; and a path in the `sticker` of an
+`InputSticker` (given to `create_new_sticker_set`, `add_sticker_to_set` or
+`replace_sticker_in_set`) is uploaded as a part and sent as `attach://file<n>`, while a file
+id, such as the one `upload_sticker_file` gave, stays as it is. `sticker_type` of
+`create_new_sticker_set` stays a `str`, since its description lists no values to choose from
+(`regular`, `mask` or `custom_emoji`), where the `format` of an `InputSticker` and of
+`set_sticker_set_thumbnail` is a `Format` and the `sticker_format` of `upload_sticker_file` an
+`UploadStickerFileStickerFormat`, each `Static`, `Animated` or `Video`. The test fake holds the
+sticker sets the bot made (their owner, title, kind, thumbnail and stickers, each with its
+format, emoji, keywords and mask position), the files uploaded for them, the inline queries it
+delivered and the web app queries a test seeded, each answered once, and the messages and
+buttons prepared for a user. The remaining methods are still pending.
+
+**0.13.0** made the twenty-four methods for the bot's own settings actions:
 `get_managed_bot_token`, `replace_managed_bot_token`, `get_managed_bot_access_settings`,
 `set_managed_bot_access_settings`, `set_my_settings`, `set_my_commands`, `delete_my_commands`,
 `get_my_commands`, `set_my_name`, `get_my_name`, `set_my_description`, `get_my_description`,
@@ -543,7 +570,7 @@ since Telegram writes `Integer` there, and a path in the `photo` or `animation` 
 ones `setMySettings` changed, which `get_me` reflects), its commands per scope and language, its
 name and descriptions per language, its profile photo, its menu buttons, its default
 administrator rights for groups and for channels, the bots it manages with their tokens and
-access settings, and the users and chats it verified. The remaining methods are still pending.
+access settings, and the users and chats it verified. The remaining methods were still pending.
 
 **0.12.0** made the thirty methods that set up chats, pin messages, read
 chats and run forum topics actions: `set_chat_photo`, `delete_chat_photo`, `set_chat_title`,
@@ -680,7 +707,7 @@ manifest, the binary, the skill and the licences, and nothing else.
 ## The actions
 
 Every action is one call any service makes from any slot, as the `telegram.Bot` it passes
-first. One hundred and thirty-four are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
+first. One hundred and fifty-four are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
 the plugin's own. After `bot`, a parameter is Telegram's, by Telegram's name and named-only
 (`chat_id="-1001234567890"`, `text="klart"`), the ones Telegram requires required; a chat is
 its id as a string, or `@channel` for a public channel.
@@ -821,6 +848,26 @@ its id as a string, or `@channel` for a public channel.
 | `verify_chat`         | `verifyChat`     | `result[nil, Error]`                 |
 | `remove_user_verification` | `removeUserVerification` | `result[nil, Error]`        |
 | `remove_chat_verification` | `removeChatVerification` | `result[nil, Error]`        |
+| `send_sticker`        | `sendSticker`    | `result[Message, Error]`             |
+| `get_sticker_set`     | `getStickerSet`  | `result[StickerSet, Error]`          |
+| `get_custom_emoji_stickers` | `getCustomEmojiStickers` | `result[list[Sticker], Error]` |
+| `upload_sticker_file` | `uploadStickerFile` | `result[File, Error]`             |
+| `create_new_sticker_set` | `createNewStickerSet` | `result[nil, Error]`          |
+| `add_sticker_to_set`  | `addStickerToSet` | `result[nil, Error]`                |
+| `set_sticker_position_in_set` | `setStickerPositionInSet` | `result[nil, Error]` |
+| `delete_sticker_from_set` | `deleteStickerFromSet` | `result[nil, Error]`        |
+| `replace_sticker_in_set` | `replaceStickerInSet` | `result[nil, Error]`          |
+| `set_sticker_emoji_list` | `setStickerEmojiList` | `result[nil, Error]`          |
+| `set_sticker_keywords` | `setStickerKeywords` | `result[nil, Error]`            |
+| `set_sticker_mask_position` | `setStickerMaskPosition` | `result[nil, Error]`    |
+| `set_sticker_set_title` | `setStickerSetTitle` | `result[nil, Error]`           |
+| `set_sticker_set_thumbnail` | `setStickerSetThumbnail` | `result[nil, Error]`    |
+| `set_custom_emoji_sticker_set_thumbnail` | `setCustomEmojiStickerSetThumbnail` | `result[nil, Error]` |
+| `delete_sticker_set`  | `deleteStickerSet` | `result[nil, Error]`               |
+| `answer_inline_query` | `answerInlineQuery` | `result[nil, Error]`              |
+| `answer_web_app_query` | `answerWebAppQuery` | `result[SentWebAppMessage, Error]` |
+| `save_prepared_inline_message` | `savePreparedInlineMessage` | `result[PreparedInlineMessage, Error]` |
+| `save_prepared_keyboard_button` | `savePreparedKeyboardButton` | `result[PreparedKeyboardButton, Error]` |
 | `download_file`       | (the file's bytes) | `result[nil, Error]`               |
 
 - **The values are Telegram's.** `parse_mode` and `allowed_updates` are enums, written by
@@ -981,6 +1028,44 @@ its id as a string, or `@channel` for a public channel.
   its `custom_description_parse_mode` as a `ParseMode` or its `custom_description_entities` as
   a `list[MessageEntity]` (Telegram supports only `Text_Link` entities there), and `remove_user_verification` and
   `remove_chat_verification` take it away. All give nothing.
+- **`send_sticker` and `upload_sticker_file`.** `send_sticker` sends a sticker as a path (an
+  absolute one is uploaded as the part `sticker`), a file id or a URL, with the `emoji` it is
+  to carry if it was just uploaded, and gives the `Message`; a sticker of a set the bot made is
+  sent as the set holds it. `upload_sticker_file` takes the `sticker` as an absolute path only,
+  always uploaded, with its `sticker_format` (`Static`, `Animated` or `Video`) and the `user_id`
+  of the owner, and gives the `File`, whose `file_id` an `InputSticker` takes.
+- **Sticker sets.** `create_new_sticker_set` takes the `name` (it ends in `_by_` and the bot's
+  username, and is not taken), the `title`, a `sticker_type` of `regular`, `mask` or
+  `custom_emoji` (a `str`) and `needs_repainting`, and the `stickers` as `telegram.InputSticker`
+  structs: a `sticker` that is an absolute path is uploaded as `attach://file0`, `file1` and on,
+  a file id stays one, with its `format` (`Static`, `Animated` or `Video`), its `emoji_list`, its
+  `keywords` and, for a mask, its `mask_position` as a `telegram.MaskPosition{ point: Eyes,
+  x_shift: 0.5, y_shift: 0.25, scale: 1.0 }`. `add_sticker_to_set` and `replace_sticker_in_set`
+  take one `InputSticker` the same way. `get_sticker_set` gives the `StickerSet`, and
+  `get_custom_emoji_stickers` a `list[Sticker]` of the custom emoji ids it is given.
+  `set_sticker_position_in_set`, `delete_sticker_from_set`, `set_sticker_emoji_list`,
+  `set_sticker_keywords` and `set_sticker_mask_position` name a sticker by its file id (no
+  `keywords` or `mask_position` takes them off), `set_sticker_set_title` retitles a set,
+  `set_sticker_set_thumbnail` sets its thumbnail from a path, a file id or a URL in a `Format`
+  (none drops it), `set_custom_emoji_sticker_set_thumbnail` names a sticker by its
+  `custom_emoji_id`, and `delete_sticker_set` deletes it. All of these give nothing. A set that
+  does not exist is Telegram's refusal, `STICKERSET_INVALID`, and a sticker that is in no set
+  of the bot's `STICKER_INVALID`.
+- **Inline mode and web apps.** A `service(telegram)` that lists `Inline_Query` in
+  `allowed_updates` gets each query as `update.inline_query`, and `answer_inline_query` answers
+  it by its `id` with `results`, a `list[telegram.InlineQueryResult]` of at most 50 (each
+  carries its `type`, such as `Article` or `Photo`, its `id` and the fields of its kind), a
+  `cache_time`, `is_personal`, a `next_offset` and a `button`, a `telegram.InlineQueryResultsButton`
+  that opens a `web_app` or starts the bot with a `start_parameter`. A query is answered once;
+  a second answer, one too late, or more than 50 results is Telegram's refusal as the error.
+  `answer_web_app_query` answers a Mini App's `web_app_query_id` with one `result` and gives
+  the `SentWebAppMessage`, whose `inline_message_id` names the message it sent.
+  `save_prepared_inline_message` stores a `result` for a user's Mini App, with `allow_user_chats`,
+  `allow_bot_chats`, `allow_group_chats` and `allow_channel_chats`, and gives the
+  `PreparedInlineMessage` (its `id` and `expiration_date`); `save_prepared_keyboard_button`
+  stores a `telegram.KeyboardButton` that has `request_users`, `request_chat` or
+  `request_managed_bot` (any other is `BUTTON_TYPE_INVALID`) and gives the
+  `PreparedKeyboardButton` with its `id`.
 - **`download_file(bot, file_path, to)`** writes the bytes a `File`'s `file_path` names, from
   `get_file`, to the absolute path `to`, whose directory must exist. Telegram hands a bot
   files of up to 20 MB, and refuses a larger one.
@@ -1112,6 +1197,56 @@ setup :: service(telegram) {
 }
 ```
 
+A service that answers an inline query with one article, and builds a sticker set from a
+picture on its disk for the user who asked:
+
+```conf
+import "afkd"
+import "@afkd/telegram"
+
+inline :: service(telegram) {
+  token           "7712345678:AAHfiqksKZ8WmR2zSjiQ7_v4TMAKdiHm9T0"
+  chats           "111111111"
+  allowed_updates Inline_Query
+  work_dir        "/srv/acme/widgets"
+
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+    query := update.inline_query
+    if query != nil {
+      match telegram.answer_inline_query(
+        bot,
+        inline_query_id=query.id,
+        results=[
+          telegram.InlineQueryResult{
+            type: Article,
+            id: "status",
+            title: "Deploy status",
+            input_message_content: telegram.InputMessageContent{ message_text: "All green" },
+          },
+        ],
+        cache_time=30,
+        is_personal=true,
+      ) {
+        Ok() => { }
+        Err(e) => fail("telegram.answer_inline_query: #{e.message}")
+      }
+      match telegram.create_new_sticker_set(
+        bot,
+        user_id=query.from.id,
+        name="widgets_by_acme_bot",
+        title="Widgets",
+        stickers=[
+          telegram.InputSticker{ sticker: "/srv/acme/widgets/rocket.webp", format: Static, emoji_list: [ "🚀" ] },
+        ],
+      ) {
+        Ok() => { }
+        Err(e) => fail("telegram.create_new_sticker_set: #{e.message}")
+      }
+    }
+  }
+}
+```
+
 **Nothing is queued.** Every action is done at once or refused, and a Telegram out of reach
 is an error. A call Telegram refuses is an error that says `Telegram refused it (error_code
 400): Bad Request: chat not found`, its code and its description. A 429 is waited out while
@@ -1204,6 +1339,22 @@ with its required parameters and every optional, holds the body the fake got and
 given back (nothing, the `str` token, the `list[BotCommand]`, the `BotName` and its two kin,
 the `MenuButton`, the `ChatAdministratorRights`, the `BotAccessSettings`) and the state the
 fake holds afterwards, and checks one refusal of each kind.
+
+The fake holds sticker sets, inline queries and prepared messages too: the sets a bot made,
+each with its title, type, stickers in their order (their emoji, keywords, mask position and
+format), thumbnail and a `custom_emoji_id` for each sticker of a custom emoji set; the files
+`uploadStickerFile` took; the inline queries a test seeds, each answered once with the results,
+cache time and button it was given; the Mini App queries it answers; and the prepared messages
+and keyboard buttons it stored, each with an id. It answers as Telegram does where Telegram
+refuses: a set that does not exist (`STICKERSET_INVALID`), a sticker that is in no set
+(`STICKER_INVALID`), a set name taken or not ending in `_by_` and the bot's username, more than
+50 results, a button of a kind that cannot be prepared (`BUTTON_TYPE_INVALID`), and a query
+answered already or too old. The last sticker deleted from a set removes the set. The wire
+suite calls each of the twenty actions with its required parameters and every optional, holds
+the body the fake got (an `InputSticker`'s path as the part `file0`) and the value given back
+(nothing, the `Message`, the `StickerSet`, the `File`, the `SentWebAppMessage`, the
+`PreparedInlineMessage`, the `PreparedKeyboardButton`) and the state the fake holds
+afterwards, and checks one refusal of each kind.
 
 The fake holds a file to Telegram's `attach://` rule as well, for every method: a value
 `attach://file0` needs a part of that name in the form, a part nothing refers to is invalid,

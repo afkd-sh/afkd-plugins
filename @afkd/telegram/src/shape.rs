@@ -882,8 +882,39 @@ mod tests {
     #[test]
     fn the_methods_read_whole() {
         let schema = schema().unwrap();
-        assert_eq!(schema.methods.len(), 134);
+        assert_eq!(schema.methods.len(), 154);
         let returns = |action: &str| schema.methods[action].returns.as_ref().map(|r| &r.ty);
+        for (action, ty) in [
+            ("send_sticker", "Message"),
+            ("get_sticker_set", "StickerSet"),
+            ("upload_sticker_file", "File"),
+            ("answer_web_app_query", "SentWebAppMessage"),
+            ("save_prepared_inline_message", "PreparedInlineMessage"),
+            ("save_prepared_keyboard_button", "PreparedKeyboardButton"),
+        ] {
+            assert_eq!(returns(action), Some(&Ty::Struct(ty.into())), "{action}");
+        }
+        assert_eq!(
+            returns("get_custom_emoji_stickers"),
+            Some(&Ty::List(Box::new(Ty::Struct("Sticker".into()))))
+        );
+        for action in [
+            "create_new_sticker_set",
+            "add_sticker_to_set",
+            "set_sticker_position_in_set",
+            "delete_sticker_from_set",
+            "replace_sticker_in_set",
+            "set_sticker_emoji_list",
+            "set_sticker_keywords",
+            "set_sticker_mask_position",
+            "set_sticker_set_title",
+            "set_sticker_set_thumbnail",
+            "set_custom_emoji_sticker_set_thumbnail",
+            "delete_sticker_set",
+            "answer_inline_query",
+        ] {
+            assert_eq!(returns(action), None, "{action}");
+        }
         assert_eq!(returns("get_managed_bot_token"), Some(&Ty::Str));
         assert_eq!(returns("replace_managed_bot_token"), Some(&Ty::Str));
         assert_eq!(
@@ -985,6 +1016,28 @@ mod tests {
         );
         assert_eq!(file("send_live_photo", "photo"), Some(FileParam::PathOrId));
         assert_eq!(file("send_message", "text"), None);
+        assert_eq!(
+            file("upload_sticker_file", "sticker"),
+            Some(FileParam::Path)
+        );
+        assert_eq!(file("send_sticker", "sticker"), Some(FileParam::PathOrId));
+        assert_eq!(
+            file("set_sticker_set_thumbnail", "thumbnail"),
+            Some(FileParam::PathOrId)
+        );
+        assert_eq!(file("set_sticker_position_in_set", "sticker"), None);
+        assert_eq!(
+            param_ty("set_sticker_set_thumbnail", "format"),
+            Some(Ty::Enum("Format".into()))
+        );
+        assert_eq!(
+            param_ty("upload_sticker_file", "sticker_format"),
+            Some(Ty::Enum("UploadStickerFileStickerFormat".into()))
+        );
+        assert_eq!(
+            param_ty("create_new_sticker_set", "sticker_type"),
+            Some(Ty::Str)
+        );
         for (action, method) in &schema.methods {
             for param in &method.params {
                 let mut ty = &param.ty;
