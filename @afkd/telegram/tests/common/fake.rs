@@ -52,6 +52,29 @@
 //! `deleteEphemeralMessage` act on; an ephemeral message the fake does not hold is
 //! `ephemeral message not found`.
 //!
+//! **Members, links and join requests are held.** A user the bot has met has a status in a chat
+//! ([`FakeTelegram::member`], a plain `member` until the bot changes it): `banChatMember` makes
+//! it `kicked` (with `revoke_messages`, the messages the user sent there are deleted),
+//! `unbanChatMember` `left` (a `member` is removed unless `only_if_banned`, which leaves it as it
+//! is), `restrictChatMember` `restricted` with the permissions and `until_date` sent,
+//! `promoteChatMember` `administrator` with the rights sent (all of them `false` demotes), and
+//! the custom title and the tag are kept on it. A sender chat banned from a chat
+//! ([`FakeTelegram::sender_banned`]) and the default permissions of a chat
+//! ([`FakeTelegram::chat_permissions`]) are held. A chat holds its invite links
+//! ([`FakeTelegram::invite_link`], the primary one among them): `exportChatInviteLink` makes a new
+//! primary one and revokes the one before it, `createChatInviteLink` and its subscription form
+//! make one with the values sent, `editChatInviteLink` and `editChatSubscriptionInviteLink`
+//! change the values sent, and `revokeChatInviteLink` revokes one. A `chat_join_request` the
+//! fake delivers is pending ([`FakeTelegram::join_request`]) until `approveChatJoinRequest` or
+//! `declineChatJoinRequest`, and one that carries a `query_id` makes that a join query:
+//! `answerChatJoinRequestQuery` takes one the fake issued and has not had answered, once
+//! (`approve` and `decline` settle the request as the methods do, `queue` leaves it pending;
+//! [`FakeTelegram::join_query_answer`]), and `sendChatJoinRequestWebApp` shows a Mini App for it
+//! without answering ([`FakeTelegram::join_query_web_app`]). Telegram refuses a request that
+//! is not pending (`HIDE_REQUESTER_MISSING`), an invite link the chat does not hold, a
+//! `member_limit` with `creates_join_request`, a subscription period other than 30 days
+//! (2592000 seconds), and a join query it did not issue or that is answered.
+//!
 //! **`attach://` is general, for every method.** A file Telegram takes inside a JSON
 //! parameter (an item of a media group, an option of a poll) is a multipart part the JSON
 //! refers to as `attach://<name>`. The fake reads every parameter, a form field's JSON text
@@ -80,7 +103,7 @@
 #[path = "form.rs"]
 pub mod form;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -570,7 +593,99 @@ const METHODS: &[Method] = &[
             "emoji_status_expiration_date",
         ]],
     ),
+    (
+        "banChatMember",
+        &["chat_id", "user_id"],
+        &[&["until_date", "revoke_messages"]],
+    ),
+    (
+        "unbanChatMember",
+        &["chat_id", "user_id"],
+        &[&["only_if_banned"]],
+    ),
+    (
+        "restrictChatMember",
+        &["chat_id", "user_id", "permissions"],
+        &[&["use_independent_chat_permissions", "until_date"]],
+    ),
+    ("promoteChatMember", &["chat_id", "user_id"], &[RIGHTS]),
+    (
+        "setChatAdministratorCustomTitle",
+        &["chat_id", "user_id", "custom_title"],
+        &[],
+    ),
+    ("setChatMemberTag", &["chat_id", "user_id"], &[&["tag"]]),
+    ("banChatSenderChat", &["chat_id", "sender_chat_id"], &[]),
+    ("unbanChatSenderChat", &["chat_id", "sender_chat_id"], &[]),
+    (
+        "setChatPermissions",
+        &["chat_id", "permissions"],
+        &[&["use_independent_chat_permissions"]],
+    ),
+    ("exportChatInviteLink", &["chat_id"], &[]),
+    ("createChatInviteLink", &["chat_id"], &[LINK_VALUES]),
+    (
+        "editChatInviteLink",
+        &["chat_id", "invite_link"],
+        &[LINK_VALUES],
+    ),
+    (
+        "createChatSubscriptionInviteLink",
+        &["chat_id", "subscription_period", "subscription_price"],
+        &[&["name"]],
+    ),
+    (
+        "editChatSubscriptionInviteLink",
+        &["chat_id", "invite_link"],
+        &[&["name"]],
+    ),
+    ("revokeChatInviteLink", &["chat_id", "invite_link"], &[]),
+    ("approveChatJoinRequest", &["chat_id", "user_id"], &[]),
+    ("declineChatJoinRequest", &["chat_id", "user_id"], &[]),
+    (
+        "answerChatJoinRequestQuery",
+        &["chat_join_request_query_id", "result"],
+        &[],
+    ),
+    (
+        "sendChatJoinRequestWebApp",
+        &["chat_join_request_query_id", "web_app_url"],
+        &[],
+    ),
 ];
+
+/// The rights `promoteChatMember` takes, each a `Boolean`.
+const RIGHTS: &[&str] = &[
+    "is_anonymous",
+    "can_manage_chat",
+    "can_delete_messages",
+    "can_manage_video_chats",
+    "can_restrict_members",
+    "can_promote_members",
+    "can_change_info",
+    "can_invite_users",
+    "can_post_stories",
+    "can_edit_stories",
+    "can_delete_stories",
+    "can_post_messages",
+    "can_edit_messages",
+    "can_pin_messages",
+    "can_manage_topics",
+    "can_manage_direct_messages",
+    "can_manage_tags",
+    "can_send_welcome_messages",
+];
+
+/// What creating or editing an invite link sets.
+const LINK_VALUES: &[&str] = &[
+    "name",
+    "expire_date",
+    "member_limit",
+    "creates_join_request",
+];
+
+/// The one period, in seconds, Telegram takes for a subscription invite link.
+const SUBSCRIPTION_PERIOD: i64 = 2_592_000;
 
 /// Where a send goes beyond its chat, which the page documents for the business, topic and
 /// ephemeral forms.
@@ -881,8 +996,65 @@ struct Query {
     answer: Option<Value>,
 }
 
+/// What the fake holds of a user in a chat: its status (`member`, `administrator`,
+/// `restricted`, `left` or `kicked`, Telegram's words) and what the bot set on it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Member {
+    pub status: String,
+    /// The `until_date` a ban or a restriction came with.
+    pub until_date: Option<i64>,
+    /// The `permissions` a restriction came with.
+    pub permissions: Option<Value>,
+    /// The rights a promotion came with, as sent.
+    pub rights: Option<Value>,
+    pub custom_title: Option<String>,
+    pub tag: Option<String>,
+}
+
+impl Default for Member {
+    /// A plain member.
+    fn default() -> Self {
+        Self::with_status("member")
+    }
+}
+
+impl Member {
+    fn with_status(status: &str) -> Self {
+        Self {
+            status: status.to_string(),
+            until_date: None,
+            permissions: None,
+            rights: None,
+            custom_title: None,
+            tag: None,
+        }
+    }
+}
+
+/// A join request query the fake issued: whose request it is, the answer once the bot gave it
+/// (the parameters of `answerChatJoinRequestQuery`), and the Mini App shown for it.
+#[derive(Debug, Clone)]
+struct JoinQuery {
+    chat: i64,
+    user: i64,
+    answer: Option<Value>,
+    web_app: Option<String>,
+}
+
 #[derive(Default)]
 struct Store {
+    /// What the bot set on a user of a chat, by chat and user: one not held is a plain member.
+    members: HashMap<(i64, i64), Member>,
+    /// The sender chats banned from a chat, by chat and sender chat.
+    banned_senders: HashSet<(i64, i64)>,
+    /// The default permissions the bot set on a chat.
+    permissions: HashMap<i64, Value>,
+    /// The invite links of a chat as `ChatInviteLink`s, oldest first, the primary among them.
+    links: HashMap<i64, Vec<Value>>,
+    /// The join requests pending, by chat and user: the `ChatJoinRequest` delivered.
+    join_requests: HashMap<(i64, i64), Value>,
+    /// The join request queries the fake issued, by id.
+    join_queries: HashMap<String, JoinQuery>,
     /// Every chat the bot is in, as its `Chat` object.
     chats: HashMap<i64, Value>,
     /// Every message the bot knows, by chat and id.
@@ -1181,6 +1353,21 @@ impl FakeTelegram {
                     s.guest_queries.insert(id.to_string(), query);
                 }
             }
+            "chat_join_request" => {
+                let chat = object["chat"]["id"].as_i64();
+                if let (Some(chat), Some(user)) = (chat, object["from"]["id"].as_i64()) {
+                    s.join_requests.insert((chat, user), object.clone());
+                    if let Some(id) = object["query_id"].as_str().filter(|i| !i.is_empty()) {
+                        let query = JoinQuery {
+                            chat,
+                            user,
+                            answer: None,
+                            web_app: None,
+                        };
+                        s.join_queries.insert(id.to_string(), query);
+                    }
+                }
+            }
             _ => {}
         }
         let update = s.next_update;
@@ -1427,6 +1614,59 @@ impl FakeTelegram {
             .ephemeral
             .get(&(chat, receiver, id))
             .cloned()
+    }
+
+    /// What the fake holds of `user` in `chat`: a plain `member` unless the bot changed it.
+    pub fn member(&self, chat: i64, user: i64) -> Member {
+        lock(&self.store)
+            .members
+            .get(&(chat, user))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// Whether the sender chat `sender` is banned from `chat`.
+    pub fn sender_banned(&self, chat: i64, sender: i64) -> bool {
+        lock(&self.store).banned_senders.contains(&(chat, sender))
+    }
+
+    /// The default permissions the bot set on `chat`, as sent.
+    pub fn chat_permissions(&self, chat: i64) -> Option<Value> {
+        lock(&self.store).permissions.get(&chat).cloned()
+    }
+
+    /// The invite link `link` of `chat` as a `ChatInviteLink`, as the fake holds it now.
+    pub fn invite_link(&self, chat: i64, link: &str) -> Option<Value> {
+        lock(&self.store)
+            .links
+            .get(&chat)?
+            .iter()
+            .find(|l| l["invite_link"] == link)
+            .cloned()
+    }
+
+    /// The join request of `user` to `chat` while it is pending: the `ChatJoinRequest` delivered.
+    pub fn join_request(&self, chat: i64, user: i64) -> Option<Value> {
+        lock(&self.store).join_requests.get(&(chat, user)).cloned()
+    }
+
+    /// The answer the bot gave the join request query `id`, as the parameters of its
+    /// `answerChatJoinRequestQuery`; `None` while it is unanswered or if the fake issued no such
+    /// id.
+    pub fn join_query_answer(&self, id: &str) -> Option<Value> {
+        lock(&self.store)
+            .join_queries
+            .get(id)
+            .and_then(|q| q.answer.clone())
+    }
+
+    /// The Mini App the bot showed for the join request query `id` with
+    /// `sendChatJoinRequestWebApp`: its URL.
+    pub fn join_query_web_app(&self, id: &str) -> Option<String> {
+        lock(&self.store)
+            .join_queries
+            .get(id)
+            .and_then(|q| q.web_app.clone())
     }
 
     /// The webhook the bot has set, while it has one.
@@ -1863,6 +2103,22 @@ fn dispatch(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFi
         "getUserProfilePhotos" => profile(s, method, p, "photos"),
         "getUserProfileAudios" => profile(s, method, p, "audios"),
         "setUserEmojiStatus" => set_emoji_status(s, p),
+        "banChatMember"
+        | "unbanChatMember"
+        | "restrictChatMember"
+        | "promoteChatMember"
+        | "setChatAdministratorCustomTitle"
+        | "setChatMemberTag" => change_member(s, method, p),
+        "banChatSenderChat" | "unbanChatSenderChat" => sender_chat(s, method, p),
+        "setChatPermissions" => set_chat_permissions(s, p),
+        "exportChatInviteLink"
+        | "createChatInviteLink"
+        | "editChatInviteLink"
+        | "createChatSubscriptionInviteLink"
+        | "editChatSubscriptionInviteLink"
+        | "revokeChatInviteLink" => invite_link(s, method, p),
+        "approveChatJoinRequest" | "declineChatJoinRequest" => decide_join_request(s, method, p),
+        "answerChatJoinRequestQuery" | "sendChatJoinRequestWebApp" => join_query(s, method, p),
         _ => send_file(s, method, p, files),
     }
 }
@@ -2905,6 +3161,224 @@ fn set_emoji_status(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     let user = s.user(p.get("user_id"))?;
     s.statuses.insert(user, Value::Object(p.clone()));
     Ok(json!(true))
+}
+
+/// Ban, unban, restrict or promote a user of a chat, or set its custom title or tag, on the
+/// member the fake holds: a chat and a user it knows, or Telegram's refusal of either.
+fn change_member(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let user = s.user(p.get("user_id"))?;
+    let mut member = s.members.get(&(chat, user)).cloned().unwrap_or_default();
+    match method {
+        "banChatMember" => {
+            member = Member::with_status("kicked");
+            member.until_date = p.get("until_date").and_then(int);
+            if flag(p.get("revoke_messages")) {
+                s.messages
+                    .retain(|(c, _), m| !(*c == chat && m["from"]["id"] == user));
+            }
+        }
+        // A kicked user is let back to join; any other is removed, unless `only_if_banned`.
+        "unbanChatMember" => {
+            if member.status == "kicked" || !flag(p.get("only_if_banned")) {
+                member = Member::with_status("left");
+            }
+        }
+        "restrictChatMember" => {
+            let permissions = structured(&p["permissions"]);
+            if !permissions.is_object() {
+                return Err(s.malformed(method, "permissions is not a ChatPermissions"));
+            }
+            member = Member::with_status("restricted");
+            member.permissions = Some(permissions);
+            member.until_date = p.get("until_date").and_then(int);
+        }
+        // Every right false is a demotion.
+        "promoteChatMember" => {
+            let rights: Map<String, Value> = RIGHTS
+                .iter()
+                .filter_map(|r| p.get(*r).map(|v| (r.to_string(), json!(flag(Some(v))))))
+                .collect();
+            if rights.values().any(|v| *v == true) {
+                member.status = "administrator".into();
+                member.rights = Some(Value::Object(rights));
+                member.permissions = None;
+                member.until_date = None;
+            } else {
+                member = Member::with_status("member");
+            }
+        }
+        "setChatAdministratorCustomTitle" => member.custom_title = text(&p["custom_title"]),
+        _ => member.tag = p.get("tag").and_then(text).filter(|t| !t.is_empty()),
+    }
+    s.members.insert((chat, user), member);
+    Ok(s.template(method))
+}
+
+/// Ban or unban a sender chat (a channel that posts as itself) in a chat the bot is in.
+fn sender_chat(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let Some(sender) = p.get("sender_chat_id").and_then(int) else {
+        return Err(s.malformed(method, "sender_chat_id is not an integer"));
+    };
+    if method == "banChatSenderChat" {
+        s.banned_senders.insert((chat, sender));
+    } else {
+        s.banned_senders.remove(&(chat, sender));
+    }
+    Ok(s.template(method))
+}
+
+fn set_chat_permissions(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let permissions = structured(&p["permissions"]);
+    if !permissions.is_object() {
+        return Err(s.malformed("setChatPermissions", "permissions is not a ChatPermissions"));
+    }
+    s.permissions.insert(chat, permissions);
+    Ok(s.template("setChatPermissions"))
+}
+
+/// A fresh invite link, in the form of the recorded one.
+fn new_link_url(s: &mut Store) -> String {
+    s.minted += 1;
+    let sample = s.template("exportChatInviteLink");
+    let head = sample
+        .as_str()
+        .and_then(|link| link.split_once('+'))
+        .map_or("https://t.me/", |(head, _)| head);
+    format!("{head}+Fk{:010}Qz", s.minted)
+}
+
+/// Set on `link` the values `p` carries: the name, the dates, the limits, whether it creates a
+/// join request, and a subscription's period and price.
+fn set_link_values(link: &mut Value, p: &Map<String, Value>) {
+    if let Some(name) = p.get("name").and_then(text) {
+        link["name"] = json!(name);
+    }
+    for field in [
+        "expire_date",
+        "member_limit",
+        "subscription_period",
+        "subscription_price",
+    ] {
+        if let Some(n) = p.get(field).and_then(int) {
+            link[field] = json!(n);
+        }
+    }
+    if let Some(v) = p.get("creates_join_request") {
+        link["creates_join_request"] = json!(flag(Some(v)));
+    }
+}
+
+/// Telegram refuses a link that has a member limit and also asks to approve its joiners.
+fn check_link(s: &Store, link: &Value) -> Result<(), Answer> {
+    if link["member_limit"].is_number() && link["creates_join_request"] == true {
+        return Err(s.refusal("link_limit_with_request"));
+    }
+    Ok(())
+}
+
+/// Export, create, edit or revoke an invite link of a chat the bot is in. An export makes a new
+/// primary link, revoking the one before it, and answers its URL; the others answer the
+/// `ChatInviteLink`. A link the chat does not hold is Telegram's refusal.
+fn invite_link(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    match method {
+        "exportChatInviteLink" => {
+            let url = new_link_url(s);
+            let mut link = s.template("createChatInviteLink");
+            link["invite_link"] = json!(url);
+            link["is_primary"] = json!(true);
+            let links = s.links.entry(chat).or_default();
+            for old in links.iter_mut().filter(|l| l["is_primary"] == true) {
+                old["is_primary"] = json!(false);
+                old["is_revoked"] = json!(true);
+            }
+            links.push(link);
+            Ok(json!(url))
+        }
+        "createChatInviteLink" | "createChatSubscriptionInviteLink" => {
+            let period = p.get("subscription_period").and_then(int);
+            if method == "createChatSubscriptionInviteLink" && period != Some(SUBSCRIPTION_PERIOD) {
+                return Err(s.refusal("subscription_period_invalid"));
+            }
+            let mut link = s.template(method);
+            link["invite_link"] = json!(new_link_url(s));
+            set_link_values(&mut link, p);
+            check_link(s, &link)?;
+            s.links.entry(chat).or_default().push(link.clone());
+            Ok(link)
+        }
+        _ => {
+            let wanted = text(&p["invite_link"]).unwrap_or_default();
+            let held = s.links.get(&chat).and_then(|links| {
+                links
+                    .iter()
+                    .position(|l| l["invite_link"] == wanted)
+                    .map(|at| (at, links[at].clone()))
+            });
+            let Some((at, mut link)) = held else {
+                return Err(s.refusal("invite_link_not_found"));
+            };
+            if method == "revokeChatInviteLink" {
+                link["is_revoked"] = json!(true);
+            } else {
+                set_link_values(&mut link, p);
+                check_link(s, &link)?;
+            }
+            if let Some(links) = s.links.get_mut(&chat) {
+                links[at] = link.clone();
+            }
+            Ok(link)
+        }
+    }
+}
+
+/// Settle the join request `user` sent to `chat`, which must be pending: an approved user
+/// becomes a member.
+fn settle(s: &mut Store, chat: i64, user: i64, approve: bool) -> Result<(), Answer> {
+    if s.join_requests.remove(&(chat, user)).is_none() {
+        return Err(s.refusal("join_request_missing"));
+    }
+    if approve {
+        s.members.insert((chat, user), Member::default());
+    }
+    Ok(())
+}
+
+fn decide_join_request(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let user = s.user(p.get("user_id"))?;
+    settle(s, chat, user, method == "approveChatJoinRequest")?;
+    Ok(s.template(method))
+}
+
+/// Answer a join request query the fake issued and has not had answered, or show a Mini App for
+/// it. `approve` and `decline` settle its request, which must still be pending; `queue` leaves
+/// it. Any other id, and an answer after the first, is Telegram's refusal.
+fn join_query(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let id = text(&p["chat_join_request_query_id"]).unwrap_or_default();
+    let query = match s.join_queries.get(&id) {
+        Some(q) if q.answer.is_none() => q.clone(),
+        _ => return Err(s.refusal("join_query_invalid")),
+    };
+    if method == "sendChatJoinRequestWebApp" {
+        if let Some(q) = s.join_queries.get_mut(&id) {
+            q.web_app = text(&p["web_app_url"]);
+        }
+        return Ok(s.template(method));
+    }
+    match text(&p["result"]).unwrap_or_default().as_str() {
+        "approve" => settle(s, query.chat, query.user, true)?,
+        "decline" => settle(s, query.chat, query.user, false)?,
+        "queue" => {}
+        _ => return Err(s.malformed(method, "result is none of approve, decline and queue")),
+    }
+    if let Some(q) = s.join_queries.get_mut(&id) {
+        q.answer = Some(Value::Object(p.clone()));
+    }
+    Ok(s.template(method))
 }
 
 /// Every `attach://<name>` in `value`, once each, in order.

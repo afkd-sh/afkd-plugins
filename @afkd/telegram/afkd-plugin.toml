@@ -1,5 +1,5 @@
 name = "@afkd/telegram"
-version = "0.10.0"
+version = "0.11.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -15039,6 +15039,685 @@ returns = "File"
   [[action.param]]
   name = "file_id"
   doc = "File identifier to get information about"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "ban_chat_member"
+doc = "Use this method to ban a user in a group, a supergroup or a channel"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target group or username of the target supergroup or c"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "until_date"
+  doc = "Date when the user will be unbanned"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "revoke_messages"
+  doc = "Pass True to delete all messages from the chat for the user that is being remove"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "unban_chat_member"
+doc = "Use this method to unban a previously banned user in a supergroup or channel"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target group or username of the target supergroup or c"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "only_if_banned"
+  doc = "Do nothing if the user is not banned"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "restrict_chat_member"
+doc = "Use this method to restrict a user in a supergroup"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "permissions"
+  doc = "A JSON-serialized object for new user permissions"
+  type = "ChatPermissions"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "use_independent_chat_permissions"
+  doc = "Pass True if chat permissions are set independently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "until_date"
+  doc = "Date when restrictions will be lifted for the user"
+  type = "int"
+  named_only = true
+
+[[action]]
+name = "promote_chat_member"
+doc = "Use this method to promote or demote a user in a supergroup or a channel"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "is_anonymous"
+  doc = "Pass True if the administrator's presence in the chat is hidden"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_manage_chat"
+  doc = "Pass True if the administrator can access the chat event log, get boost list, se"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_delete_messages"
+  doc = "Pass True if the administrator can delete messages of other users"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_manage_video_chats"
+  doc = "Pass True if the administrator can manage video chats"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_restrict_members"
+  doc = "Pass True if the administrator can restrict, ban or unban chat members, or acces"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_promote_members"
+  doc = "Pass True if the administrator can add new administrators with a subset of their"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_change_info"
+  doc = "Pass True if the administrator can change the chat title, photo and other settin"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_invite_users"
+  doc = "Pass True if the administrator can invite new users to the chat"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_post_stories"
+  doc = "Pass True if the administrator can post stories to the chat"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_edit_stories"
+  doc = "Pass True if the administrator can edit stories posted by other users, post stor"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_delete_stories"
+  doc = "Pass True if the administrator can delete stories posted by other users"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_post_messages"
+  doc = "Pass True if the administrator can post messages in the channel, approve suggest"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_edit_messages"
+  doc = "Pass True if the administrator can edit messages of other users and can pin mess"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_pin_messages"
+  doc = "Pass True if the administrator can pin messages"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_manage_topics"
+  doc = "Pass True if the user is allowed to create, rename, close, and reopen forum topi"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_manage_direct_messages"
+  doc = "Pass True if the administrator can manage direct messages within the channel and"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_manage_tags"
+  doc = "Pass True if the administrator can edit the tags of regular members"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_send_welcome_messages"
+  doc = "Pass True if the administrator can manage chat welcome messages or directly send"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "set_chat_administrator_custom_title"
+doc = "Use this method to set a custom title for an administrator in a supergroup promo"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "custom_title"
+  doc = "New custom title for the administrator"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "set_chat_member_tag"
+doc = "Use this method to set a tag for a regular member in a group or a supergroup"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "tag"
+  doc = "New tag for the member"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "ban_chat_sender_chat"
+doc = "Use this method to ban a channel chat in a supergroup or a channel"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "sender_chat_id"
+  doc = "Unique identifier of the target sender chat"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "unban_chat_sender_chat"
+doc = "Use this method to unban a previously banned channel chat in a supergroup or cha"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "sender_chat_id"
+  doc = "Unique identifier of the target sender chat"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "set_chat_permissions"
+doc = "Use this method to set default chat permissions for all members"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "permissions"
+  doc = "A JSON-serialized object for new default chat permissions"
+  type = "ChatPermissions"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "use_independent_chat_permissions"
+  doc = "Pass True if chat permissions are set independently"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "export_chat_invite_link"
+doc = "Use this method to generate a new primary invite link for a chat"
+returns = "str"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "create_chat_invite_link"
+doc = "Use this method to create an additional invite link for a chat"
+returns = "ChatInviteLink"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Invite link name"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "expire_date"
+  doc = "Point in time (Unix timestamp) when the link will expire"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "member_limit"
+  doc = "The maximum number of users that can be members of the chat simultaneously after"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "creates_join_request"
+  doc = "True, if users joining the chat via the link need to be approved by chat adminis"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "edit_chat_invite_link"
+doc = "Use this method to edit a non-primary invite link created by the bot"
+returns = "ChatInviteLink"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "invite_link"
+  doc = "The invite link to edit"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Invite link name"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "expire_date"
+  doc = "Point in time (Unix timestamp) when the link will expire"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "member_limit"
+  doc = "The maximum number of users that can be members of the chat simultaneously after"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "creates_join_request"
+  doc = "True, if users joining the chat via the link need to be approved by chat adminis"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "create_chat_subscription_invite_link"
+doc = "Use this method to create a subscription invite link for a channel chat"
+returns = "ChatInviteLink"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target channel chat or username of the target channel"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Invite link name"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "subscription_period"
+  doc = "The number of seconds the subscription will be active for before the next paymen"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "subscription_price"
+  doc = "The amount of Telegram Stars a user must pay initially and after each subsequent"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "edit_chat_subscription_invite_link"
+doc = "Use this method to edit a subscription invite link created by the bot"
+returns = "ChatInviteLink"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "invite_link"
+  doc = "The invite link to edit"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Invite link name"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "revoke_chat_invite_link"
+doc = "Use this method to revoke an invite link created by the bot"
+returns = "ChatInviteLink"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier of the target chat or username of the target channel in the fo"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "invite_link"
+  doc = "The invite link to revoke"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "approve_chat_join_request"
+doc = "Use this method to approve a chat join request"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "decline_chat_join_request"
+doc = "Use this method to decline a chat join request"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "answer_chat_join_request_query"
+doc = "Use this method to process a received chat join request query"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_join_request_query_id"
+  doc = "Unique identifier of the join request query"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "result"
+  doc = "Result of the query"
+  type = "AnswerChatJoinRequestQueryResult"
+  named_only = true
+  required = true
+
+[[action]]
+name = "send_chat_join_request_web_app"
+doc = "Use this method to process a received chat join request query by showing a Mini"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_join_request_query_id"
+  doc = "Unique identifier of the join request query"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "web_app_url"
+  doc = "An HTTPS URL of a Web App to be opened with additional data as specified in Init"
   type = "str"
   named_only = true
   required = true
