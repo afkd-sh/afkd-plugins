@@ -882,8 +882,14 @@ mod tests {
     #[test]
     fn the_methods_read_whole() {
         let schema = schema().unwrap();
-        assert_eq!(schema.methods.len(), 80);
+        assert_eq!(schema.methods.len(), 110);
         let returns = |action: &str| schema.methods[action].returns.as_ref().map(|r| &r.ty);
+        assert_eq!(returns("get_chat_member_count"), Some(&Ty::Int));
+        assert_eq!(
+            returns("get_chat_administrators"),
+            Some(&Ty::List(Box::new(Ty::Struct("ChatMember".into()))))
+        );
+        assert_eq!(returns("pin_chat_message"), None);
         assert_eq!(returns("export_chat_invite_link"), Some(&Ty::Str));
         assert_eq!(
             returns("create_chat_invite_link"),

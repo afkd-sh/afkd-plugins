@@ -471,7 +471,8 @@ every release that completes it:
   Telegram requires required: `telegram.send_message(bot, chat_id="#{int.to_str(message.chat.id)}",
   text="klart")`. The action returns what Telegram's `result` is: an object its type, `Array
   of X` a `list[X]`, `True` nothing, a result Telegram writes as `String` (the link
-  `exportChatInviteLink` returns) a `str`, and a result that is an object or `True` the
+  `exportChatInviteLink` returns) a `str`, a result Telegram writes as `Integer`
+  (`getChatMemberCount`'s count) an `int`, and a result that is an object or `True` the
   object's `T?`.
 - **The service's updates and its `bot`.** A `service(telegram)` takes the updates of every
   kind the `Update` has, each as the handle itself: its `allowed_updates` is a
@@ -523,7 +524,29 @@ every release that completes it:
   `bot-api-pending.txt` beside the page. Each release removes its methods from that list, and
   the last one deletes the file.
 
-**This release, 0.11.0,** makes the nineteen methods that manage chat members, permissions,
+**This release, 0.12.0,** makes the thirty methods that set up chats, pin messages, read
+chats and run forum topics actions: `set_chat_photo`, `delete_chat_photo`, `set_chat_title`,
+`set_chat_description`, `pin_chat_message`, `unpin_chat_message`, `unpin_all_chat_messages`,
+`leave_chat`, `get_chat`, `get_chat_administrators`, `get_chat_member_count`,
+`get_chat_member`, `get_chat_share_theme_backdrops`, `get_user_personal_chat_messages`,
+`set_chat_sticker_set`, `delete_chat_sticker_set`, `get_forum_topic_icon_stickers`,
+`create_forum_topic`, `edit_forum_topic`, `close_forum_topic`, `reopen_forum_topic`,
+`delete_forum_topic`, `unpin_all_forum_topic_messages`, `edit_general_forum_topic`,
+`close_general_forum_topic`, `reopen_general_forum_topic`, `hide_general_forum_topic`,
+`unhide_general_forum_topic`, `unpin_all_general_forum_topic_messages` and
+`get_user_chat_boosts`. `get_chat` gives the `ChatFullInfo`, `get_chat_member` the
+`ChatMember`, `get_chat_administrators` a `list[ChatMember]`, `get_chat_member_count` the count
+as an `int`, `get_user_personal_chat_messages` a `list[Message]`,
+`get_forum_topic_icon_stickers` a `list[Sticker]`, `create_forum_topic` the `ForumTopic`,
+`get_chat_share_theme_backdrops` the `ChatShareThemeBackdrops` and `get_user_chat_boosts` the
+`UserChatBoosts`; the rest give nothing. So the rules gain one case, a result Telegram writes
+as `Integer` is an `int`. `set_chat_photo`'s `photo` is a plain `InputFile`, so it is always
+a path, uploaded. The test fake holds a chat's title, description, photo and sticker set, its
+pinned messages, its forum topics and its General topic, the boosts of a user and the
+messages of a user's personal chat, and builds a `ChatMember` from the members it already
+holds. The remaining methods are still pending.
+
+**0.11.0** made the nineteen methods that manage chat members, permissions,
 invite links and join requests actions: `ban_chat_member`, `unban_chat_member`,
 `restrict_chat_member`, `promote_chat_member`, `set_chat_administrator_custom_title`,
 `set_chat_member_tag`, `ban_chat_sender_chat`, `unban_chat_sender_chat`,
@@ -533,10 +556,10 @@ invite links and join requests actions: `ban_chat_member`, `unban_chat_member`,
 `approve_chat_join_request`, `decline_chat_join_request`, `answer_chat_join_request_query` and
 `send_chat_join_request_web_app`. They give nothing, but `export_chat_invite_link`, which
 gives the new primary link as a `str`, and the five that make, edit or revoke a link, which
-give the `ChatInviteLink`; so the rules gain one case, a result Telegram writes as `String`
+give the `ChatInviteLink`; so the rules gained one case, a result Telegram writes as `String`
 is a `str`. The test fake holds a user's status in a chat, the sender chats banned from it,
 its default permissions, its invite links and its pending join requests with their query
-ids. The remaining methods are still pending.
+ids. The remaining methods were still pending.
 
 **0.10.0** made the twenty-two methods that edit and delete messages and
 answer queries actions: `edit_message_caption`, `edit_message_media`,
@@ -636,7 +659,7 @@ manifest, the binary, the skill and the licences, and nothing else.
 ## The actions
 
 Every action is one call any service makes from any slot, as the `telegram.Bot` it passes
-first. Eighty are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
+first. One hundred and ten are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
 the plugin's own. After `bot`, a parameter is Telegram's, by Telegram's name and named-only
 (`chat_id="-1001234567890"`, `text="klart"`), the ones Telegram requires required; a chat is
 its id as a string, or `@channel` for a public channel.
@@ -723,6 +746,36 @@ its id as a string, or `@channel` for a public channel.
 | `decline_chat_join_request` | `declineChatJoinRequest` | `result[nil, Error]`     |
 | `answer_chat_join_request_query` | `answerChatJoinRequestQuery` | `result[nil, Error]` |
 | `send_chat_join_request_web_app` | `sendChatJoinRequestWebApp` | `result[nil, Error]` |
+| `set_chat_photo`      | `setChatPhoto`   | `result[nil, Error]`                 |
+| `delete_chat_photo`   | `deleteChatPhoto` | `result[nil, Error]`                |
+| `set_chat_title`      | `setChatTitle`   | `result[nil, Error]`                 |
+| `set_chat_description` | `setChatDescription` | `result[nil, Error]`            |
+| `pin_chat_message`    | `pinChatMessage` | `result[nil, Error]`                 |
+| `unpin_chat_message`  | `unpinChatMessage` | `result[nil, Error]`               |
+| `unpin_all_chat_messages` | `unpinAllChatMessages` | `result[nil, Error]`         |
+| `leave_chat`          | `leaveChat`      | `result[nil, Error]`                 |
+| `get_chat`            | `getChat`        | `result[ChatFullInfo, Error]`        |
+| `get_chat_administrators` | `getChatAdministrators` | `result[list[ChatMember], Error]` |
+| `get_chat_member_count` | `getChatMemberCount` | `result[int, Error]`            |
+| `get_chat_member`     | `getChatMember`  | `result[ChatMember, Error]`          |
+| `get_chat_share_theme_backdrops` | `getChatShareThemeBackdrops` | `result[ChatShareThemeBackdrops, Error]` |
+| `get_user_personal_chat_messages` | `getUserPersonalChatMessages` | `result[list[Message], Error]` |
+| `set_chat_sticker_set` | `setChatStickerSet` | `result[nil, Error]`              |
+| `delete_chat_sticker_set` | `deleteChatStickerSet` | `result[nil, Error]`         |
+| `get_forum_topic_icon_stickers` | `getForumTopicIconStickers` | `result[list[Sticker], Error]` |
+| `create_forum_topic`  | `createForumTopic` | `result[ForumTopic, Error]`        |
+| `edit_forum_topic`    | `editForumTopic` | `result[nil, Error]`                 |
+| `close_forum_topic`   | `closeForumTopic` | `result[nil, Error]`                |
+| `reopen_forum_topic`  | `reopenForumTopic` | `result[nil, Error]`               |
+| `delete_forum_topic`  | `deleteForumTopic` | `result[nil, Error]`               |
+| `unpin_all_forum_topic_messages` | `unpinAllForumTopicMessages` | `result[nil, Error]` |
+| `edit_general_forum_topic` | `editGeneralForumTopic` | `result[nil, Error]`       |
+| `close_general_forum_topic` | `closeGeneralForumTopic` | `result[nil, Error]`     |
+| `reopen_general_forum_topic` | `reopenGeneralForumTopic` | `result[nil, Error]`   |
+| `hide_general_forum_topic` | `hideGeneralForumTopic` | `result[nil, Error]`       |
+| `unhide_general_forum_topic` | `unhideGeneralForumTopic` | `result[nil, Error]`   |
+| `unpin_all_general_forum_topic_messages` | `unpinAllGeneralForumTopicMessages` | `result[nil, Error]` |
+| `get_user_chat_boosts` | `getUserChatBoosts` | `result[UserChatBoosts, Error]`   |
 | `download_file`       | (the file's bytes) | `result[nil, Error]`               |
 
 - **The values are Telegram's.** `parse_mode` and `allowed_updates` are enums, written by
@@ -807,6 +860,35 @@ its id as a string, or `@channel` for a public channel.
   `answer_chat_join_request_query` takes `result=Approve`, `Decline` or `Queue` (leave the
   decision to the chat's other administrators), and `send_chat_join_request_web_app` opens a
   Mini App at `web_app_url` first, without answering it.
+- **A chat's settings.** `set_chat_photo` takes its `photo` as an absolute path, always
+  uploaded (a file id or a URL is no photo to set), `delete_chat_photo` takes it off, and
+  `set_chat_title`, `set_chat_description`, `set_chat_sticker_set` and
+  `delete_chat_sticker_set` set the title, the description and the group's sticker set. All
+  give nothing. Telegram refuses a photo or a title in a private chat as the error.
+- **Pins.** `pin_chat_message` pins the `message_id`, `disable_notification` pins it without
+  a sound, and `unpin_chat_message` unpins it, or the latest pin when `message_id` is left
+  out. `unpin_all_chat_messages` clears every pin of the chat. A message sent into a forum
+  topic is pinned in that topic, and `unpin_all_forum_topic_messages` clears the topic's. A message that does not exist is Telegram's refusal,
+  `message to pin not found`.
+- **Reading a chat.** `get_chat` gives the `ChatFullInfo`, `get_chat_member` the `ChatMember`
+  of a user, `get_chat_administrators` the `list[ChatMember]` of the chat's administrators,
+  and `get_chat_member_count` the count as an `int`. `get_user_chat_boosts` gives the
+  `UserChatBoosts` a user gave a chat, `get_user_personal_chat_messages` the last messages of
+  a user's personal chat, `get_chat_share_theme_backdrops` the `ChatShareThemeBackdrops`, and
+  `leave_chat` leaves the chat, which Telegram does not find after.
+- **Forum topics.** `create_forum_topic` gives the `ForumTopic`, whose `message_thread_id` is
+  the `message_thread_id` the other methods and `send_message` take. Its `icon_color` is one
+  of Telegram's six, `7322096`, `16766590`, `13338331`, `9367192`, `16749490` or `16478047`,
+  and another is an error. `edit_forum_topic`, `close_forum_topic`, `reopen_forum_topic`,
+  `delete_forum_topic` and `unpin_all_forum_topic_messages` take the topic by it and give
+  nothing; a topic that does not exist is `TOPIC_ID_INVALID`, an edit of a closed one
+  `TOPIC_CLOSED`, and a call that changes nothing (closing a closed topic, reopening an open
+  one) `TOPIC_NOT_MODIFIED`.
+  `get_forum_topic_icon_stickers` lists the stickers an `icon_custom_emoji_id` may be.
+- **The General topic** has no id to take: `edit_general_forum_topic`,
+  `close_general_forum_topic`, `reopen_general_forum_topic`, `hide_general_forum_topic`,
+  `unhide_general_forum_topic` and `unpin_all_general_forum_topic_messages` act on it, and
+  give nothing.
 - **`download_file(bot, file_path, to)`** writes the bytes a `File`'s `file_path` names, from
   `get_file`, to the absolute path `to`, whose directory must exist. Telegram hands a bot
   files of up to 20 MB, and refuses a larger one.
@@ -842,6 +924,48 @@ gate :: service(telegram) {
           $ echo #{link.invite_link}
         }
         Err(e) => fail("telegram.create_chat_invite_link: #{e.message}")
+      }
+    }
+  }
+}
+```
+
+A service that opens a forum topic for each job posts into it, pins the post there, and
+reports how many members the chat has:
+
+```conf
+import "afkd"
+import "std:int"
+import "@afkd/telegram"
+
+jobs :: service(telegram) {
+  token "7712345678:AAHfiqksKZ8WmR2zSjiQ7_v4TMAKdiHm9T0"
+  chats "-1001234567890"
+  work_dir "/srv/acme/widgets"
+
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+    message := update.message
+    if message != nil {
+      chat := "#{int.to_str(message.chat.id)}"
+      match telegram.create_forum_topic(bot, chat_id=chat, name="Job #{int.to_str(message.message_id)}") {
+        Ok(topic) => {
+          match telegram.send_message(bot, chat_id=chat, message_thread_id=topic.message_thread_id, text="Started") {
+            Ok(sent) => {
+              match telegram.pin_chat_message(bot, chat_id=chat, message_id=sent.message_id, disable_notification=true) {
+                Ok() => { }
+                Err(e) => fail("telegram.pin_chat_message: #{e.message}")
+              }
+            }
+            Err(e) => fail("telegram.send_message: #{e.message}")
+          }
+        }
+        Err(e) => fail("telegram.create_forum_topic: #{e.message}")
+      }
+      match telegram.get_chat_member_count(bot, chat_id=chat) {
+        Ok(count) => {
+          $ echo #{int.to_str(count)} members
+        }
+        Err(e) => fail("telegram.get_chat_member_count: #{e.message}")
       }
     }
   }
@@ -910,6 +1034,19 @@ join request query it did not issue or that is answered already. The wire suite 
 the nineteen actions with its required parameters and every optional, holds the body the fake
 got and the value given back (nothing, the `str` link, the `ChatInviteLink`) and the state the
 fake holds afterwards, and checks one refusal.
+
+The fake holds a chat's own settings, pins, topics and boosts too: its title, description,
+photo and sticker set; the messages pinned, kept per forum
+topic, the topic a message is sent into and the one it is pinned in; the topics created
+(each with its color, icon and closed state, and a service message that is the topic's
+first), the General topic's name, closed and hidden state, and the boosts and personal-chat
+messages a test seeds. It answers as Telegram does where Telegram refuses: a message to pin
+that is not held, a topic it does not know, an edit of a closed topic, a call that changes
+nothing, an icon color of none of the six, a photo or a title in a private chat, and a chat
+that was left. The wire suite calls each of the thirty actions with its required parameters
+and every optional, holds the body the fake got and the value given back (nothing, the
+`int` count, the `ChatFullInfo`, the `ChatMember`s, the `ForumTopic`, the `UserChatBoosts`)
+and the state the fake holds afterwards, and checks one refusal of each kind.
 
 The fake holds a file to Telegram's `attach://` rule as well, for every method: a value
 `attach://file0` needs a part of that name in the form, a part nothing refers to is invalid,

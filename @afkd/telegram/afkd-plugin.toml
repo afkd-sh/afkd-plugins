@@ -1,5 +1,5 @@
 name = "@afkd/telegram"
-version = "0.11.0"
+version = "0.12.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -15723,6 +15723,644 @@ doc = "Use this method to process a received chat join request query by showing 
   required = true
 
 [[action]]
+name = "set_chat_photo"
+doc = "Use this method to set a new profile photo for the chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "photo"
+  doc = "New chat photo, uploaded using multipart/form-data"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "delete_chat_photo"
+doc = "Use this method to delete a chat photo"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "set_chat_title"
+doc = "Use this method to change the title of a chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "title"
+  doc = "New chat title, 1-128 characters"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "set_chat_description"
+doc = "Use this method to change the description of a group, a supergroup or a channel"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "description"
+  doc = "New chat description, 0-255 characters"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "pin_chat_message"
+doc = "Use this method to add a message to the list of pinned messages in a chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Identifier of a message to pin"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Pass True if it is not necessary to send a notification to all chat members abou"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "unpin_chat_message"
+doc = "Use this method to remove a message from the list of pinned messages in a chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Identifier of the message to unpin"
+  type = "int"
+  named_only = true
+
+[[action]]
+name = "unpin_all_chat_messages"
+doc = "Use this method to clear the list of pinned messages in a chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target channel in the f"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "leave_chat"
+doc = "Use this method for your bot to leave a group, supergroup or channel"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup or ch"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "get_chat"
+doc = "Use this method to get up-to-date information about the chat"
+returns = "ChatFullInfo"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup or ch"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "get_chat_administrators"
+doc = "Use this method to get a list of administrators in a chat"
+returns = "list[ChatMember]"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup or ch"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "return_bots"
+  doc = "Pass True to additionally receive all bots that are administrators of the chat"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "get_chat_member_count"
+doc = "Use this method to get the number of members in a chat"
+returns = "int"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup or ch"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "get_chat_member"
+doc = "Use this method to get information about a member of a chat"
+returns = "ChatMember"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup or ch"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "get_chat_share_theme_backdrops"
+doc = "Use this method to get the list of backdrops, which can be used as the backgroun"
+returns = "ChatShareThemeBackdrops"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+[[action]]
+name = "get_user_personal_chat_messages"
+doc = "Use this method to get the last messages from the personal chat (i.e., the chat"
+returns = "list[Message]"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier for the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "limit"
+  doc = "The maximum number of messages to return"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "set_chat_sticker_set"
+doc = "Use this method to set a new group sticker set for a supergroup"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "sticker_set_name"
+  doc = "Name of the sticker set to be set as the group sticker set"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "delete_chat_sticker_set"
+doc = "Use this method to delete a group sticker set from a supergroup"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "get_forum_topic_icon_stickers"
+doc = "Use this method to get custom emoji stickers, which can be used as a forum topic"
+returns = "list[Sticker]"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+[[action]]
+name = "create_forum_topic"
+doc = "Use this method to create a topic in a forum supergroup chat or a private chat w"
+returns = "ForumTopic"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Topic name, 1-128 characters"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "icon_color"
+  doc = "Color of the topic icon in RGB format"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "icon_custom_emoji_id"
+  doc = "Unique identifier of the custom emoji shown as the topic icon"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "edit_forum_topic"
+doc = "Use this method to edit the name and icon of a topic in a forum supergroup chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread of the forum topic"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "New topic name, 0-128 characters"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "icon_custom_emoji_id"
+  doc = "New unique identifier of the custom emoji shown as the topic icon"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "close_forum_topic"
+doc = "Use this method to close an open topic in a forum supergroup chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread of the forum topic"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "reopen_forum_topic"
+doc = "Use this method to reopen a closed topic in a forum supergroup chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread of the forum topic"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "delete_forum_topic"
+doc = "Use this method to delete a forum topic along with all its messages in a forum s"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread of the forum topic"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "unpin_all_forum_topic_messages"
+doc = "Use this method to clear the list of pinned messages in a forum topic in a forum"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread of the forum topic"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "edit_general_forum_topic"
+doc = "Use this method to edit the name of the 'General' topic in a forum supergroup ch"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "New topic name, 1-128 characters"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "close_general_forum_topic"
+doc = "Use this method to close an open 'General' topic in a forum supergroup chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "reopen_general_forum_topic"
+doc = "Use this method to reopen a closed 'General' topic in a forum supergroup chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "hide_general_forum_topic"
+doc = "Use this method to hide the 'General' topic in a forum supergroup chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "unhide_general_forum_topic"
+doc = "Use this method to unhide the 'General' topic in a forum supergroup chat"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "unpin_all_general_forum_topic_messages"
+doc = "Use this method to clear the list of pinned messages in a General forum topic"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target supergroup in th"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
 name = "answer_callback_query"
 doc = "Use this method to send answers to callback queries sent from inline keyboards o"
 
@@ -15808,6 +16446,31 @@ returns = "SentGuestMessage"
   name = "result"
   doc = "A JSON-serialized object describing the message to be sent"
   type = "InlineQueryResult"
+  named_only = true
+  required = true
+
+[[action]]
+name = "get_user_chat_boosts"
+doc = "Use this method to get the list of boosts added to a chat by a user"
+returns = "UserChatBoosts"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the chat or username of the channel in the format @usernam"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
   named_only = true
   required = true
 

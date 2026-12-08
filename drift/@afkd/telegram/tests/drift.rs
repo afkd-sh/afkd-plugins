@@ -1265,6 +1265,7 @@ fn every_setting_and_action_validates() {
             r##"import "afkd"
 import "std:duration"
 import "std:int"
+import "std:str"
 import "@afkd/telegram"
 
 BOT :: telegram.Bot{{ token: "{TOKEN}", base_url: "https://api.telegram.org" }}
@@ -2316,6 +2317,150 @@ ops :: service(telegram) {{
       match telegram.send_chat_join_request_web_app(BOT, chat_join_request_query_id="jq-1", web_app_url="https://example.com/join") {{
         Ok() => {{ }}
         Err(e) => fail("telegram.send_chat_join_request_web_app: #{{e.message}}")
+      }}
+      match telegram.set_chat_photo(BOT, chat_id=chat, photo="/srv/acme/widgets/group.png") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_chat_photo: #{{e.message}}")
+      }}
+      match telegram.delete_chat_photo(BOT, chat_id=chat) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_chat_photo: #{{e.message}}")
+      }}
+      match telegram.set_chat_title(BOT, chat_id=chat, title="Drift — 運用") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_chat_title: #{{e.message}}")
+      }}
+      match telegram.set_chat_description(BOT, chat_id=chat, description="Deploys and dashboards") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_chat_description: #{{e.message}}")
+      }}
+      match telegram.pin_chat_message(BOT, business_connection_id="bc-1", chat_id=chat, message_id=message.message_id, disable_notification=true) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.pin_chat_message: #{{e.message}}")
+      }}
+      match telegram.unpin_chat_message(BOT, business_connection_id="bc-1", chat_id=chat, message_id=message.message_id) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.unpin_chat_message: #{{e.message}}")
+      }}
+      match telegram.unpin_all_chat_messages(BOT, chat_id=chat) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.unpin_all_chat_messages: #{{e.message}}")
+      }}
+      match telegram.set_chat_sticker_set(BOT, chat_id=chat, sticker_set_name="HotCherry") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_chat_sticker_set: #{{e.message}}")
+      }}
+      match telegram.delete_chat_sticker_set(BOT, chat_id=chat) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_chat_sticker_set: #{{e.message}}")
+      }}
+      match telegram.get_chat(BOT, chat_id=chat) {{
+        Ok(info) => {{
+          $ echo #{{info.title ?? ""}} #{{int.to_str(info.max_reaction_count)}} #{{str.from_enum(info.type)}}
+        }}
+        Err(e) => fail("telegram.get_chat: #{{e.message}}")
+      }}
+      match telegram.get_chat_administrators(BOT, chat_id=chat, return_bots=true) {{
+        Ok(admins) => {{
+          for admin in admins {{
+            $ echo #{{str.from_enum(admin.status)}} #{{int.to_str(admin.user.id)}} #{{admin.custom_title ?? ""}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_chat_administrators: #{{e.message}}")
+      }}
+      match telegram.get_chat_member_count(BOT, chat_id=chat) {{
+        Ok(count) => {{
+          $ echo #{{int.to_str(count)}}
+        }}
+        Err(e) => fail("telegram.get_chat_member_count: #{{e.message}}")
+      }}
+      match telegram.get_chat_member(BOT, chat_id=chat, user_id=111111111) {{
+        Ok(member) => {{
+          $ echo #{{str.from_enum(member.status)}} #{{member.tag ?? ""}}
+        }}
+        Err(e) => fail("telegram.get_chat_member: #{{e.message}}")
+      }}
+      match telegram.get_chat_share_theme_backdrops(BOT) {{
+        Ok(themes) => {{
+          for backdrop in themes.backdrops {{
+            $ echo #{{int.to_str(backdrop.id)}} #{{backdrop.name}} #{{int.to_str(backdrop.colors.center_color)}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_chat_share_theme_backdrops: #{{e.message}}")
+      }}
+      match telegram.get_user_personal_chat_messages(BOT, user_id=111111111, limit=5) {{
+        Ok(notes) => {{
+          for note in notes {{
+            $ echo #{{int.to_str(note.message_id)}} #{{note.text ?? ""}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_user_personal_chat_messages: #{{e.message}}")
+      }}
+      match telegram.get_forum_topic_icon_stickers(BOT) {{
+        Ok(icons) => {{
+          for icon in icons {{
+            $ echo #{{icon.custom_emoji_id ?? ""}} #{{icon.emoji ?? ""}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_forum_topic_icon_stickers: #{{e.message}}")
+      }}
+      match telegram.create_forum_topic(BOT, chat_id=chat, name="Releases", icon_color=7322096, icon_custom_emoji_id="5434144690511290129") {{
+        Ok(topic) => {{
+          $ echo #{{topic.name}} #{{int.to_str(topic.icon_color)}} #{{int.to_str(topic.message_thread_id)}}
+          match telegram.edit_forum_topic(BOT, chat_id=chat, message_thread_id=topic.message_thread_id, name="Shipped", icon_custom_emoji_id="5312536423851630001") {{
+            Ok() => {{ }}
+            Err(e) => fail("telegram.edit_forum_topic: #{{e.message}}")
+          }}
+          match telegram.close_forum_topic(BOT, chat_id=chat, message_thread_id=topic.message_thread_id) {{
+            Ok() => {{ }}
+            Err(e) => fail("telegram.close_forum_topic: #{{e.message}}")
+          }}
+          match telegram.reopen_forum_topic(BOT, chat_id=chat, message_thread_id=topic.message_thread_id) {{
+            Ok() => {{ }}
+            Err(e) => fail("telegram.reopen_forum_topic: #{{e.message}}")
+          }}
+          match telegram.unpin_all_forum_topic_messages(BOT, chat_id=chat, message_thread_id=topic.message_thread_id) {{
+            Ok() => {{ }}
+            Err(e) => fail("telegram.unpin_all_forum_topic_messages: #{{e.message}}")
+          }}
+          match telegram.delete_forum_topic(BOT, chat_id=chat, message_thread_id=topic.message_thread_id) {{
+            Ok() => {{ }}
+            Err(e) => fail("telegram.delete_forum_topic: #{{e.message}}")
+          }}
+        }}
+        Err(e) => fail("telegram.create_forum_topic: #{{e.message}}")
+      }}
+      match telegram.edit_general_forum_topic(BOT, chat_id=chat, name="Main") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.edit_general_forum_topic: #{{e.message}}")
+      }}
+      match telegram.close_general_forum_topic(BOT, chat_id=chat) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.close_general_forum_topic: #{{e.message}}")
+      }}
+      match telegram.reopen_general_forum_topic(BOT, chat_id=chat) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.reopen_general_forum_topic: #{{e.message}}")
+      }}
+      match telegram.hide_general_forum_topic(BOT, chat_id=chat) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.hide_general_forum_topic: #{{e.message}}")
+      }}
+      match telegram.unhide_general_forum_topic(BOT, chat_id=chat) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.unhide_general_forum_topic: #{{e.message}}")
+      }}
+      match telegram.unpin_all_general_forum_topic_messages(BOT, chat_id=chat) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.unpin_all_general_forum_topic_messages: #{{e.message}}")
+      }}
+      match telegram.get_user_chat_boosts(BOT, chat_id=chat, user_id=111111111) {{
+        Ok(boosted) => {{
+          for boost in boosted.boosts {{
+            $ echo #{{boost.boost_id}} #{{int.to_str(boost.add_date)}} #{{str.from_enum(boost.source.source)}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_user_chat_boosts: #{{e.message}}")
       }}
       match telegram.get_me(BOT) {{
         Ok(me) => {{
