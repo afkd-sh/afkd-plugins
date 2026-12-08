@@ -526,6 +526,32 @@ mod tests {
             ("verify_chat", "verifyChat"),
             ("remove_user_verification", "removeUserVerification"),
             ("remove_chat_verification", "removeChatVerification"),
+            ("send_sticker", "sendSticker"),
+            ("get_sticker_set", "getStickerSet"),
+            ("get_custom_emoji_stickers", "getCustomEmojiStickers"),
+            ("upload_sticker_file", "uploadStickerFile"),
+            ("create_new_sticker_set", "createNewStickerSet"),
+            ("add_sticker_to_set", "addStickerToSet"),
+            ("set_sticker_position_in_set", "setStickerPositionInSet"),
+            ("delete_sticker_from_set", "deleteStickerFromSet"),
+            ("replace_sticker_in_set", "replaceStickerInSet"),
+            ("set_sticker_emoji_list", "setStickerEmojiList"),
+            ("set_sticker_keywords", "setStickerKeywords"),
+            ("set_sticker_mask_position", "setStickerMaskPosition"),
+            ("set_sticker_set_title", "setStickerSetTitle"),
+            ("set_sticker_set_thumbnail", "setStickerSetThumbnail"),
+            (
+                "set_custom_emoji_sticker_set_thumbnail",
+                "setCustomEmojiStickerSetThumbnail",
+            ),
+            ("delete_sticker_set", "deleteStickerSet"),
+            ("answer_inline_query", "answerInlineQuery"),
+            ("answer_web_app_query", "answerWebAppQuery"),
+            ("save_prepared_inline_message", "savePreparedInlineMessage"),
+            (
+                "save_prepared_keyboard_button",
+                "savePreparedKeyboardButton",
+            ),
         ] {
             let What::Method { method: got, .. } = decoded(action, json!({})).what else {
                 panic!("{action} is not a method");
@@ -831,6 +857,124 @@ mod tests {
                 name: "jag.png".into(),
                 bytes: b"\x89PNG\r\n\x00\xfd".to_vec()
             }]
+        );
+    }
+
+    /// Stickers and inline mode go as Telegram takes them: an `InputSticker` by path is the
+    /// part `file0` its `sticker` refers to as `attach://file0` and one by id stays an id, an
+    /// enum is its word, an uploaded sticker file is always a part, and the results of an
+    /// inline query and its button are only the fields written.
+    #[test]
+    fn stickers_and_inline_answers_are_encoded_as_telegram_takes_them() {
+        let dir = Dir::new("stickers");
+        let cat = dir.file("katt.webp", b"RIFF\x00\x00WEBP");
+        let (fields, files) = form(
+            "create_new_sticker_set",
+            json!({"user_id": 42, "name": "katter_by_bot", "title": "Katter",
+                   "stickers": [
+                       {"sticker": cat, "format": "Static", "emoji_list": ["🐱"],
+                        "mask_position": {"point": "Eyes", "x_shift": 0.5, "y_shift": -0.25,
+                                          "scale": 1.0},
+                        "keywords": null},
+                       {"sticker": "CAACAgIAAxUAAWcS", "format": "Video",
+                        "emoji_list": ["😺", "😸"], "mask_position": null,
+                        "keywords": ["katt"]}],
+                   "sticker_type": "mask", "needs_repainting": false}),
+        );
+        let field = |name: &str| {
+            fields
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(field("user_id"), Some("42"));
+        assert_eq!(field("name"), Some("katter_by_bot"));
+        assert_eq!(field("title"), Some("Katter"));
+        assert_eq!(field("sticker_type"), Some("mask"));
+        assert_eq!(field("needs_repainting"), Some("false"));
+        let stickers: Value = serde_json::from_str(field("stickers").unwrap()).unwrap();
+        assert_eq!(
+            stickers,
+            json!([{"sticker": "attach://file0", "format": "static", "emoji_list": ["🐱"],
+                    "mask_position": {"point": "eyes", "x_shift": 0.5, "y_shift": -0.25,
+                                      "scale": 1.0}},
+                   {"sticker": "CAACAgIAAxUAAWcS", "format": "video",
+                    "emoji_list": ["😺", "😸"], "keywords": ["katt"]}])
+        );
+        assert_eq!(
+            files,
+            [FilePart {
+                field: "file0".into(),
+                name: "katt.webp".into(),
+                bytes: b"RIFF\x00\x00WEBP".to_vec()
+            }]
+        );
+
+        // Only ids is a plain JSON body.
+        assert_eq!(
+            json_body(
+                "add_sticker_to_set",
+                json!({"user_id": 42, "name": "katter_by_bot",
+                       "sticker": {"sticker": "CAACAgIAAxUAAWcS", "format": "Animated",
+                                   "emoji_list": ["🐱"]}})
+            ),
+            json!({"user_id": 42, "name": "katter_by_bot",
+                   "sticker": {"sticker": "CAACAgIAAxUAAWcS", "format": "animated",
+                               "emoji_list": ["🐱"]}})
+        );
+
+        // A plain `InputFile` is always a form with the part `sticker`.
+        for (format, word) in [
+            ("Static", "static"),
+            ("Animated", "animated"),
+            ("Video", "video"),
+        ] {
+            let (fields, files) = form(
+                "upload_sticker_file",
+                json!({"user_id": 42, "sticker": cat, "sticker_format": format}),
+            );
+            assert!(fields.contains(&("user_id".into(), "42".into())));
+            assert!(fields.contains(&("sticker_format".into(), word.into())));
+            assert_eq!(fields.len(), 2, "the file is no field");
+            assert_eq!(files.len(), 1);
+            assert_eq!(files[0].field, "sticker");
+            assert_eq!(files[0].name, "katt.webp");
+        }
+        let e = from_call(
+            "upload_sticker_file",
+            &with_bot(json!({"user_id": 42, "sticker": "CAACAgIAAxUAAWcS",
+                             "sticker_format": "Static"})),
+        )
+        .unwrap_err();
+        assert!(
+            e.starts_with("upload_sticker_file: parameter sticker: ")
+                && e.contains("`CAACAgIAAxUAAWcS` is not an absolute path"),
+            "{e}"
+        );
+
+        // An inline query's results and its button.
+        assert_eq!(
+            json_body(
+                "answer_inline_query",
+                json!({"inline_query_id": "1337", "cache_time": 30, "is_personal": true,
+                       "next_offset": "10",
+                       "results": [{"type": "Article", "id": "a1", "title": "Svar",
+                                    "input_message_content": {"message_text": "hej",
+                                                              "parse_mode": null},
+                                    "description": null},
+                                   {"type": "Sticker", "id": "s1",
+                                    "sticker_file_id": "CAACAgIAAxUAAWcS"}],
+                       "button": {"text": "Logga in", "web_app": {"url": "https://example.com/in"},
+                                  "start_parameter": null}})
+            ),
+            json!({"inline_query_id": "1337", "cache_time": 30, "is_personal": true,
+                   "next_offset": "10",
+                   "results": [{"type": "article", "id": "a1", "title": "Svar",
+                                "input_message_content": {"message_text": "hej"}},
+                               {"type": "sticker", "id": "s1",
+                                "sticker_file_id": "CAACAgIAAxUAAWcS"}],
+                   "button": {"text": "Logga in",
+                              "web_app": {"url": "https://example.com/in"}}})
         );
     }
 

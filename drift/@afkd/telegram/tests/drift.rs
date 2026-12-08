@@ -2659,6 +2659,268 @@ ops :: service(telegram) {{
         Ok() => {{ }}
         Err(e) => fail("telegram.remove_chat_verification: #{{e.message}}")
       }}
+      match telegram.send_sticker(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        ephemeral_message_parameters=telegram.EphemeralMessageParameters{{ receiver_user_id: 111111111 }},
+        sticker="/srv/acme/widgets/rocket.webp",
+        emoji="🚀",
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(sent) => {{
+          shown := sent.sticker
+          if shown != nil {{
+            $ echo #{{shown.file_id}} #{{shown.set_name ?? ""}} #{{str.from_enum(shown.type)}}
+          }}
+        }}
+        Err(e) => fail("telegram.send_sticker: #{{e.message}}")
+      }}
+      match telegram.send_sticker(BOT, chat_id=chat, sticker="CAACAgIAAxkBAAISfFcvRocket") {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_sticker: #{{e.message}}")
+      }}
+      match telegram.send_sticker(BOT, chat_id=chat, sticker="https://example.com/rocket.webp") {{
+        Ok(_) => {{ }}
+        Err(e) => fail("telegram.send_sticker: #{{e.message}}")
+      }}
+      match telegram.upload_sticker_file(BOT, user_id=111111111, sticker="/srv/acme/widgets/rocket.webp", sticker_format=Static) {{
+        Ok(uploaded) => {{
+          $ echo #{{uploaded.file_id}} #{{uploaded.file_path ?? ""}}
+        }}
+        Err(e) => fail("telegram.upload_sticker_file: #{{e.message}}")
+      }}
+      match telegram.upload_sticker_file(BOT, user_id=111111111, sticker="/srv/acme/widgets/spin.tgs", sticker_format=Animated) {{
+        Ok(uploaded) => {{
+          $ echo #{{uploaded.file_unique_id}}
+        }}
+        Err(e) => fail("telegram.upload_sticker_file: #{{e.message}}")
+      }}
+      match telegram.upload_sticker_file(BOT, user_id=111111111, sticker="/srv/acme/widgets/spin.webm", sticker_format=Video) {{
+        Ok(uploaded) => {{
+          $ echo #{{uploaded.file_id}}
+        }}
+        Err(e) => fail("telegram.upload_sticker_file: #{{e.message}}")
+      }}
+      match telegram.create_new_sticker_set(
+        BOT,
+        user_id=111111111,
+        name="drift_by_afkd_drift_bot",
+        title="Drift — 運用",
+        stickers=[
+          telegram.InputSticker{{
+            sticker: "/srv/acme/widgets/rocket.webp",
+            format: Static,
+            emoji_list: [ "🚀", "🛰" ],
+            keywords: [ "rocket", "drift" ],
+          }},
+          telegram.InputSticker{{
+            sticker: "CAACAgIAAxkBAAISflcvUpload",
+            format: Video,
+            emoji_list: [ "🎬" ],
+            mask_position: telegram.MaskPosition{{ point: Eyes, x_shift: 0.5, y_shift: 0.25, scale: 1.5 }},
+          }},
+        ],
+        sticker_type="mask",
+        needs_repainting=false,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.create_new_sticker_set: #{{e.message}}")
+      }}
+      match telegram.get_sticker_set(BOT, name="drift_by_afkd_drift_bot") {{
+        Ok(found) => {{
+          $ echo #{{found.title}} #{{str.from_enum(found.sticker_type)}}
+          for sticker in found.stickers {{
+            $ echo #{{sticker.file_id}} #{{sticker.emoji ?? ""}} #{{str.from_enum(sticker.type)}}
+            mask := sticker.mask_position
+            if mask != nil {{
+              $ echo #{{str.from_enum(mask.point)}}
+            }}
+          }}
+          cover := found.thumbnail
+          if cover != nil {{
+            $ echo #{{cover.file_id}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_sticker_set: #{{e.message}}")
+      }}
+      match telegram.get_custom_emoji_stickers(BOT, custom_emoji_ids=[ "5434144690511290129", "5312536423851630001" ]) {{
+        Ok(emoji) => {{
+          for sticker in emoji {{
+            $ echo #{{sticker.custom_emoji_id ?? ""}} #{{sticker.emoji ?? ""}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_custom_emoji_stickers: #{{e.message}}")
+      }}
+      match telegram.add_sticker_to_set(
+        BOT,
+        user_id=111111111,
+        name="drift_by_afkd_drift_bot",
+        sticker=telegram.InputSticker{{ sticker: "/srv/acme/widgets/rocket.webp", format: Animated, emoji_list: [ "🔥" ] }},
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.add_sticker_to_set: #{{e.message}}")
+      }}
+      match telegram.replace_sticker_in_set(
+        BOT,
+        user_id=111111111,
+        name="drift_by_afkd_drift_bot",
+        old_sticker="CAACAgIAAxkBAAISfFcvRocket",
+        sticker=telegram.InputSticker{{ sticker: "CAACAgIAAxkBAAISflcvUpload", format: Static, emoji_list: [ "🔁" ] }},
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.replace_sticker_in_set: #{{e.message}}")
+      }}
+      match telegram.set_sticker_position_in_set(BOT, sticker="CAACAgIAAxkBAAISfFcvRocket", position=0) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_sticker_position_in_set: #{{e.message}}")
+      }}
+      match telegram.set_sticker_emoji_list(BOT, sticker="CAACAgIAAxkBAAISfFcvRocket", emoji_list=[ "🚀", "✨" ]) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_sticker_emoji_list: #{{e.message}}")
+      }}
+      match telegram.set_sticker_keywords(BOT, sticker="CAACAgIAAxkBAAISfFcvRocket", keywords=[ "rocket", "launch" ]) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_sticker_keywords: #{{e.message}}")
+      }}
+      match telegram.set_sticker_mask_position(
+        BOT,
+        sticker="CAACAgIAAxkBAAISfFcvRocket",
+        mask_position=telegram.MaskPosition{{ point: Chin, x_shift: 0.25, y_shift: 0.75, scale: 2.5 }},
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_sticker_mask_position: #{{e.message}}")
+      }}
+      match telegram.set_sticker_set_title(BOT, name="drift_by_afkd_drift_bot", title="Drifted — 運用") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_sticker_set_title: #{{e.message}}")
+      }}
+      match telegram.set_sticker_set_thumbnail(
+        BOT,
+        name="drift_by_afkd_drift_bot",
+        user_id=111111111,
+        thumbnail="/srv/acme/widgets/thumb.webp",
+        format=Static,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_sticker_set_thumbnail: #{{e.message}}")
+      }}
+      match telegram.set_sticker_set_thumbnail(
+        BOT,
+        name="drift_by_afkd_drift_bot",
+        user_id=111111111,
+        thumbnail="CAACAgIAAxkBAAISfFcvRocket",
+        format=Video,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_sticker_set_thumbnail: #{{e.message}}")
+      }}
+      match telegram.set_custom_emoji_sticker_set_thumbnail(BOT, name="emoji_by_afkd_drift_bot", custom_emoji_id="5434144690511290129") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_custom_emoji_sticker_set_thumbnail: #{{e.message}}")
+      }}
+      match telegram.delete_sticker_from_set(BOT, sticker="CAACAgIAAxkBAAISfFcvRocket") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_sticker_from_set: #{{e.message}}")
+      }}
+      match telegram.delete_sticker_set(BOT, name="drift_by_afkd_drift_bot") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_sticker_set: #{{e.message}}")
+      }}
+      match telegram.answer_inline_query(
+        BOT,
+        inline_query_id="1707250583940172845",
+        results=[
+          telegram.InlineQueryResult{{
+            type: Article,
+            id: "a1",
+            title: "Deploy status",
+            input_message_content: telegram.InputMessageContent{{ message_text: "all green ✓" }},
+            description: "the latest deploy",
+          }},
+          telegram.InlineQueryResult{{
+            type: Photo,
+            id: "p1",
+            photo_url: "https://example.com/p.jpg",
+            thumbnail_url: "https://example.com/t.jpg",
+            photo_width: 640,
+            photo_height: 480,
+          }},
+        ],
+        cache_time=30,
+        is_personal=true,
+        next_offset="20",
+        button=telegram.InlineQueryResultsButton{{ text: "Open the app", web_app: telegram.WebAppInfo{{ url: "https://example.com/app" }} }},
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.answer_inline_query: #{{e.message}}")
+      }}
+      match telegram.answer_inline_query(
+        BOT,
+        inline_query_id="1707250583940172846",
+        results=[],
+        button=telegram.InlineQueryResultsButton{{ text: "Sign in", start_parameter: "login" }},
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.answer_inline_query: #{{e.message}}")
+      }}
+      match telegram.answer_web_app_query(
+        BOT,
+        web_app_query_id="webapp-1",
+        result=telegram.InlineQueryResult{{
+          type: Article,
+          id: "w1",
+          title: "From the app",
+          input_message_content: telegram.InputMessageContent{{ message_text: "done" }},
+        }},
+      ) {{
+        Ok(sent) => {{
+          $ echo #{{sent.inline_message_id ?? ""}}
+        }}
+        Err(e) => fail("telegram.answer_web_app_query: #{{e.message}}")
+      }}
+      match telegram.save_prepared_inline_message(
+        BOT,
+        user_id=111111111,
+        result=telegram.InlineQueryResult{{
+          type: Article,
+          id: "pr1",
+          title: "Prepared",
+          input_message_content: telegram.InputMessageContent{{ message_text: "see you there" }},
+        }},
+        allow_user_chats=true,
+        allow_bot_chats=false,
+        allow_group_chats=true,
+        allow_channel_chats=false,
+      ) {{
+        Ok(prepared) => {{
+          $ echo #{{prepared.id}} #{{int.to_str(prepared.expiration_date)}}
+        }}
+        Err(e) => fail("telegram.save_prepared_inline_message: #{{e.message}}")
+      }}
+      match telegram.save_prepared_keyboard_button(
+        BOT,
+        user_id=111111111,
+        button=telegram.KeyboardButton{{
+          text: "Pick people",
+          request_users: telegram.KeyboardButtonRequestUsers{{ request_id: 1, user_is_bot: false, max_quantity: 3 }},
+        }},
+      ) {{
+        Ok(prepared) => {{
+          $ echo #{{prepared.id}}
+        }}
+        Err(e) => fail("telegram.save_prepared_keyboard_button: #{{e.message}}")
+      }}
       match telegram.get_me(BOT) {{
         Ok(me) => {{
           $ echo #{{int.to_str(me.id)}}

@@ -14,7 +14,8 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use common::fake::{
-    png, recorded, recorded_update, FakeTelegram, Webhook, BOT_ID, ELSEWHERE, GROUP, PRIVATE, TOKEN,
+    custom_emoji_id, png, recorded, recorded_update, FakeTelegram, Webhook, BOT_ID, ELSEWHERE,
+    GROUP, PRIVATE, TOKEN,
 };
 use common::{Plugin, TempDir, MAX_LINE};
 
@@ -7687,5 +7688,1306 @@ fn a_user_and_a_chat_are_verified_with_a_description_and_the_verification_remove
         json!({"chat_id": "-100999"}),
     );
     assert_eq!(elsewhere, refused("verify_chat", NO_CHAT));
+    end(plugin, &fake);
+}
+
+// ---- stickers, inline mode and web apps -------------------------------------------------
+
+/// The sticker set most legs below make: Telegram has a set's name end in `_by_` and the bot's
+/// username.
+const SET: &str = "drift_by_afkd_drift_bot";
+
+/// What a sticker set the bot does not hold is refused with.
+const STICKERSET_INVALID: &str = "STICKERSET_INVALID";
+
+/// What a sticker that is in no set of the bot's is refused with.
+const STICKER_INVALID: &str = "STICKER_INVALID";
+
+/// What a set name that is taken is refused with.
+const NAME_TAKEN: &str = "sticker set name is already occupied";
+
+/// What a set name that does not end in `_by_<bot username>` is refused with.
+const NAME_SUFFIX: &str = "sticker set name must end in \"_by_<bot username>\"";
+
+/// What a file id Telegram does not hold is refused with.
+const FILE_UNKNOWN: &str = "invalid file_id";
+
+/// What more than 50 inline results are refused with.
+const RESULTS_TOO_MUCH: &str = "RESULTS_TOO_MUCH";
+
+/// What a prepared keyboard button that asks for nothing is refused with.
+const BUTTON_TYPE_INVALID: &str = "BUTTON_TYPE_INVALID";
+
+/// A WEBP-looking file `name` in `dir`: its path, and its exact bytes, which hold a NUL, high
+/// bytes and a CRLF.
+fn sticker_file(dir: &TempDir, name: &str) -> (String, Vec<u8>) {
+    let mut bytes = b"RIFF\x24\x00\x00\x00WEBPVP8 \xff\xfe\r\n--".to_vec();
+    bytes.extend_from_slice(name.as_bytes());
+    let path = dir.path().join(name);
+    std::fs::write(&path, &bytes).unwrap();
+    (path.to_str().unwrap().to_string(), bytes)
+}
+
+/// An `InputSticker` as afkd binds one: `extra` adds its `mask_position` or `keywords`.
+fn input_sticker(file: &str, format: &str, emoji: &[&str], extra: Value) -> Value {
+    bound(
+        "InputSticker",
+        with(
+            json!({"sticker": file, "format": format, "emoji_list": emoji}),
+            extra,
+        ),
+    )
+}
+
+/// An article result as a config writes it, and as Telegram takes it.
+fn article(id: &str, text: &str) -> (Value, Value) {
+    let title = format!("Result {id}");
+    (
+        json!({"type": "Article", "id": id, "title": title,
+               "input_message_content": {"message_text": text}}),
+        json!({"type": "article", "id": id, "title": title,
+               "input_message_content": {"message_text": text}}),
+    )
+}
+
+/// A photo result as a config writes it, and as Telegram takes it.
+fn photo_result(id: &str) -> (Value, Value) {
+    let fields = json!({"id": id, "photo_url": "https://example.com/p.jpg",
+                        "thumbnail_url": "https://example.com/t.jpg",
+                        "photo_width": 640, "photo_height": 480});
+    (
+        with(fields.clone(), json!({"type": "Photo"})),
+        with(fields, json!({"type": "photo"})),
+    )
+}
+
+/// Seed a file for each of `ids` and make the sticker set `name` of `kind` of them, in order, for
+/// Anna.
+fn make_set(plugin: &mut Plugin, fake: &FakeTelegram, name: &str, kind: &str, ids: &[&str]) {
+    for id in ids {
+        fake.seed_file(id, id.as_bytes());
+    }
+    let stickers: Vec<Value> = ids
+        .iter()
+        .map(|id| json!({"sticker": id, "format": "Static", "emoji_list": ["🚀"]}))
+        .collect();
+    let made = act(
+        plugin,
+        fake,
+        "create_new_sticker_set",
+        json!({"user_id": PRIVATE, "name": name, "title": "Drift",
+               "stickers": bound("list[InputSticker]", json!(stickers)),
+               "sticker_type": kind}),
+    );
+    assert_eq!(made, json!({"ok": true}), "{made}");
+}
+
+/// The file ids of the stickers of the set `name`, in order.
+fn set_files(fake: &FakeTelegram, name: &str) -> Vec<String> {
+    fake.sticker_set(name)
+        .unwrap()
+        .stickers
+        .iter()
+        .map(|sticker| sticker.file_id.clone())
+        .collect()
+}
+
+/// `send_sticker` sends a sticker by path as the part `sticker`, with every kind of optional
+/// beside it, and by file id or by URL as a plain JSON body; each gives the `Message`.
+#[test]
+fn send_sticker_sends_a_path_an_id_and_a_url() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("send-sticker");
+    let (path, bytes) = sticker_file(&dir, "katt.webp");
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let by_path = act(
+        &mut plugin,
+        &fake,
+        "send_sticker",
+        json!({
+            "chat_id": chat,
+            "sticker": path,
+            "emoji": "🐱",
+            "disable_notification": true,
+            "protect_content": false,
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "reply_markup": bound("ReplyMarkup", json!({"inline_keyboard": [[
+                {"text": "Open", "url": "https://example.com/log"},
+            ]]})),
+        }),
+    );
+    assert_eq!(by_path["ok"], true, "{by_path}");
+    let call = fake.calls("sendSticker").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(call.files[0].filename, "katt.webp");
+    assert_eq!(
+        parts(&fake, "sendSticker"),
+        [("sticker".to_string(), bytes.clone())]
+    );
+    assert_eq!(call.params["chat_id"], chat);
+    assert_eq!(call.params["emoji"], "🐱");
+    assert_eq!(call.params["disable_notification"], "true");
+    assert_eq!(call.params["protect_content"], "false");
+    assert!(call.params.get("sticker").is_none(), "sent once, as a file");
+    assert_eq!(
+        json_field(&fake, "sendSticker", "reply_parameters"),
+        json!({"message_id": 4711})
+    );
+    assert_eq!(
+        json_field(&fake, "sendSticker", "reply_markup"),
+        json!({"inline_keyboard": [[{"text": "Open", "url": "https://example.com/log"}]]})
+    );
+    let message = &by_path["value"];
+    assert_typed("Message", message);
+    assert_eq!(message["sticker"]["emoji"], "🐱");
+    assert_eq!(message["sticker"]["set_name"], Value::Null);
+    assert_eq!(message["reply_to_message"]["message_id"], 4711);
+    assert_eq!(
+        message["reply_markup"]["inline_keyboard"][0][0]["text"],
+        "Open"
+    );
+    let file_id = message["sticker"]["file_id"].as_str().unwrap().to_string();
+    assert_eq!(fake.file(&file_id), Some(bytes));
+    let held = fake
+        .message(GROUP, message["message_id"].as_i64().unwrap())
+        .unwrap();
+    assert_eq!(held["sticker"]["file_id"], file_id);
+
+    // By the file id: a plain value in a JSON body.
+    let by_id = act(
+        &mut plugin,
+        &fake,
+        "send_sticker",
+        json!({"chat_id": chat, "sticker": file_id}),
+    );
+    assert_eq!(by_id["ok"], true, "{by_id}");
+    let call = fake.calls("sendSticker").pop().unwrap();
+    assert_eq!(call.content_type, "application/json");
+    assert!(call.files.is_empty());
+    assert_eq!(
+        Value::Object(call.params),
+        json!({"chat_id": chat, "sticker": file_id})
+    );
+    assert_typed("Message", &by_id["value"]);
+    assert_eq!(by_id["value"]["sticker"]["file_id"], file_id);
+
+    // By URL: the same.
+    let url = "https://example.com/stickers/katt.webp";
+    let by_url = act(
+        &mut plugin,
+        &fake,
+        "send_sticker",
+        json!({"chat_id": chat, "sticker": url}),
+    );
+    assert_eq!(by_url["ok"], true, "{by_url}");
+    let call = fake.calls("sendSticker").pop().unwrap();
+    assert_eq!(call.content_type, "application/json");
+    assert!(call.files.is_empty());
+    assert_eq!(
+        Value::Object(call.params),
+        json!({"chat_id": chat, "sticker": url})
+    );
+    assert_typed("Message", &by_url["value"]);
+
+    // A file id Telegram does not hold, and a relative path, which is an id, are refused, and
+    // so are a chat and a reply it does not know.
+    for sticker in ["CAACAgIAAxkBAAunknown", "katt.webp"] {
+        let unknown = act(
+            &mut plugin,
+            &fake,
+            "send_sticker",
+            json!({"chat_id": chat, "sticker": sticker}),
+        );
+        assert_eq!(unknown, refused("send_sticker", FILE_UNKNOWN), "{sticker}");
+    }
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "send_sticker",
+        json!({"chat_id": "-100999", "sticker": url}),
+    );
+    assert_eq!(elsewhere, refused("send_sticker", NO_CHAT));
+    let no_reply = act(
+        &mut plugin,
+        &fake,
+        "send_sticker",
+        json!({"chat_id": chat, "sticker": url,
+               "reply_parameters": bound("ReplyParameters", json!({"message_id": 99}))}),
+    );
+    assert_eq!(
+        no_reply,
+        refused("send_sticker", "message to be replied not found")
+    );
+    end(plugin, &fake);
+}
+
+/// `upload_sticker_file` is always a form with the part `sticker`, whatever its
+/// `sticker_format`, which goes as Telegram's word, and gives the `File` the fake holds; a path
+/// that is not absolute is refused before anything is sent.
+#[test]
+fn upload_sticker_file_uploads_its_path_in_each_format() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("upload-sticker");
+    let (path, bytes) = sticker_file(&dir, "katt.webp");
+    let mut plugin = child();
+
+    for (member, word) in [
+        ("Static", "static"),
+        ("Animated", "animated"),
+        ("Video", "video"),
+    ] {
+        let uploaded = act(
+            &mut plugin,
+            &fake,
+            "upload_sticker_file",
+            json!({"user_id": PRIVATE, "sticker": path, "sticker_format": member}),
+        );
+        assert_eq!(uploaded["ok"], true, "{member}: {uploaded}");
+        let call = fake.calls("uploadStickerFile").pop().unwrap();
+        assert_eq!(call.content_type, "multipart/form-data", "{member}");
+        assert_eq!(call.files[0].filename, "katt.webp");
+        assert_eq!(
+            parts(&fake, "uploadStickerFile"),
+            [("sticker".to_string(), bytes.clone())],
+            "{member}"
+        );
+        assert_eq!(
+            Value::Object(call.params),
+            json!({"user_id": PRIVATE.to_string(), "sticker_format": word}),
+            "{member}"
+        );
+        let file = &uploaded["value"];
+        assert_typed("File", file);
+        let id = file["file_id"].as_str().unwrap();
+        assert_eq!(fake.file(id), Some(bytes.clone()), "{member}");
+        assert_eq!(file["file_size"], bytes.len());
+        assert!(file["file_path"].as_str().unwrap().starts_with("stickers/"));
+    }
+    assert_eq!(fake.calls("uploadStickerFile").len(), 3);
+
+    let stranger = act(
+        &mut plugin,
+        &fake,
+        "upload_sticker_file",
+        json!({"user_id": 424242, "sticker": path, "sticker_format": "Static"}),
+    );
+    assert_eq!(stranger, refused("upload_sticker_file", NO_USER));
+    for sticker in ["katt.webp", "CAACAgIAAxkBAAISflcvUpload"] {
+        let relative = act(
+            &mut plugin,
+            &fake,
+            "upload_sticker_file",
+            json!({"user_id": PRIVATE, "sticker": sticker, "sticker_format": "Static"}),
+        );
+        assert_eq!(relative["ok"], false, "{relative}");
+        let error = relative["error"].as_str().unwrap();
+        assert!(
+            error.contains(&format!("`{sticker}` is not an absolute path")),
+            "{error}"
+        );
+    }
+    assert_eq!(
+        fake.calls("uploadStickerFile").len(),
+        4,
+        "only the unknown user was sent"
+    );
+    end(plugin, &fake);
+}
+
+/// `create_new_sticker_set` takes a sticker by path, which goes as the part `file0` its
+/// `InputSticker` refers to as `attach://file0`, and one by the id `upload_sticker_file` gave,
+/// beside a `sticker_type` and `needs_repainting`; `get_sticker_set` gives the set back as a
+/// `StickerSet`. A name that is taken, one that does not end in `_by_<bot username>` and a user
+/// Telegram does not know are refused.
+#[test]
+fn a_sticker_set_is_created_from_a_path_and_an_uploaded_id_and_read_back() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("create-set");
+    let (path, bytes) = sticker_file(&dir, "rocket.webp");
+    let (cat_path, cat_bytes) = sticker_file(&dir, "katt.webp");
+    let mut plugin = child();
+
+    let uploaded = act(
+        &mut plugin,
+        &fake,
+        "upload_sticker_file",
+        json!({"user_id": PRIVATE, "sticker": cat_path, "sticker_format": "Static"}),
+    );
+    let uploaded_id = uploaded["value"]["file_id"].as_str().unwrap().to_string();
+
+    let made = act(
+        &mut plugin,
+        &fake,
+        "create_new_sticker_set",
+        json!({
+            "user_id": PRIVATE,
+            "name": SET,
+            "title": "Drift — ビルド",
+            "stickers": bound("list[InputSticker]", json!([
+                {"sticker": path, "format": "Static", "emoji_list": ["🚀"],
+                 "keywords": ["rocket", "drift"]},
+                {"sticker": uploaded_id, "format": "Static", "emoji_list": ["🐱", "😺"]},
+            ])),
+            "sticker_type": "custom_emoji",
+            "needs_repainting": true,
+        }),
+    );
+    assert_eq!(made, json!({"ok": true}), "{made}");
+    let call = fake.calls("createNewStickerSet").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(
+        parts(&fake, "createNewStickerSet"),
+        [("file0".to_string(), bytes.clone())]
+    );
+    assert_eq!(call.params["user_id"], PRIVATE.to_string());
+    assert_eq!(call.params["name"], SET);
+    assert_eq!(call.params["title"], "Drift — ビルド");
+    assert_eq!(call.params["sticker_type"], "custom_emoji");
+    assert_eq!(call.params["needs_repainting"], "true");
+    assert_eq!(
+        json_field(&fake, "createNewStickerSet", "stickers"),
+        json!([
+            {"sticker": "attach://file0", "format": "static", "emoji_list": ["🚀"],
+             "keywords": ["rocket", "drift"]},
+            {"sticker": uploaded_id, "format": "static", "emoji_list": ["🐱", "😺"]},
+        ])
+    );
+
+    let set = fake.sticker_set(SET).unwrap();
+    assert_eq!(
+        (
+            set.owner,
+            set.title.as_str(),
+            set.sticker_type.as_str(),
+            set.needs_repainting,
+            set.thumbnail.clone()
+        ),
+        (PRIVATE, "Drift — ビルド", "custom_emoji", true, None)
+    );
+    assert_eq!(set.stickers.len(), 2);
+    let (first, second) = (&set.stickers[0], &set.stickers[1]);
+    assert_eq!(fake.file(&first.file_id), Some(bytes));
+    assert_eq!(first.format, "static");
+    assert_eq!(first.emoji_list, ["🚀"]);
+    assert_eq!(first.keywords, ["rocket", "drift"]);
+    assert_eq!(first.mask_position, None);
+    assert_eq!(second.file_id, uploaded_id);
+    assert_eq!(fake.file(&second.file_id), Some(cat_bytes));
+    assert_eq!(second.emoji_list, ["🐱", "😺"]);
+    assert_eq!(second.keywords, Vec::<String>::new());
+
+    let read = act(&mut plugin, &fake, "get_sticker_set", json!({"name": SET}));
+    assert_eq!(read["ok"], true, "{read}");
+    assert_eq!(sent(&fake, "getStickerSet"), json!({"name": SET}));
+    let value = &read["value"];
+    assert_typed("StickerSet", value);
+    assert_eq!(value["name"], SET);
+    assert_eq!(value["title"], "Drift — ビルド");
+    assert_eq!(value["sticker_type"], "Custom_Emoji");
+    assert_eq!(value["thumbnail"], Value::Null);
+    let stickers = value["stickers"].as_array().unwrap();
+    assert_eq!(stickers.len(), 2);
+    assert_eq!(stickers[0]["file_id"], first.file_id);
+    assert_eq!(stickers[0]["set_name"], SET);
+    assert_eq!(stickers[0]["type"], "Custom_Emoji");
+    assert_eq!(stickers[0]["emoji"], "🚀");
+    assert_eq!(
+        stickers[0]["custom_emoji_id"],
+        custom_emoji_id(&first.file_id)
+    );
+    assert_eq!(stickers[0]["needs_repainting"], true);
+    assert_eq!(stickers[1]["file_id"], uploaded_id);
+    assert_eq!(stickers[1]["emoji"], "🐱");
+
+    // A sticker of the set is sent as the set holds it.
+    let sent_sticker = act(
+        &mut plugin,
+        &fake,
+        "send_sticker",
+        json!({"chat_id": GROUP.to_string(), "sticker": first.file_id, "emoji": "🙈"}),
+    );
+    assert_typed("Message", &sent_sticker["value"]);
+    assert_eq!(sent_sticker["value"]["sticker"]["set_name"], SET);
+    assert_eq!(sent_sticker["value"]["sticker"]["emoji"], "🚀");
+
+    let one = bound(
+        "list[InputSticker]",
+        json!([{"sticker": path, "format": "Static", "emoji_list": ["🚀"]}]),
+    );
+    for (user, name, why) in [
+        (PRIVATE, SET, NAME_TAKEN),
+        (PRIVATE, "drift", NAME_SUFFIX),
+        (PRIVATE, "drift_by_another_bot", NAME_SUFFIX),
+        (424242, "other_by_afkd_drift_bot", NO_USER),
+    ] {
+        let refusal = act(
+            &mut plugin,
+            &fake,
+            "create_new_sticker_set",
+            json!({"user_id": user, "name": name, "title": "Again", "stickers": one.clone()}),
+        );
+        assert_eq!(refusal, refused("create_new_sticker_set", why), "{name}");
+    }
+    assert_eq!(fake.sticker_set("drift"), None);
+    assert_eq!(fake.sticker_set(SET).unwrap().stickers.len(), 2);
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "get_sticker_set",
+        json!({"name": "nothing_by_afkd_drift_bot"}),
+    );
+    assert_eq!(unknown, refused("get_sticker_set", STICKERSET_INVALID));
+    end(plugin, &fake);
+}
+
+/// `add_sticker_to_set` and `replace_sticker_in_set` take an `InputSticker` by path (the part
+/// `file0`) or by id, `set_sticker_position_in_set` moves one and `delete_sticker_from_set` takes
+/// one out, the last taking the set with it. A set or a sticker Telegram does not hold is refused.
+#[test]
+fn stickers_are_added_replaced_moved_and_deleted() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("edit-set");
+    let (path, bytes) = sticker_file(&dir, "new.webp");
+    let mut plugin = child();
+    make_set(&mut plugin, &fake, SET, "regular", &["STK_A", "STK_B"]);
+    assert_eq!(set_files(&fake, SET), ["STK_A", "STK_B"]);
+
+    let added = act(
+        &mut plugin,
+        &fake,
+        "add_sticker_to_set",
+        json!({"user_id": PRIVATE, "name": SET,
+               "sticker": input_sticker(&path, "Static", &["🌟"], json!({"keywords": ["star"]}))}),
+    );
+    assert_eq!(added, json!({"ok": true}), "{added}");
+    let call = fake.calls("addStickerToSet").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(call.params["user_id"], PRIVATE.to_string());
+    assert_eq!(call.params["name"], SET);
+    assert_eq!(
+        parts(&fake, "addStickerToSet"),
+        [("file0".to_string(), bytes.clone())]
+    );
+    assert_eq!(
+        json_field(&fake, "addStickerToSet", "sticker"),
+        json!({"sticker": "attach://file0", "format": "static", "emoji_list": ["🌟"],
+               "keywords": ["star"]})
+    );
+    let files = set_files(&fake, SET);
+    assert_eq!(files.len(), 3);
+    let uploaded = files[2].clone();
+    assert_eq!(fake.file(&uploaded), Some(bytes.clone()));
+    assert_eq!(
+        fake.sticker_set(SET).unwrap().stickers[2].keywords,
+        ["star"]
+    );
+
+    fake.seed_file("STK_C", b"C");
+    let by_id = act(
+        &mut plugin,
+        &fake,
+        "add_sticker_to_set",
+        json!({"user_id": PRIVATE, "name": SET,
+               "sticker": input_sticker("STK_C", "Video", &["🎬", "🎞"], json!({}))}),
+    );
+    assert_eq!(by_id, json!({"ok": true}), "{by_id}");
+    assert_eq!(
+        fake.calls("addStickerToSet").pop().unwrap().content_type,
+        "application/json"
+    );
+    assert_eq!(
+        sent(&fake, "addStickerToSet"),
+        json!({"user_id": PRIVATE, "name": SET,
+               "sticker": {"sticker": "STK_C", "format": "video", "emoji_list": ["🎬", "🎞"]}})
+    );
+    assert_eq!(
+        set_files(&fake, SET),
+        ["STK_A", "STK_B", uploaded.as_str(), "STK_C"]
+    );
+    assert_eq!(fake.sticker_set(SET).unwrap().stickers[3].format, "video");
+
+    let replaced = act(
+        &mut plugin,
+        &fake,
+        "replace_sticker_in_set",
+        json!({"user_id": PRIVATE, "name": SET, "old_sticker": "STK_A",
+               "sticker": input_sticker(&path, "Animated", &["🔁"], json!({}))}),
+    );
+    assert_eq!(replaced, json!({"ok": true}), "{replaced}");
+    let call = fake.calls("replaceStickerInSet").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(call.params["old_sticker"], "STK_A");
+    assert_eq!(
+        parts(&fake, "replaceStickerInSet"),
+        [("file0".to_string(), bytes.clone())]
+    );
+    assert_eq!(
+        json_field(&fake, "replaceStickerInSet", "sticker"),
+        json!({"sticker": "attach://file0", "format": "animated", "emoji_list": ["🔁"]})
+    );
+    let files = set_files(&fake, SET);
+    let swapped = files[0].clone();
+    assert_ne!(swapped, "STK_A");
+    assert_eq!(fake.file(&swapped), Some(bytes));
+    assert_eq!(
+        fake.sticker_set(SET).unwrap().stickers[0].format,
+        "animated"
+    );
+    assert_eq!(files[1..], ["STK_B", uploaded.as_str(), "STK_C"]);
+
+    let moved = act(
+        &mut plugin,
+        &fake,
+        "set_sticker_position_in_set",
+        json!({"sticker": "STK_C", "position": 0}),
+    );
+    assert_eq!(moved, json!({"ok": true}), "{moved}");
+    assert_eq!(
+        sent(&fake, "setStickerPositionInSet"),
+        json!({"sticker": "STK_C", "position": 0})
+    );
+    assert_eq!(
+        set_files(&fake, SET),
+        ["STK_C", swapped.as_str(), "STK_B", uploaded.as_str()]
+    );
+
+    let deleted = act(
+        &mut plugin,
+        &fake,
+        "delete_sticker_from_set",
+        json!({"sticker": "STK_B"}),
+    );
+    assert_eq!(deleted, json!({"ok": true}), "{deleted}");
+    assert_eq!(
+        sent(&fake, "deleteStickerFromSet"),
+        json!({"sticker": "STK_B"})
+    );
+    assert_eq!(
+        set_files(&fake, SET),
+        ["STK_C", swapped.as_str(), uploaded.as_str()]
+    );
+
+    let stickers = || input_sticker("STK_C", "Static", &["🚀"], json!({}));
+    for (action, args, why) in [
+        (
+            "add_sticker_to_set",
+            json!({"user_id": PRIVATE, "name": "nothing_by_afkd_drift_bot", "sticker": stickers()}),
+            STICKERSET_INVALID,
+        ),
+        (
+            "add_sticker_to_set",
+            json!({"user_id": PRIVATE, "name": SET,
+                   "sticker": input_sticker("STK_unknown", "Static", &["🚀"], json!({}))}),
+            FILE_UNKNOWN,
+        ),
+        (
+            "add_sticker_to_set",
+            json!({"user_id": 424242, "name": SET, "sticker": stickers()}),
+            NO_USER,
+        ),
+        (
+            "replace_sticker_in_set",
+            json!({"user_id": PRIVATE, "name": "nothing_by_afkd_drift_bot",
+                   "old_sticker": "STK_C", "sticker": stickers()}),
+            STICKERSET_INVALID,
+        ),
+        (
+            "replace_sticker_in_set",
+            json!({"user_id": PRIVATE, "name": SET, "old_sticker": "STK_Z",
+                   "sticker": stickers()}),
+            STICKER_INVALID,
+        ),
+        (
+            "set_sticker_position_in_set",
+            json!({"sticker": "STK_Z", "position": 0}),
+            STICKER_INVALID,
+        ),
+        (
+            "delete_sticker_from_set",
+            json!({"sticker": "STK_B"}),
+            STICKER_INVALID,
+        ),
+    ] {
+        let refusal = act(&mut plugin, &fake, action, args);
+        assert_eq!(refusal, refused(action, why), "{action}");
+    }
+    assert_eq!(set_files(&fake, SET).len(), 3, "nothing changed");
+
+    // The last sticker out takes the set with it.
+    for sticker in [swapped.as_str(), uploaded.as_str(), "STK_C"] {
+        let deleted = act(
+            &mut plugin,
+            &fake,
+            "delete_sticker_from_set",
+            json!({"sticker": sticker}),
+        );
+        assert_eq!(deleted, json!({"ok": true}), "{deleted}");
+    }
+    assert_eq!(fake.sticker_set(SET), None);
+    let gone = act(&mut plugin, &fake, "get_sticker_set", json!({"name": SET}));
+    assert_eq!(gone, refused("get_sticker_set", STICKERSET_INVALID));
+    end(plugin, &fake);
+}
+
+/// A sticker's emoji list and keywords, its mask position (a `MaskPosition` with a
+/// `MaskPositionPoint`, and none to remove it) and a set's title are each set and read back; a
+/// sticker or a set Telegram does not hold is refused.
+#[test]
+fn a_stickers_emoji_keywords_and_mask_and_a_sets_title_are_set() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    make_set(&mut plugin, &fake, SET, "mask", &["MASK_A", "MASK_B"]);
+
+    let emoji = act(
+        &mut plugin,
+        &fake,
+        "set_sticker_emoji_list",
+        json!({"sticker": "MASK_A", "emoji_list": ["🎭", "😎"]}),
+    );
+    assert_eq!(emoji, json!({"ok": true}), "{emoji}");
+    assert_eq!(
+        sent(&fake, "setStickerEmojiList"),
+        json!({"sticker": "MASK_A", "emoji_list": ["🎭", "😎"]})
+    );
+    assert_eq!(
+        fake.sticker_set(SET).unwrap().stickers[0].emoji_list,
+        ["🎭", "😎"]
+    );
+
+    let keywords = act(
+        &mut plugin,
+        &fake,
+        "set_sticker_keywords",
+        json!({"sticker": "MASK_A", "keywords": ["mask", "eyes"]}),
+    );
+    assert_eq!(keywords, json!({"ok": true}), "{keywords}");
+    assert_eq!(
+        sent(&fake, "setStickerKeywords"),
+        json!({"sticker": "MASK_A", "keywords": ["mask", "eyes"]})
+    );
+    assert_eq!(
+        fake.sticker_set(SET).unwrap().stickers[0].keywords,
+        ["mask", "eyes"]
+    );
+    // None sent takes them off.
+    let cleared = act(
+        &mut plugin,
+        &fake,
+        "set_sticker_keywords",
+        json!({"sticker": "MASK_A"}),
+    );
+    assert_eq!(cleared, json!({"ok": true}), "{cleared}");
+    assert_eq!(
+        sent(&fake, "setStickerKeywords"),
+        json!({"sticker": "MASK_A"})
+    );
+    assert_eq!(
+        fake.sticker_set(SET).unwrap().stickers[0].keywords,
+        Vec::<String>::new()
+    );
+
+    let position = json!({"point": "Eyes", "x_shift": -0.5, "y_shift": 0.75, "scale": 2.5});
+    let masked = act(
+        &mut plugin,
+        &fake,
+        "set_sticker_mask_position",
+        json!({"sticker": "MASK_A", "mask_position": bound("MaskPosition", position)}),
+    );
+    assert_eq!(masked, json!({"ok": true}), "{masked}");
+    let wire = json!({"point": "eyes", "x_shift": -0.5, "y_shift": 0.75, "scale": 2.5});
+    assert_eq!(
+        sent(&fake, "setStickerMaskPosition"),
+        json!({"sticker": "MASK_A", "mask_position": wire})
+    );
+    assert_eq!(
+        fake.sticker_set(SET).unwrap().stickers[0].mask_position,
+        Some(wire)
+    );
+
+    let titled = act(
+        &mut plugin,
+        &fake,
+        "set_sticker_set_title",
+        json!({"name": SET, "title": "Masks — 日本語"}),
+    );
+    assert_eq!(titled, json!({"ok": true}), "{titled}");
+    assert_eq!(
+        sent(&fake, "setStickerSetTitle"),
+        json!({"name": SET, "title": "Masks — 日本語"})
+    );
+    assert_eq!(fake.sticker_set(SET).unwrap().title, "Masks — 日本語");
+
+    let read = act(&mut plugin, &fake, "get_sticker_set", json!({"name": SET}));
+    assert_typed("StickerSet", &read["value"]);
+    assert_eq!(read["value"]["title"], "Masks — 日本語");
+    assert_eq!(read["value"]["sticker_type"], "Mask");
+    let stickers = read["value"]["stickers"].as_array().unwrap();
+    assert_eq!(stickers[0]["emoji"], "🎭");
+    assert_eq!(
+        stickers[0]["mask_position"],
+        json!({"point": "Eyes", "x_shift": -0.5, "y_shift": 0.75, "scale": 2.5})
+    );
+    assert_eq!(stickers[1]["mask_position"], Value::Null);
+
+    // None sent takes the mask position off.
+    let unmasked = act(
+        &mut plugin,
+        &fake,
+        "set_sticker_mask_position",
+        json!({"sticker": "MASK_A"}),
+    );
+    assert_eq!(unmasked, json!({"ok": true}), "{unmasked}");
+    assert_eq!(
+        sent(&fake, "setStickerMaskPosition"),
+        json!({"sticker": "MASK_A"})
+    );
+    assert_eq!(
+        fake.sticker_set(SET).unwrap().stickers[0].mask_position,
+        None
+    );
+
+    // A mask in an InputSticker goes as a struct with its point as Telegram's word.
+    let made = act(
+        &mut plugin,
+        &fake,
+        "create_new_sticker_set",
+        json!({"user_id": PRIVATE, "name": "masks_by_afkd_drift_bot", "title": "Masks",
+               "stickers": bound("list[InputSticker]", json!([
+                   {"sticker": "MASK_B", "format": "Static", "emoji_list": ["🎭"],
+                    "mask_position": {"point": "Chin", "x_shift": 0.25, "y_shift": -0.75,
+                                      "scale": 1.5}},
+               ])),
+               "sticker_type": "mask"}),
+    );
+    assert_eq!(made, json!({"ok": true}), "{made}");
+    assert_eq!(
+        fake.calls("createNewStickerSet")
+            .pop()
+            .unwrap()
+            .content_type,
+        "application/json",
+        "ids only: a JSON body"
+    );
+    assert_eq!(
+        sent(&fake, "createNewStickerSet")["stickers"][0]["mask_position"],
+        json!({"point": "chin", "x_shift": 0.25, "y_shift": -0.75, "scale": 1.5})
+    );
+    assert_eq!(
+        fake.sticker_set("masks_by_afkd_drift_bot")
+            .unwrap()
+            .stickers[0]
+            .mask_position
+            .as_ref()
+            .unwrap()["point"],
+        "chin"
+    );
+
+    for (action, args, why) in [
+        (
+            "set_sticker_emoji_list",
+            json!({"sticker": "MASK_Z", "emoji_list": ["🎭"]}),
+            STICKER_INVALID,
+        ),
+        (
+            "set_sticker_keywords",
+            json!({"sticker": "MASK_Z", "keywords": ["x"]}),
+            STICKER_INVALID,
+        ),
+        (
+            "set_sticker_mask_position",
+            json!({"sticker": "MASK_Z"}),
+            STICKER_INVALID,
+        ),
+        (
+            "set_sticker_set_title",
+            json!({"name": "nothing_by_afkd_drift_bot", "title": "x"}),
+            STICKERSET_INVALID,
+        ),
+    ] {
+        let refusal = act(&mut plugin, &fake, action, args);
+        assert_eq!(refusal, refused(action, why), "{action}");
+    }
+    end(plugin, &fake);
+}
+
+/// `set_sticker_set_thumbnail` takes a thumbnail by path (the part `thumbnail`) or by id beside
+/// a `Format`, and none drops it; `set_custom_emoji_sticker_set_thumbnail` names a sticker by its
+/// custom emoji id; `get_custom_emoji_stickers` gives the stickers of the ids it holds.
+#[test]
+fn a_sticker_sets_thumbnails_are_set_and_custom_emoji_are_read() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("set-thumbnail");
+    let (path, bytes) = sticker_file(&dir, "thumb.webp");
+    let mut plugin = child();
+    make_set(&mut plugin, &fake, SET, "regular", &["STK_A", "STK_B"]);
+
+    let by_path = act(
+        &mut plugin,
+        &fake,
+        "set_sticker_set_thumbnail",
+        json!({"name": SET, "user_id": PRIVATE, "thumbnail": path, "format": "Static"}),
+    );
+    assert_eq!(by_path, json!({"ok": true}), "{by_path}");
+    let call = fake.calls("setStickerSetThumbnail").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(
+        parts(&fake, "setStickerSetThumbnail"),
+        [("thumbnail".to_string(), bytes.clone())]
+    );
+    assert_eq!(
+        Value::Object(call.params),
+        json!({"name": SET, "user_id": PRIVATE.to_string(), "format": "static"})
+    );
+    let thumbnail = fake.sticker_set(SET).unwrap().thumbnail.unwrap();
+    assert_eq!(fake.file(&thumbnail), Some(bytes));
+    let read = act(&mut plugin, &fake, "get_sticker_set", json!({"name": SET}));
+    assert_typed("StickerSet", &read["value"]);
+    assert_eq!(read["value"]["thumbnail"]["file_id"], thumbnail);
+
+    fake.seed_file("THUMB_ID", b"T");
+    let by_id = act(
+        &mut plugin,
+        &fake,
+        "set_sticker_set_thumbnail",
+        json!({"name": SET, "user_id": PRIVATE, "thumbnail": "THUMB_ID", "format": "Video"}),
+    );
+    assert_eq!(by_id, json!({"ok": true}), "{by_id}");
+    assert_eq!(
+        fake.calls("setStickerSetThumbnail")
+            .pop()
+            .unwrap()
+            .content_type,
+        "application/json"
+    );
+    assert_eq!(
+        sent(&fake, "setStickerSetThumbnail"),
+        json!({"name": SET, "user_id": PRIVATE, "thumbnail": "THUMB_ID", "format": "video"})
+    );
+    assert_eq!(
+        fake.sticker_set(SET).unwrap().thumbnail.as_deref(),
+        Some("THUMB_ID")
+    );
+
+    // None sent drops it.
+    let dropped = act(
+        &mut plugin,
+        &fake,
+        "set_sticker_set_thumbnail",
+        json!({"name": SET, "user_id": PRIVATE, "format": "Animated"}),
+    );
+    assert_eq!(dropped, json!({"ok": true}), "{dropped}");
+    assert_eq!(
+        sent(&fake, "setStickerSetThumbnail"),
+        json!({"name": SET, "user_id": PRIVATE, "format": "animated"})
+    );
+    assert_eq!(fake.sticker_set(SET).unwrap().thumbnail, None);
+    let read = act(&mut plugin, &fake, "get_sticker_set", json!({"name": SET}));
+    assert_eq!(read["value"]["thumbnail"], Value::Null);
+
+    for (args, why) in [
+        (
+            json!({"name": "nothing_by_afkd_drift_bot", "user_id": PRIVATE, "format": "Static"}),
+            STICKERSET_INVALID,
+        ),
+        (
+            json!({"name": SET, "user_id": PRIVATE, "thumbnail": "NOPE", "format": "Static"}),
+            FILE_UNKNOWN,
+        ),
+        (
+            json!({"name": SET, "user_id": 424242, "format": "Static"}),
+            NO_USER,
+        ),
+    ] {
+        let refusal = act(&mut plugin, &fake, "set_sticker_set_thumbnail", args);
+        assert_eq!(refusal, refused("set_sticker_set_thumbnail", why));
+    }
+
+    // A custom emoji set names its thumbnail by a sticker's custom emoji id.
+    let emoji_set = "emoji_by_afkd_drift_bot";
+    make_set(
+        &mut plugin,
+        &fake,
+        emoji_set,
+        "custom_emoji",
+        &["EMO_A", "EMO_B"],
+    );
+    let (id_a, id_b) = (custom_emoji_id("EMO_A"), custom_emoji_id("EMO_B"));
+    let thumbed = act(
+        &mut plugin,
+        &fake,
+        "set_custom_emoji_sticker_set_thumbnail",
+        json!({"name": emoji_set, "custom_emoji_id": id_b}),
+    );
+    assert_eq!(thumbed, json!({"ok": true}), "{thumbed}");
+    assert_eq!(
+        sent(&fake, "setCustomEmojiStickerSetThumbnail"),
+        json!({"name": emoji_set, "custom_emoji_id": id_b})
+    );
+    assert_eq!(
+        fake.sticker_set(emoji_set).unwrap().thumbnail.as_deref(),
+        Some("EMO_B")
+    );
+    let dropped = act(
+        &mut plugin,
+        &fake,
+        "set_custom_emoji_sticker_set_thumbnail",
+        json!({"name": emoji_set}),
+    );
+    assert_eq!(dropped, json!({"ok": true}), "{dropped}");
+    assert_eq!(
+        sent(&fake, "setCustomEmojiStickerSetThumbnail"),
+        json!({"name": emoji_set})
+    );
+    assert_eq!(fake.sticker_set(emoji_set).unwrap().thumbnail, None);
+    for (args, why) in [
+        (
+            json!({"name": emoji_set, "custom_emoji_id": "123"}),
+            STICKER_INVALID,
+        ),
+        (
+            json!({"name": "nothing_by_afkd_drift_bot", "custom_emoji_id": id_a}),
+            STICKERSET_INVALID,
+        ),
+    ] {
+        let refusal = act(
+            &mut plugin,
+            &fake,
+            "set_custom_emoji_sticker_set_thumbnail",
+            args,
+        );
+        assert_eq!(
+            refusal,
+            refused("set_custom_emoji_sticker_set_thumbnail", why)
+        );
+    }
+
+    let ids = json!([id_b, "123", id_a]);
+    let read = act(
+        &mut plugin,
+        &fake,
+        "get_custom_emoji_stickers",
+        json!({"custom_emoji_ids": ids}),
+    );
+    assert_eq!(read["ok"], true, "{read}");
+    assert_eq!(
+        sent(&fake, "getCustomEmojiStickers"),
+        json!({"custom_emoji_ids": ids})
+    );
+    assert_typed("list[Sticker]", &read["value"]);
+    let stickers = read["value"].as_array().unwrap();
+    assert_eq!(
+        stickers.len(),
+        2,
+        "the id the fake does not hold is left out"
+    );
+    assert_eq!(stickers[0]["file_id"], "EMO_B");
+    assert_eq!(stickers[0]["custom_emoji_id"], id_b);
+    assert_eq!(stickers[1]["file_id"], "EMO_A");
+    assert_eq!(stickers[1]["type"], "Custom_Emoji");
+    let none = act(
+        &mut plugin,
+        &fake,
+        "get_custom_emoji_stickers",
+        json!({"custom_emoji_ids": ["123"]}),
+    );
+    assert_eq!(none, json!({"ok": true, "value": []}));
+    end(plugin, &fake);
+}
+
+/// `delete_sticker_set` takes the set away, so a read of it is refused, and so is a second delete.
+#[test]
+fn a_sticker_set_is_deleted_and_then_refused() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    make_set(&mut plugin, &fake, SET, "regular", &["STK_A"]);
+    let read = act(&mut plugin, &fake, "get_sticker_set", json!({"name": SET}));
+    assert_eq!(read["ok"], true, "{read}");
+
+    let deleted = act(
+        &mut plugin,
+        &fake,
+        "delete_sticker_set",
+        json!({"name": SET}),
+    );
+    assert_eq!(deleted, json!({"ok": true}), "{deleted}");
+    assert_eq!(sent(&fake, "deleteStickerSet"), json!({"name": SET}));
+    assert_eq!(fake.sticker_set(SET), None);
+    let gone = act(&mut plugin, &fake, "get_sticker_set", json!({"name": SET}));
+    assert_eq!(gone, refused("get_sticker_set", STICKERSET_INVALID));
+    let again = act(
+        &mut plugin,
+        &fake,
+        "delete_sticker_set",
+        json!({"name": SET}),
+    );
+    assert_eq!(again, refused("delete_sticker_set", STICKERSET_INVALID));
+    end(plugin, &fake);
+}
+
+/// `answer_inline_query` answers an inline query the fake delivered, with two kinds of result, a
+/// `cache_time`, `is_personal`, `next_offset` and a `button` with a `web_app`; it answers once,
+/// takes at most 50 results, and refuses an id the fake did not issue.
+#[test]
+fn an_inline_query_is_answered_once_with_results_and_a_button() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let query = recorded_update("inline_query");
+    let id = query["id"].as_str().unwrap().to_string();
+    fake.deliver_update("inline_query", query.clone());
+    assert_eq!(fake.inline_answer(&id), None);
+
+    let (article_in, article_out) = article("a1", "hej");
+    let (photo_in, photo_out) = photo_result("p1");
+    let button = json!({"text": "Open the app", "web_app": {"url": "https://example.com/app"}});
+    let answered = act(
+        &mut plugin,
+        &fake,
+        "answer_inline_query",
+        json!({
+            "inline_query_id": id,
+            "results": bound("list[InlineQueryResult]", json!([article_in, photo_in])),
+            "cache_time": 30,
+            "is_personal": true,
+            "next_offset": "20",
+            "button": bound("InlineQueryResultsButton", button.clone()),
+        }),
+    );
+    assert_eq!(answered, json!({"ok": true}), "{answered}");
+    let wanted = json!({
+        "inline_query_id": id,
+        "results": [article_out, photo_out],
+        "cache_time": 30,
+        "is_personal": true,
+        "next_offset": "20",
+        "button": button,
+    });
+    assert_eq!(sent(&fake, "answerInlineQuery"), wanted);
+    assert_eq!(
+        fake.calls("answerInlineQuery").pop().unwrap().content_type,
+        "application/json"
+    );
+    assert_eq!(fake.inline_answer(&id), Some(wanted));
+
+    // Once: a second answer and an id the fake never issued are too old.
+    for query_id in [id.as_str(), "no-such-query"] {
+        let again = act(
+            &mut plugin,
+            &fake,
+            "answer_inline_query",
+            json!({"inline_query_id": query_id,
+                   "results": bound("list[InlineQueryResult]", json!([]))}),
+        );
+        assert_eq!(
+            again,
+            refused("answer_inline_query", QUERY_TOO_OLD),
+            "{query_id}"
+        );
+    }
+
+    // Fifty results are taken with only the required parameters, and a button of a start
+    // parameter; fifty-one are refused, and leave the query unanswered.
+    let (fifty_id, fifty_one_id) = ("1707250583940172846", "1707250583940172847");
+    for other in [fifty_id, fifty_one_id] {
+        let mut copy = query.clone();
+        copy["id"] = json!(other);
+        fake.deliver_update("inline_query", copy);
+    }
+    let many = |n: usize| -> (Value, Value) {
+        let (given, wire): (Vec<Value>, Vec<Value>) =
+            (0..n).map(|k| article(&format!("r{k}"), "x")).unzip();
+        (json!(given), json!(wire))
+    };
+    let (given, wire) = many(50);
+    let fifty = act(
+        &mut plugin,
+        &fake,
+        "answer_inline_query",
+        json!({"inline_query_id": fifty_id, "results": bound("list[InlineQueryResult]", given)}),
+    );
+    assert_eq!(fifty, json!({"ok": true}), "{fifty}");
+    assert_eq!(
+        sent(&fake, "answerInlineQuery"),
+        json!({"inline_query_id": fifty_id, "results": wire})
+    );
+    let (given, _) = many(51);
+    let fifty_one = act(
+        &mut plugin,
+        &fake,
+        "answer_inline_query",
+        json!({"inline_query_id": fifty_one_id,
+               "results": bound("list[InlineQueryResult]", given),
+               "button": bound("InlineQueryResultsButton",
+                               json!({"text": "Sign in", "start_parameter": "login"}))}),
+    );
+    assert_eq!(fifty_one, refused("answer_inline_query", RESULTS_TOO_MUCH));
+    assert_eq!(fake.inline_answer(fifty_one_id), None);
+    let (given, _) = many(0);
+    let empty = act(
+        &mut plugin,
+        &fake,
+        "answer_inline_query",
+        json!({"inline_query_id": fifty_one_id,
+               "results": bound("list[InlineQueryResult]", given),
+               "button": bound("InlineQueryResultsButton",
+                               json!({"text": "Sign in", "start_parameter": "login"}))}),
+    );
+    assert_eq!(empty, json!({"ok": true}), "{empty}");
+    assert_eq!(
+        fake.inline_answer(fifty_one_id).unwrap()["button"],
+        json!({"text": "Sign in", "start_parameter": "login"})
+    );
+    end(plugin, &fake);
+}
+
+/// `answer_web_app_query` answers a web app query a test seeded with one result, gives the
+/// `SentWebAppMessage` of the inline message it sent, and answers once.
+#[test]
+fn a_web_app_query_is_answered_once() {
+    let fake = FakeTelegram::start();
+    fake.seed_web_app_query("webapp-1", PRIVATE);
+    let mut plugin = child();
+    assert_eq!(fake.web_app_answer("webapp-1"), None);
+
+    let (given, wire) = article("w1", "from the app");
+    let answered = act(
+        &mut plugin,
+        &fake,
+        "answer_web_app_query",
+        json!({"web_app_query_id": "webapp-1",
+               "result": bound("InlineQueryResult", given.clone())}),
+    );
+    assert_eq!(answered["ok"], true, "{answered}");
+    let wanted = json!({"web_app_query_id": "webapp-1", "result": wire});
+    assert_eq!(sent(&fake, "answerWebAppQuery"), wanted);
+    assert_eq!(fake.web_app_answer("webapp-1"), Some(wanted));
+    assert_typed("SentWebAppMessage", &answered["value"]);
+    assert!(answered["value"]["inline_message_id"].as_str().is_some());
+
+    for query_id in ["webapp-1", "no-such-query"] {
+        let again = act(
+            &mut plugin,
+            &fake,
+            "answer_web_app_query",
+            json!({"web_app_query_id": query_id,
+                   "result": bound("InlineQueryResult", given.clone())}),
+        );
+        assert_eq!(
+            again,
+            refused("answer_web_app_query", QUERY_TOO_OLD),
+            "{query_id}"
+        );
+    }
+    end(plugin, &fake);
+}
+
+/// `save_prepared_inline_message` takes a result and all four `allow_*` flags, and gives the
+/// `PreparedInlineMessage` the fake holds; a user it does not know is refused.
+#[test]
+fn a_prepared_inline_message_is_saved_with_every_allow_flag() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let (given, wire) = photo_result("p1");
+
+    let saved = act(
+        &mut plugin,
+        &fake,
+        "save_prepared_inline_message",
+        json!({"user_id": PRIVATE,
+               "result": bound("InlineQueryResult", given.clone()),
+               "allow_user_chats": true, "allow_bot_chats": false,
+               "allow_group_chats": true, "allow_channel_chats": false}),
+    );
+    assert_eq!(saved["ok"], true, "{saved}");
+    let wanted = json!({"user_id": PRIVATE, "result": wire,
+                        "allow_user_chats": true, "allow_bot_chats": false,
+                        "allow_group_chats": true, "allow_channel_chats": false});
+    assert_eq!(sent(&fake, "savePreparedInlineMessage"), wanted);
+    let message = &saved["value"];
+    assert_typed("PreparedInlineMessage", message);
+    let id = message["id"].as_str().unwrap();
+    assert!(message["expiration_date"].as_i64().unwrap() > 0);
+    assert_eq!(fake.prepared_message(id), Some(wanted));
+
+    let plain = act(
+        &mut plugin,
+        &fake,
+        "save_prepared_inline_message",
+        json!({"user_id": PRIVATE, "result": bound("InlineQueryResult", given.clone())}),
+    );
+    assert_typed("PreparedInlineMessage", &plain["value"]);
+    assert_ne!(plain["value"]["id"], message["id"]);
+    assert_eq!(
+        sent(&fake, "savePreparedInlineMessage"),
+        json!({"user_id": PRIVATE, "result": wire})
+    );
+
+    let stranger = act(
+        &mut plugin,
+        &fake,
+        "save_prepared_inline_message",
+        json!({"user_id": 424242, "result": bound("InlineQueryResult", given)}),
+    );
+    assert_eq!(stranger, refused("save_prepared_inline_message", NO_USER));
+    end(plugin, &fake);
+}
+
+/// `save_prepared_keyboard_button` takes a button that asks for users, a chat or a managed bot,
+/// gives the `PreparedKeyboardButton` the fake holds, and refuses a button that asks for none.
+#[test]
+fn a_prepared_keyboard_button_is_saved_only_when_it_asks_for_something() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+
+    let users = json!({"text": "Pick", "request_users": {"request_id": 7, "user_is_bot": false,
+                                                        "max_quantity": 3}});
+    let saved = act(
+        &mut plugin,
+        &fake,
+        "save_prepared_keyboard_button",
+        json!({"user_id": PRIVATE, "button": bound("KeyboardButton", users.clone())}),
+    );
+    assert_eq!(saved["ok"], true, "{saved}");
+    let wanted = json!({"user_id": PRIVATE, "button": users});
+    assert_eq!(sent(&fake, "savePreparedKeyboardButton"), wanted);
+    assert_typed("PreparedKeyboardButton", &saved["value"]);
+    let id = saved["value"]["id"].as_str().unwrap();
+    assert_eq!(fake.prepared_button(id), Some(wanted));
+
+    for button in [
+        json!({"text": "Pick a chat", "request_chat": {"request_id": 1, "chat_is_channel": true}}),
+        json!({"text": "Make a bot", "request_managed_bot": {"request_id": 2,
+                                                             "suggested_name": "Helper"}}),
+    ] {
+        let saved = act(
+            &mut plugin,
+            &fake,
+            "save_prepared_keyboard_button",
+            json!({"user_id": PRIVATE, "button": bound("KeyboardButton", button.clone())}),
+        );
+        assert_eq!(saved["ok"], true, "{saved}");
+        assert_eq!(sent(&fake, "savePreparedKeyboardButton")["button"], button);
+    }
+
+    let plain = act(
+        &mut plugin,
+        &fake,
+        "save_prepared_keyboard_button",
+        json!({"user_id": PRIVATE,
+               "button": bound("KeyboardButton", json!({"text": "Plain", "request_contact": true}))}),
+    );
+    assert_eq!(
+        plain,
+        refused("save_prepared_keyboard_button", BUTTON_TYPE_INVALID)
+    );
+    let stranger = act(
+        &mut plugin,
+        &fake,
+        "save_prepared_keyboard_button",
+        json!({"user_id": 424242, "button": bound("KeyboardButton", users)}),
+    );
+    assert_eq!(stranger, refused("save_prepared_keyboard_button", NO_USER));
     end(plugin, &fake);
 }

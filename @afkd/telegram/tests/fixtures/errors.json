@@ -58,5 +58,11 @@
   "description_too_long": {"ok": false, "error_code": 400, "description": "Bad Request: bot description is too long"},
   "short_description_too_long": {"ok": false, "error_code": 400, "description": "Bad Request: bot short description is too long"},
   "feedback_denominator_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: inline_feedback_share_denominator must be one of 0, 1, 10, 100 or 1000"},
-  "added_users_too_many": {"ok": false, "error_code": 400, "description": "Bad Request: too many added_user_ids"}
+  "added_users_too_many": {"ok": false, "error_code": 400, "description": "Bad Request: too many added_user_ids"},
+  "stickerset_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: STICKERSET_INVALID"},
+  "sticker_set_name_taken": {"ok": false, "error_code": 400, "description": "Bad Request: sticker set name is already occupied"},
+  "sticker_set_name_suffix": {"ok": false, "error_code": 400, "description": "Bad Request: sticker set name must end in \"_by_<bot username>\""},
+  "sticker_not_in_set": {"ok": false, "error_code": 400, "description": "Bad Request: STICKER_INVALID"},
+  "results_too_much": {"ok": false, "error_code": 400, "description": "Bad Request: RESULTS_TOO_MUCH"},
+  "button_type_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: BUTTON_TYPE_INVALID"}
 }
