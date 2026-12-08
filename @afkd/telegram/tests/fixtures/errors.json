@@ -44,5 +44,12 @@
   "invite_link_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: INVITE_HASH_INVALID"},
   "link_limit_with_request": {"ok": false, "error_code": 400, "description": "Bad Request: member_limit can't be used together with creates_join_request"},
   "subscription_period_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: SUBSCRIPTION_PERIOD_INVALID"},
-  "join_query_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: chat join request query not found or already answered"}
+  "join_query_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: chat join request query not found or already answered"},
+  "pin_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: message to pin not found"},
+  "topic_id_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: TOPIC_ID_INVALID"},
+  "topic_closed": {"ok": false, "error_code": 400, "description": "Bad Request: TOPIC_CLOSED"},
+  "topic_not_modified": {"ok": false, "error_code": 400, "description": "Bad Request: TOPIC_NOT_MODIFIED"},
+  "icon_color_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: invalid topic icon color"},
+  "chat_photo_private": {"ok": false, "error_code": 400, "description": "Bad Request: chat photo can't be changed in a private chat"},
+  "chat_title_private": {"ok": false, "error_code": 400, "description": "Bad Request: chat title can't be changed in a private chat"}
 }

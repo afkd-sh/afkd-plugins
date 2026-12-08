@@ -482,5 +482,89 @@
   "approveChatJoinRequest": {"ok": true, "result": true},
   "declineChatJoinRequest": {"ok": true, "result": true},
   "answerChatJoinRequestQuery": {"ok": true, "result": true},
-  "sendChatJoinRequestWebApp": {"ok": true, "result": true}
+  "sendChatJoinRequestWebApp": {"ok": true, "result": true},
+  "setChatPhoto": {"ok": true, "result": true},
+  "deleteChatPhoto": {"ok": true, "result": true},
+  "setChatTitle": {"ok": true, "result": true},
+  "setChatDescription": {"ok": true, "result": true},
+  "pinChatMessage": {"ok": true, "result": true},
+  "unpinChatMessage": {"ok": true, "result": true},
+  "unpinAllChatMessages": {"ok": true, "result": true},
+  "leaveChat": {"ok": true, "result": true},
+  "getChat": {
+    "ok": true,
+    "result": {
+      "id": -1001234567890,
+      "title": "Drift 🚀",
+      "type": "supergroup",
+      "accent_color_id": 5,
+      "max_reaction_count": 11,
+      "accepted_gift_types": {"unlimited_gifts": true, "limited_gifts": true, "unique_gifts": true, "premium_subscription": true, "gifts_from_channels": false}
+    }
+  },
+  "getChatShareThemeBackdrops": {
+    "ok": true,
+    "result": {
+      "backdrops": [
+        {"id": 1, "name": "Cyan", "colors": {"center_color": 2275275, "edge_color": 1213100, "symbol_color": 8706559, "text_color": 16777215}},
+        {"id": 2, "name": "Raspberry", "colors": {"center_color": 12856699, "edge_color": 8602202, "symbol_color": 16756676, "text_color": 16777215}}
+      ]
+    }
+  },
+  "getUserPersonalChatMessages": {
+    "ok": true,
+    "result": [
+      {
+        "message_id": 1,
+        "chat": {"id": -1001700000042, "title": "Anna's log", "type": "channel"},
+        "date": 1794218900,
+        "text": "shipping on friday"
+      }
+    ]
+  },
+  "setChatStickerSet": {"ok": true, "result": true},
+  "deleteChatStickerSet": {"ok": true, "result": true},
+  "getForumTopicIconStickers": {
+    "ok": true,
+    "result": [
+      {
+        "width": 512, "height": 512, "emoji": "📰", "is_animated": false, "is_video": false, "type": "custom_emoji",
+        "thumbnail": {"file_id": "AAMCAgADGQEAAhJyZy_thumb", "file_unique_id": "AQADx1wAAm", "file_size": 3114, "width": 128, "height": 128},
+        "custom_emoji_id": "5434144690511290129", "file_id": "CAACAgIAAxkBAAISclcvNews", "file_unique_id": "AgADx1wAAm", "file_size": 14210
+      },
+      {
+        "width": 512, "height": 512, "emoji": "💡", "is_animated": false, "is_video": false, "type": "custom_emoji",
+        "thumbnail": {"file_id": "AAMCAgADGQEAAhJzZy_thumb", "file_unique_id": "AQADx1wAAn", "file_size": 2870, "width": 128, "height": 128},
+        "custom_emoji_id": "5312536423851630001", "file_id": "CAACAgIAAxkBAAISc1cvIdea", "file_unique_id": "AgADx1wAAn", "file_size": 12984
+      }
+    ]
+  },
+  "createForumTopic": {
+    "ok": true,
+    "result": {"message_thread_id": 4720, "name": "Releases", "icon_color": 7322096}
+  },
+  "editForumTopic": {"ok": true, "result": true},
+  "closeForumTopic": {"ok": true, "result": true},
+  "reopenForumTopic": {"ok": true, "result": true},
+  "deleteForumTopic": {"ok": true, "result": true},
+  "unpinAllForumTopicMessages": {"ok": true, "result": true},
+  "editGeneralForumTopic": {"ok": true, "result": true},
+  "closeGeneralForumTopic": {"ok": true, "result": true},
+  "reopenGeneralForumTopic": {"ok": true, "result": true},
+  "hideGeneralForumTopic": {"ok": true, "result": true},
+  "unhideGeneralForumTopic": {"ok": true, "result": true},
+  "unpinAllGeneralForumTopicMessages": {"ok": true, "result": true},
+  "getUserChatBoosts": {
+    "ok": true,
+    "result": {
+      "boosts": [
+        {
+          "boost_id": "fk-boost-0001",
+          "add_date": 1791626900,
+          "expiration_date": 1794218900,
+          "source": {"source": "premium", "user": {"id": 111111111, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "language_code": "sv"}}
+        }
+      ]
+    }
+  }
 }
