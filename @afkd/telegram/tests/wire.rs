@@ -5704,3 +5704,1132 @@ fn a_join_request_query_opens_a_web_app() {
     }
     end(plugin, &fake);
 }
+
+// ---- chat settings, pins, forum topics and boosts ------------------------------------------
+
+/// The refusal of a photo change in a private chat.
+const PHOTO_PRIVATE: &str = "chat photo can't be changed in a private chat";
+
+/// The refusal of a title change in a private chat.
+const TITLE_PRIVATE: &str = "chat title can't be changed in a private chat";
+
+/// What a pin of a message the chat does not hold is refused with.
+const PIN_NOT_FOUND: &str = "message to pin not found";
+
+/// What a topic the chat does not hold is refused with.
+const TOPIC_ID_INVALID: &str = "TOPIC_ID_INVALID";
+
+/// What a closed topic that is edited is refused with.
+const TOPIC_CLOSED: &str = "TOPIC_CLOSED";
+
+/// What a change that changes nothing in a topic is refused with.
+const TOPIC_NOT_MODIFIED: &str = "TOPIC_NOT_MODIFIED";
+
+/// The custom emoji the fake's icon stickers hold, each an icon a topic may take.
+const NEWS_ICON: &str = "5434144690511290129";
+const IDEA_ICON: &str = "5312536423851630001";
+
+/// A bot, Helper, that said something in the group, so the fake knows it.
+const HELPER: i64 = 555_000_111;
+
+/// A message Helper sent to the group.
+fn helper_said() -> Value {
+    json!({
+        "message_id": 5001,
+        "from": {"id": HELPER, "is_bot": true, "first_name": "Helper", "username": "helper_bot"},
+        "chat": recorded(GROUP, 4711)["chat"].clone(),
+        "date": 1794219000,
+        "text": "deploy done",
+    })
+}
+
+// -- settings
+
+/// `set_chat_photo` is always an upload: an absolute path goes as the part `photo` with the
+/// file's exact bytes, a relative one is refused before anything is sent, and a private chat's
+/// photo is Telegram's to refuse. `delete_chat_photo` takes it off.
+#[test]
+fn set_chat_photo_uploads_its_path_and_delete_chat_photo_takes_it_off() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("chat-photo");
+    let (path, bytes) = upload_png(&dir);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_chat_photo",
+        json!({"chat_id": chat, "photo": path}),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    let call = fake.calls("setChatPhoto").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(Value::Object(call.params.clone()), json!({"chat_id": chat}));
+    assert_eq!(
+        parts(&fake, "setChatPhoto"),
+        [("photo".to_string(), bytes.clone())]
+    );
+    assert_eq!(call.files[0].filename, "dashboard — 監視.png");
+    let state = fake.chat_state(GROUP);
+    assert_eq!(state.photo, Some(bytes.clone()));
+    let big = &state.photo_files.unwrap()[2];
+    assert_eq!(fake.file(big), Some(bytes));
+
+    let relative = act(
+        &mut plugin,
+        &fake,
+        "set_chat_photo",
+        json!({"chat_id": chat, "photo": "group.png"}),
+    );
+    assert_eq!(relative["ok"], false, "{relative}");
+    let error = relative["error"].as_str().unwrap();
+    assert!(
+        error.contains("`group.png` is not an absolute path"),
+        "{error}"
+    );
+    assert_eq!(fake.calls("setChatPhoto").len(), 1, "nothing was sent");
+
+    let private = act(
+        &mut plugin,
+        &fake,
+        "set_chat_photo",
+        json!({"chat_id": PRIVATE.to_string(), "photo": path}),
+    );
+    assert_eq!(private, refused("set_chat_photo", PHOTO_PRIVATE));
+
+    let deleted = act(
+        &mut plugin,
+        &fake,
+        "delete_chat_photo",
+        json!({"chat_id": chat}),
+    );
+    assert_eq!(deleted, json!({"ok": true}));
+    assert_eq!(sent(&fake, "deleteChatPhoto"), json!({"chat_id": chat}));
+    assert_eq!(fake.chat_state(GROUP).photo, None);
+    let private = act(
+        &mut plugin,
+        &fake,
+        "delete_chat_photo",
+        json!({"chat_id": PRIVATE.to_string()}),
+    );
+    assert_eq!(private, refused("delete_chat_photo", PHOTO_PRIVATE));
+    end(plugin, &fake);
+}
+
+/// `set_chat_title` changes the title, which later messages carry; a private chat's is refused.
+/// `set_chat_description` sets the description, and with none given clears it.
+#[test]
+fn a_chats_title_and_description_are_set() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let titled = act(
+        &mut plugin,
+        &fake,
+        "set_chat_title",
+        json!({"chat_id": chat, "title": "Drift — 運用 🛰"}),
+    );
+    assert_eq!(titled, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setChatTitle"),
+        json!({"chat_id": chat, "title": "Drift — 運用 🛰"})
+    );
+    assert_eq!(
+        fake.chat_state(GROUP).title.as_deref(),
+        Some("Drift — 運用 🛰")
+    );
+    let message = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "renamed"}),
+    );
+    assert_eq!(message["value"]["chat"]["title"], "Drift — 運用 🛰");
+    let private = act(
+        &mut plugin,
+        &fake,
+        "set_chat_title",
+        json!({"chat_id": PRIVATE.to_string(), "title": "Anna"}),
+    );
+    assert_eq!(private, refused("set_chat_title", TITLE_PRIVATE));
+
+    let described = act(
+        &mut plugin,
+        &fake,
+        "set_chat_description",
+        json!({"chat_id": chat, "description": "Deploys, dashboards and 🚀"}),
+    );
+    assert_eq!(described, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setChatDescription"),
+        json!({"chat_id": chat, "description": "Deploys, dashboards and 🚀"})
+    );
+    assert_eq!(
+        fake.chat_state(GROUP).description.as_deref(),
+        Some("Deploys, dashboards and 🚀")
+    );
+    let cleared = act(
+        &mut plugin,
+        &fake,
+        "set_chat_description",
+        json!({"chat_id": chat}),
+    );
+    assert_eq!(cleared, json!({"ok": true}));
+    assert_eq!(sent(&fake, "setChatDescription"), json!({"chat_id": chat}));
+    assert_eq!(fake.chat_state(GROUP).description, None);
+
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "set_chat_description",
+        json!({"chat_id": "-100999", "description": "x"}),
+    );
+    assert_eq!(elsewhere, refused("set_chat_description", NO_CHAT));
+    end(plugin, &fake);
+}
+
+/// `set_chat_sticker_set` and `delete_chat_sticker_set` set and take off the group sticker set,
+/// which `get_chat` gives as its name.
+#[test]
+fn a_group_sticker_set_is_set_and_deleted() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_chat_sticker_set",
+        json!({"chat_id": chat, "sticker_set_name": "HotCherry"}),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setChatStickerSet"),
+        json!({"chat_id": chat, "sticker_set_name": "HotCherry"})
+    );
+    assert_eq!(
+        fake.chat_state(GROUP).sticker_set.as_deref(),
+        Some("HotCherry")
+    );
+    let info = act(&mut plugin, &fake, "get_chat", json!({"chat_id": chat}));
+    assert_eq!(info["value"]["sticker_set_name"], "HotCherry");
+
+    let deleted = act(
+        &mut plugin,
+        &fake,
+        "delete_chat_sticker_set",
+        json!({"chat_id": chat}),
+    );
+    assert_eq!(deleted, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "deleteChatStickerSet"),
+        json!({"chat_id": chat})
+    );
+    assert_eq!(fake.chat_state(GROUP).sticker_set, None);
+
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "delete_chat_sticker_set",
+        json!({"chat_id": "-100999"}),
+    );
+    assert_eq!(elsewhere, refused("delete_chat_sticker_set", NO_CHAT));
+    end(plugin, &fake);
+}
+
+// -- pins
+
+/// `pin_chat_message` pins a message the chat holds, with `business_connection_id` and
+/// `disable_notification`; `unpin_chat_message` unpins one by its id, or with no id the latest;
+/// a message the chat does not hold is refused.
+#[test]
+fn a_message_is_pinned_and_unpinned() {
+    let fake = FakeTelegram::start();
+    for id in [4711, 4712, 4713] {
+        deliver(&fake, GROUP, id);
+    }
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let pinned = act(
+        &mut plugin,
+        &fake,
+        "pin_chat_message",
+        json!({"business_connection_id": "bc-1", "chat_id": chat, "message_id": 4711,
+               "disable_notification": true}),
+    );
+    assert_eq!(pinned, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "pinChatMessage"),
+        json!({"business_connection_id": "bc-1", "chat_id": chat, "message_id": 4711,
+               "disable_notification": true})
+    );
+    assert_eq!(fake.pinned(GROUP), vec![4711]);
+    for id in [4712, 4713] {
+        let plain = act(
+            &mut plugin,
+            &fake,
+            "pin_chat_message",
+            json!({"chat_id": chat, "message_id": id}),
+        );
+        assert_eq!(plain, json!({"ok": true}));
+    }
+    assert_eq!(
+        sent(&fake, "pinChatMessage"),
+        json!({"chat_id": chat, "message_id": 4713})
+    );
+    assert_eq!(fake.pinned(GROUP), vec![4711, 4712, 4713]);
+
+    let by_id = act(
+        &mut plugin,
+        &fake,
+        "unpin_chat_message",
+        json!({"business_connection_id": "bc-1", "chat_id": chat, "message_id": 4712}),
+    );
+    assert_eq!(by_id, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "unpinChatMessage"),
+        json!({"business_connection_id": "bc-1", "chat_id": chat, "message_id": 4712})
+    );
+    assert_eq!(fake.pinned(GROUP), vec![4711, 4713]);
+    let latest = act(
+        &mut plugin,
+        &fake,
+        "unpin_chat_message",
+        json!({"chat_id": chat}),
+    );
+    assert_eq!(latest, json!({"ok": true}));
+    assert_eq!(sent(&fake, "unpinChatMessage"), json!({"chat_id": chat}));
+    assert_eq!(fake.pinned(GROUP), vec![4711], "the latest by date went");
+
+    let unheld = act(
+        &mut plugin,
+        &fake,
+        "pin_chat_message",
+        json!({"chat_id": chat, "message_id": 999}),
+    );
+    assert_eq!(unheld, refused("pin_chat_message", PIN_NOT_FOUND));
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "unpin_chat_message",
+        json!({"chat_id": "-100999"}),
+    );
+    assert_eq!(elsewhere, refused("unpin_chat_message", NO_CHAT));
+    end(plugin, &fake);
+}
+
+/// `unpin_all_chat_messages` clears a chat's pins; a chat the bot is not in is refused.
+#[test]
+fn every_pin_of_a_chat_is_cleared() {
+    let fake = FakeTelegram::start();
+    for id in [4711, 4712] {
+        deliver(&fake, GROUP, id);
+    }
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    for id in [4711, 4712] {
+        act(
+            &mut plugin,
+            &fake,
+            "pin_chat_message",
+            json!({"chat_id": chat, "message_id": id}),
+        );
+    }
+    assert_eq!(fake.pinned(GROUP), vec![4711, 4712]);
+
+    let cleared = act(
+        &mut plugin,
+        &fake,
+        "unpin_all_chat_messages",
+        json!({"chat_id": chat}),
+    );
+    assert_eq!(cleared, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "unpinAllChatMessages"),
+        json!({"chat_id": chat})
+    );
+    assert_eq!(fake.pinned(GROUP), Vec::<i64>::new());
+
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "unpin_all_chat_messages",
+        json!({"chat_id": "-100999"}),
+    );
+    assert_eq!(elsewhere, refused("unpin_all_chat_messages", NO_CHAT));
+    end(plugin, &fake);
+}
+
+// -- leave and reads
+
+/// `leave_chat` gives nothing and the chat is gone: every later call on it is refused.
+#[test]
+fn leave_chat_leaves_and_the_chat_is_not_found_after() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let left = act(&mut plugin, &fake, "leave_chat", json!({"chat_id": chat}));
+    assert_eq!(left, json!({"ok": true}));
+    assert_eq!(sent(&fake, "leaveChat"), json!({"chat_id": chat}));
+    for action in ["get_chat", "get_chat_member_count", "leave_chat"] {
+        let after = act(&mut plugin, &fake, action, json!({"chat_id": chat}));
+        assert_eq!(after, refused(action, NO_CHAT), "{action}");
+    }
+    let other = act(
+        &mut plugin,
+        &fake,
+        "get_chat",
+        json!({"chat_id": ELSEWHERE.to_string()}),
+    );
+    assert_eq!(other["ok"], true, "a chat the bot stayed in");
+    end(plugin, &fake);
+}
+
+/// `get_chat` gives the `ChatFullInfo` of a chat: its type as an Ada_Case word, what the bot set
+/// on it, and its most recent pinned message; a private chat is the other party.
+#[test]
+fn get_chat_gives_the_chat_in_full() {
+    let fake = FakeTelegram::start();
+    for id in [4711, 4712] {
+        deliver(&fake, GROUP, id);
+    }
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let bare = act(&mut plugin, &fake, "get_chat", json!({"chat_id": chat}));
+    assert_eq!(bare["ok"], true, "{bare}");
+    assert_eq!(sent(&fake, "getChat"), json!({"chat_id": chat}));
+    assert_typed("ChatFullInfo", &bare["value"]);
+    assert_eq!(bare["value"]["pinned_message"], Value::Null);
+    assert_eq!(bare["value"]["description"], Value::Null);
+
+    act(
+        &mut plugin,
+        &fake,
+        "set_chat_description",
+        json!({"chat_id": chat, "description": "Deploys"}),
+    );
+    for id in [4711, 4712] {
+        act(
+            &mut plugin,
+            &fake,
+            "pin_chat_message",
+            json!({"chat_id": chat, "message_id": id}),
+        );
+    }
+    let info = act(&mut plugin, &fake, "get_chat", json!({"chat_id": chat}));
+    let value = &info["value"];
+    assert_typed("ChatFullInfo", value);
+    assert_eq!(value["id"], GROUP);
+    assert_eq!(value["type"], "Supergroup");
+    assert_eq!(value["title"], "Drift 🚀");
+    assert_eq!(value["description"], "Deploys");
+    assert_eq!(value["pinned_message"]["message_id"], 4712);
+
+    let private = act(
+        &mut plugin,
+        &fake,
+        "get_chat",
+        json!({"chat_id": PRIVATE.to_string()}),
+    );
+    assert_typed("ChatFullInfo", &private["value"]);
+    assert_eq!(private["value"]["type"], "Private");
+    assert_eq!(private["value"]["first_name"], "Anna");
+    assert_eq!(private["value"]["title"], Value::Null);
+
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "get_chat",
+        json!({"chat_id": "-100999"}),
+    );
+    assert_eq!(elsewhere, refused("get_chat", NO_CHAT));
+    end(plugin, &fake);
+}
+
+/// `get_chat_member` gives a `ChatMember` of the status the bot set on a user, its rights or
+/// permissions flattened; `get_chat_administrators` gives the administrators, bots only with
+/// `return_bots`; `get_chat_member_count` gives the number of members as an `int`.
+#[test]
+fn chat_members_are_read_with_their_status_and_counted() {
+    let fake = FakeTelegram::start();
+    fake.deliver(helper_said());
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let stranger = 333_333_333;
+
+    let count = act(
+        &mut plugin,
+        &fake,
+        "get_chat_member_count",
+        json!({"chat_id": chat}),
+    );
+    assert_eq!(sent(&fake, "getChatMemberCount"), json!({"chat_id": chat}));
+    let before = count["value"].as_i64().expect("the count is an int");
+    assert!(before >= 4, "{count}");
+
+    let plain = act(
+        &mut plugin,
+        &fake,
+        "get_chat_member",
+        json!({"chat_id": chat, "user_id": PRIVATE}),
+    );
+    assert_eq!(
+        sent(&fake, "getChatMember"),
+        json!({"chat_id": chat, "user_id": PRIVATE})
+    );
+    assert_typed("ChatMember", &plain["value"]);
+    assert_eq!(plain["value"]["status"], "Member");
+    assert_eq!(plain["value"]["user"]["id"], PRIVATE);
+
+    let none = act(
+        &mut plugin,
+        &fake,
+        "get_chat_administrators",
+        json!({"chat_id": chat}),
+    );
+    assert_eq!(none, json!({"ok": true, "value": []}));
+    for user in [CHEN, HELPER] {
+        act(
+            &mut plugin,
+            &fake,
+            "promote_chat_member",
+            json!({"chat_id": chat, "user_id": user, "can_pin_messages": true}),
+        );
+    }
+    act(
+        &mut plugin,
+        &fake,
+        "set_chat_administrator_custom_title",
+        json!({"chat_id": chat, "user_id": CHEN, "custom_title": "Release captain"}),
+    );
+    let humans = act(
+        &mut plugin,
+        &fake,
+        "get_chat_administrators",
+        json!({"chat_id": chat}),
+    );
+    assert_typed("list[ChatMember]", &humans["value"]);
+    let admins = humans["value"].as_array().unwrap();
+    assert_eq!(admins.len(), 1, "{humans}");
+    assert_eq!(admins[0]["status"], "Administrator");
+    assert_eq!(admins[0]["user"]["id"], CHEN);
+    assert_eq!(admins[0]["can_pin_messages"], true);
+    assert_eq!(admins[0]["can_delete_messages"], false);
+    assert_eq!(admins[0]["custom_title"], "Release captain");
+    let with_bots = act(
+        &mut plugin,
+        &fake,
+        "get_chat_administrators",
+        json!({"chat_id": chat, "return_bots": true}),
+    );
+    assert_eq!(
+        sent(&fake, "getChatAdministrators"),
+        json!({"chat_id": chat, "return_bots": true})
+    );
+    assert_typed("list[ChatMember]", &with_bots["value"]);
+    let ids: Vec<i64> = with_bots["value"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|admin| admin["user"]["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(ids, [CHEN, HELPER]);
+
+    act(
+        &mut plugin,
+        &fake,
+        "restrict_chat_member",
+        json!({"chat_id": chat, "user_id": stranger, "until_date": 1794300000,
+               "permissions": bound("ChatPermissions", json!({"can_send_messages": false}))}),
+    );
+    let restricted = act(
+        &mut plugin,
+        &fake,
+        "get_chat_member",
+        json!({"chat_id": chat, "user_id": stranger}),
+    );
+    assert_typed("ChatMember", &restricted["value"]);
+    assert_eq!(restricted["value"]["status"], "Restricted");
+    assert_eq!(restricted["value"]["can_send_messages"], false);
+    assert_eq!(restricted["value"]["is_member"], true);
+    assert_eq!(restricted["value"]["until_date"], 1794300000);
+
+    act(
+        &mut plugin,
+        &fake,
+        "set_chat_member_tag",
+        json!({"chat_id": chat, "user_id": PRIVATE, "tag": "ops"}),
+    );
+    let tagged = act(
+        &mut plugin,
+        &fake,
+        "get_chat_member",
+        json!({"chat_id": chat, "user_id": PRIVATE}),
+    );
+    assert_eq!(tagged["value"]["tag"], "ops");
+
+    for (action, status) in [("ban_chat_member", "Kicked"), ("unban_chat_member", "Left")] {
+        act(
+            &mut plugin,
+            &fake,
+            action,
+            json!({"chat_id": chat, "user_id": PRIVATE}),
+        );
+        let gone = act(
+            &mut plugin,
+            &fake,
+            "get_chat_member",
+            json!({"chat_id": chat, "user_id": PRIVATE}),
+        );
+        assert_typed("ChatMember", &gone["value"]);
+        assert_eq!(gone["value"]["status"], status, "{action}");
+        let count = act(
+            &mut plugin,
+            &fake,
+            "get_chat_member_count",
+            json!({"chat_id": chat}),
+        );
+        assert_eq!(count["value"], before - 1, "{action}");
+    }
+
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "get_chat_member",
+        json!({"chat_id": chat, "user_id": 424242}),
+    );
+    assert_eq!(unknown, refused("get_chat_member", NO_USER));
+    for action in ["get_chat_administrators", "get_chat_member_count"] {
+        let elsewhere = act(&mut plugin, &fake, action, json!({"chat_id": "-100999"}));
+        assert_eq!(elsewhere, refused(action, NO_CHAT), "{action}");
+    }
+    end(plugin, &fake);
+}
+
+/// `get_user_personal_chat_messages` gives the last `limit` messages of a user's personal chat,
+/// oldest first, as `Message`s; a user Telegram does not know is refused.
+#[test]
+fn the_last_messages_of_a_personal_chat_are_read() {
+    let fake = FakeTelegram::start();
+    fake.seed_personal_chat(PRIVATE, &["one", "two", "three"]);
+    let mut plugin = child();
+
+    let last = act(
+        &mut plugin,
+        &fake,
+        "get_user_personal_chat_messages",
+        json!({"user_id": PRIVATE, "limit": 2}),
+    );
+    assert_eq!(
+        sent(&fake, "getUserPersonalChatMessages"),
+        json!({"user_id": PRIVATE, "limit": 2})
+    );
+    assert_typed("list[Message]", &last["value"]);
+    let texts: Vec<&str> = last["value"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts, ["two", "three"]);
+    assert_eq!(last["value"][0]["chat"]["type"], "Channel");
+
+    let all = act(
+        &mut plugin,
+        &fake,
+        "get_user_personal_chat_messages",
+        json!({"user_id": PRIVATE, "limit": 20}),
+    );
+    assert_eq!(all["value"].as_array().map(Vec::len), Some(3));
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "get_user_personal_chat_messages",
+        json!({"user_id": 424242, "limit": 1}),
+    );
+    assert_eq!(unknown, refused("get_user_personal_chat_messages", NO_USER));
+    end(plugin, &fake);
+}
+
+// -- topics
+
+/// `get_forum_topic_icon_stickers` asks for nothing and gives the custom emoji stickers a topic's
+/// icon may be.
+#[test]
+fn the_icon_stickers_of_a_topic_are_listed() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let stickers = act(
+        &mut plugin,
+        &fake,
+        "get_forum_topic_icon_stickers",
+        json!({}),
+    );
+    assert_eq!(stickers["ok"], true, "{stickers}");
+    assert!(fake.calls("getForumTopicIconStickers")[0].params.is_empty());
+    assert_typed("list[Sticker]", &stickers["value"]);
+    let ids: Vec<&str> = stickers["value"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["custom_emoji_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [NEWS_ICON, IDEA_ICON]);
+    assert_eq!(stickers["value"][0]["type"], "Custom_Emoji");
+    end(plugin, &fake);
+}
+
+/// `create_forum_topic` gives the `ForumTopic`, with one of the six colors and a custom emoji, or
+/// with the default color; any other color is refused.
+#[test]
+fn a_forum_topic_is_created_with_its_color_and_icon() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let created = act(
+        &mut plugin,
+        &fake,
+        "create_forum_topic",
+        json!({"chat_id": chat, "name": "Releases — 公開", "icon_color": 16766590,
+               "icon_custom_emoji_id": NEWS_ICON}),
+    );
+    assert_eq!(created["ok"], true, "{created}");
+    assert_eq!(
+        sent(&fake, "createForumTopic"),
+        json!({"chat_id": chat, "name": "Releases — 公開", "icon_color": 16766590,
+               "icon_custom_emoji_id": NEWS_ICON})
+    );
+    let topic = &created["value"];
+    assert_typed("ForumTopic", topic);
+    assert_eq!(topic["name"], "Releases — 公開");
+    assert_eq!(topic["icon_color"], 16766590);
+    assert_eq!(topic["icon_custom_emoji_id"], NEWS_ICON);
+    let thread = topic["message_thread_id"].as_i64().unwrap();
+    let held = fake.topic(GROUP, thread).unwrap();
+    assert_eq!(held.name, "Releases — 公開");
+    assert_eq!(held.icon_color, 16766590);
+    assert_eq!(held.icon_custom_emoji_id.as_deref(), Some(NEWS_ICON));
+    assert!(!held.closed && held.pinned.is_empty());
+
+    let plain = act(
+        &mut plugin,
+        &fake,
+        "create_forum_topic",
+        json!({"chat_id": chat, "name": "Plain"}),
+    );
+    assert_eq!(
+        sent(&fake, "createForumTopic"),
+        json!({"chat_id": chat, "name": "Plain"})
+    );
+    assert_typed("ForumTopic", &plain["value"]);
+    assert_eq!(plain["value"]["icon_color"], 7322096, "the default color");
+    assert_eq!(plain["value"]["icon_custom_emoji_id"], Value::Null);
+    assert_ne!(plain["value"]["message_thread_id"], json!(thread));
+
+    let color = act(
+        &mut plugin,
+        &fake,
+        "create_forum_topic",
+        json!({"chat_id": chat, "name": "Gray", "icon_color": 8421504}),
+    );
+    assert_eq!(
+        color,
+        refused("create_forum_topic", "invalid topic icon color")
+    );
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "create_forum_topic",
+        json!({"chat_id": "-100999", "name": "x"}),
+    );
+    assert_eq!(elsewhere, refused("create_forum_topic", NO_CHAT));
+    end(plugin, &fake);
+}
+
+/// `edit_forum_topic` renames a topic and sets its icon, and what is left out is kept;
+/// `close_forum_topic`, `reopen_forum_topic` and `delete_forum_topic` close, reopen and delete it,
+/// with its messages. Telegram refuses a topic it does not know, an edit of a closed one, and a
+/// change that changes nothing.
+#[test]
+fn a_forum_topic_is_edited_closed_reopened_and_deleted() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let made = act(
+        &mut plugin,
+        &fake,
+        "create_forum_topic",
+        json!({"chat_id": chat, "name": "Releases", "icon_color": 13338331}),
+    );
+    let thread = made["value"]["message_thread_id"].as_i64().unwrap();
+    let on = |extra: Value| with(json!({"chat_id": chat, "message_thread_id": thread}), extra);
+
+    let edited = act(
+        &mut plugin,
+        &fake,
+        "edit_forum_topic",
+        on(json!({"name": "Shipped", "icon_custom_emoji_id": IDEA_ICON})),
+    );
+    assert_eq!(edited, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "editForumTopic"),
+        on(json!({"name": "Shipped", "icon_custom_emoji_id": IDEA_ICON}))
+    );
+    let held = fake.topic(GROUP, thread).unwrap();
+    assert_eq!(held.name, "Shipped");
+    assert_eq!(held.icon_custom_emoji_id.as_deref(), Some(IDEA_ICON));
+    assert_eq!(held.icon_color, 13338331);
+    let renamed = act(
+        &mut plugin,
+        &fake,
+        "edit_forum_topic",
+        on(json!({"name": "Live"})),
+    );
+    assert_eq!(renamed, json!({"ok": true}));
+    assert_eq!(sent(&fake, "editForumTopic"), on(json!({"name": "Live"})));
+    let held = fake.topic(GROUP, thread).unwrap();
+    assert_eq!(held.name, "Live");
+    assert_eq!(
+        held.icon_custom_emoji_id.as_deref(),
+        Some(IDEA_ICON),
+        "kept"
+    );
+    let bare = act(
+        &mut plugin,
+        &fake,
+        "edit_forum_topic",
+        on(json!({"icon_custom_emoji_id": ""})),
+    );
+    assert_eq!(bare, json!({"ok": true}));
+    assert_eq!(
+        fake.topic(GROUP, thread).unwrap().icon_custom_emoji_id,
+        None
+    );
+    let same = act(
+        &mut plugin,
+        &fake,
+        "edit_forum_topic",
+        on(json!({"name": "Live"})),
+    );
+    assert_eq!(same, refused("edit_forum_topic", TOPIC_NOT_MODIFIED));
+
+    let closed = act(&mut plugin, &fake, "close_forum_topic", on(json!({})));
+    assert_eq!(closed, json!({"ok": true}));
+    assert_eq!(sent(&fake, "closeForumTopic"), on(json!({})));
+    assert!(fake.topic(GROUP, thread).unwrap().closed);
+    let again = act(&mut plugin, &fake, "close_forum_topic", on(json!({})));
+    assert_eq!(again, refused("close_forum_topic", TOPIC_NOT_MODIFIED));
+    let late = act(
+        &mut plugin,
+        &fake,
+        "edit_forum_topic",
+        on(json!({"name": "Late"})),
+    );
+    assert_eq!(late, refused("edit_forum_topic", TOPIC_CLOSED));
+    let reopened = act(&mut plugin, &fake, "reopen_forum_topic", on(json!({})));
+    assert_eq!(reopened, json!({"ok": true}));
+    assert_eq!(sent(&fake, "reopenForumTopic"), on(json!({})));
+    assert!(!fake.topic(GROUP, thread).unwrap().closed);
+    let open = act(&mut plugin, &fake, "reopen_forum_topic", on(json!({})));
+    assert_eq!(open, refused("reopen_forum_topic", TOPIC_NOT_MODIFIED));
+
+    let said = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "in the topic", "message_thread_id": thread}),
+    );
+    let said_id = said["value"]["message_id"].as_i64().unwrap();
+    assert_eq!(said["value"]["message_thread_id"], thread);
+    let deleted = act(&mut plugin, &fake, "delete_forum_topic", on(json!({})));
+    assert_eq!(deleted, json!({"ok": true}));
+    assert_eq!(sent(&fake, "deleteForumTopic"), on(json!({})));
+    assert_eq!(fake.topic(GROUP, thread), None);
+    assert!(fake.message(GROUP, said_id).is_none(), "its messages go");
+
+    for action in [
+        "edit_forum_topic",
+        "close_forum_topic",
+        "reopen_forum_topic",
+        "delete_forum_topic",
+        "unpin_all_forum_topic_messages",
+    ] {
+        let gone = act(&mut plugin, &fake, action, on(json!({})));
+        assert_eq!(gone, refused(action, TOPIC_ID_INVALID), "{action}");
+    }
+    end(plugin, &fake);
+}
+
+/// A message sent into a topic is pinned in it, apart from the chat's pins, and
+/// `unpin_all_forum_topic_messages` clears the topic's.
+#[test]
+fn a_topics_pins_are_its_own_and_are_cleared() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let made = act(
+        &mut plugin,
+        &fake,
+        "create_forum_topic",
+        json!({"chat_id": chat, "name": "Releases"}),
+    );
+    let thread = made["value"]["message_thread_id"].as_i64().unwrap();
+    deliver(&fake, GROUP, 4711);
+
+    let said = act(
+        &mut plugin,
+        &fake,
+        "send_message",
+        json!({"chat_id": chat, "text": "v1 is out", "message_thread_id": thread}),
+    );
+    let said_id = said["value"]["message_id"].as_i64().unwrap();
+    for id in [said_id, 4711] {
+        let pinned = act(
+            &mut plugin,
+            &fake,
+            "pin_chat_message",
+            json!({"chat_id": chat, "message_id": id}),
+        );
+        assert_eq!(pinned, json!({"ok": true}));
+    }
+    assert_eq!(fake.topic(GROUP, thread).unwrap().pinned, vec![said_id]);
+    assert_eq!(fake.pinned(GROUP), vec![4711]);
+
+    let cleared = act(
+        &mut plugin,
+        &fake,
+        "unpin_all_forum_topic_messages",
+        json!({"chat_id": chat, "message_thread_id": thread}),
+    );
+    assert_eq!(cleared, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "unpinAllForumTopicMessages"),
+        json!({"chat_id": chat, "message_thread_id": thread})
+    );
+    assert_eq!(fake.topic(GROUP, thread).unwrap().pinned, Vec::<i64>::new());
+    assert_eq!(fake.pinned(GROUP), vec![4711], "the chat's pins stay");
+    end(plugin, &fake);
+}
+
+// -- general topic
+
+/// The General topic is renamed, closed, reopened, hidden and unhidden, hiding closing it and
+/// reopening unhiding it; `unpin_all_general_forum_topic_messages` clears the pins outside the
+/// topics. A change that changes nothing, and an edit of a closed topic, are refused.
+#[test]
+fn the_general_topic_is_renamed_closed_reopened_hidden_and_unhidden() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let only = json!({"chat_id": chat});
+    let held = |name: &str, closed: bool, hidden: bool| {
+        let general = fake.general_topic(GROUP);
+        assert_eq!(
+            (general.name.as_str(), general.closed, general.hidden),
+            (name, closed, hidden)
+        );
+    };
+    held("General", false, false);
+
+    let renamed = act(
+        &mut plugin,
+        &fake,
+        "edit_general_forum_topic",
+        json!({"chat_id": chat, "name": "Main"}),
+    );
+    assert_eq!(renamed, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "editGeneralForumTopic"),
+        json!({"chat_id": chat, "name": "Main"})
+    );
+    held("Main", false, false);
+    let same = act(
+        &mut plugin,
+        &fake,
+        "edit_general_forum_topic",
+        json!({"chat_id": chat, "name": "Main"}),
+    );
+    assert_eq!(
+        same,
+        refused("edit_general_forum_topic", TOPIC_NOT_MODIFIED)
+    );
+
+    let closed = act(
+        &mut plugin,
+        &fake,
+        "close_general_forum_topic",
+        only.clone(),
+    );
+    assert_eq!(closed, json!({"ok": true}));
+    assert_eq!(sent(&fake, "closeGeneralForumTopic"), only);
+    held("Main", true, false);
+    let again = act(
+        &mut plugin,
+        &fake,
+        "close_general_forum_topic",
+        only.clone(),
+    );
+    assert_eq!(
+        again,
+        refused("close_general_forum_topic", TOPIC_NOT_MODIFIED)
+    );
+    let late = act(
+        &mut plugin,
+        &fake,
+        "edit_general_forum_topic",
+        json!({"chat_id": chat, "name": "Late"}),
+    );
+    assert_eq!(late, refused("edit_general_forum_topic", TOPIC_CLOSED));
+
+    let reopened = act(
+        &mut plugin,
+        &fake,
+        "reopen_general_forum_topic",
+        only.clone(),
+    );
+    assert_eq!(reopened, json!({"ok": true}));
+    assert_eq!(sent(&fake, "reopenGeneralForumTopic"), only);
+    held("Main", false, false);
+    let hidden = act(&mut plugin, &fake, "hide_general_forum_topic", only.clone());
+    assert_eq!(hidden, json!({"ok": true}));
+    assert_eq!(sent(&fake, "hideGeneralForumTopic"), only);
+    held("Main", true, true);
+    let again = act(&mut plugin, &fake, "hide_general_forum_topic", only.clone());
+    assert_eq!(
+        again,
+        refused("hide_general_forum_topic", TOPIC_NOT_MODIFIED)
+    );
+    let unhidden = act(
+        &mut plugin,
+        &fake,
+        "unhide_general_forum_topic",
+        only.clone(),
+    );
+    assert_eq!(unhidden, json!({"ok": true}));
+    assert_eq!(sent(&fake, "unhideGeneralForumTopic"), only);
+    held("Main", true, false);
+    let again = act(
+        &mut plugin,
+        &fake,
+        "unhide_general_forum_topic",
+        only.clone(),
+    );
+    assert_eq!(
+        again,
+        refused("unhide_general_forum_topic", TOPIC_NOT_MODIFIED)
+    );
+
+    act(
+        &mut plugin,
+        &fake,
+        "pin_chat_message",
+        json!({"chat_id": chat, "message_id": 4711}),
+    );
+    assert_eq!(fake.pinned(GROUP), vec![4711]);
+    let cleared = act(
+        &mut plugin,
+        &fake,
+        "unpin_all_general_forum_topic_messages",
+        only.clone(),
+    );
+    assert_eq!(cleared, json!({"ok": true}));
+    assert_eq!(sent(&fake, "unpinAllGeneralForumTopicMessages"), only);
+    assert_eq!(fake.pinned(GROUP), Vec::<i64>::new());
+
+    for action in [
+        "close_general_forum_topic",
+        "hide_general_forum_topic",
+        "unpin_all_general_forum_topic_messages",
+    ] {
+        let elsewhere = act(&mut plugin, &fake, action, json!({"chat_id": "-100999"}));
+        assert_eq!(elsewhere, refused(action, NO_CHAT), "{action}");
+    }
+    end(plugin, &fake);
+}
+
+// -- boosts and backdrops
+
+/// `get_user_chat_boosts` gives the `UserChatBoosts` a user added to a chat, none for a user who
+/// added none; a user or a chat Telegram does not know is refused.
+#[test]
+fn the_boosts_of_a_user_are_read() {
+    let fake = FakeTelegram::start();
+    fake.seed_boost(GROUP, PRIVATE, "boost-anna-1", 1794300000);
+    fake.seed_boost(GROUP, PRIVATE, "boost-anna-2", 1794400000);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+
+    let boosts = act(
+        &mut plugin,
+        &fake,
+        "get_user_chat_boosts",
+        json!({"chat_id": chat, "user_id": PRIVATE}),
+    );
+    assert_eq!(boosts["ok"], true, "{boosts}");
+    assert_eq!(
+        sent(&fake, "getUserChatBoosts"),
+        json!({"chat_id": chat, "user_id": PRIVATE})
+    );
+    assert_typed("UserChatBoosts", &boosts["value"]);
+    let held = boosts["value"]["boosts"].as_array().unwrap();
+    assert_eq!(held.len(), 2);
+    assert_eq!(held[0]["boost_id"], "boost-anna-1");
+    assert_eq!(held[0]["expiration_date"], 1794300000);
+    assert_eq!(held[1]["boost_id"], "boost-anna-2");
+    assert_eq!(held[0]["source"]["source"], "Premium");
+    assert_eq!(held[0]["source"]["user"]["id"], PRIVATE);
+
+    let none = act(
+        &mut plugin,
+        &fake,
+        "get_user_chat_boosts",
+        json!({"chat_id": chat, "user_id": CHEN}),
+    );
+    assert_eq!(none["value"]["boosts"], json!([]));
+    assert_typed("UserChatBoosts", &none["value"]);
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "get_user_chat_boosts",
+        json!({"chat_id": chat, "user_id": 424242}),
+    );
+    assert_eq!(unknown, refused("get_user_chat_boosts", NO_USER));
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "get_user_chat_boosts",
+        json!({"chat_id": "-100999", "user_id": PRIVATE}),
+    );
+    assert_eq!(elsewhere, refused("get_user_chat_boosts", NO_CHAT));
+    end(plugin, &fake);
+}
+
+/// `get_chat_share_theme_backdrops` asks for nothing and gives the backdrops with their colors.
+#[test]
+fn the_share_theme_backdrops_are_listed() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let backdrops = act(
+        &mut plugin,
+        &fake,
+        "get_chat_share_theme_backdrops",
+        json!({}),
+    );
+    assert_eq!(backdrops["ok"], true, "{backdrops}");
+    assert!(fake.calls("getChatShareThemeBackdrops")[0]
+        .params
+        .is_empty());
+    assert_typed("ChatShareThemeBackdrops", &backdrops["value"]);
+    let held = backdrops["value"]["backdrops"].as_array().unwrap();
+    assert_eq!(held.len(), 2);
+    assert_eq!(held[0]["name"], "Cyan");
+    assert_eq!(held[0]["colors"]["center_color"], 2275275);
+    assert_eq!(held[1]["id"], 2);
+    end(plugin, &fake);
+}

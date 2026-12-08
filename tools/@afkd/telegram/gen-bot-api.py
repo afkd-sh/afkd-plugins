@@ -39,7 +39,8 @@ a scan of its own and holds the generator's types to it:
   field of it is `bool?`. Any other type is a struct of Telegram's name with Telegram's fields.
 * `returns_of`: what a method gives back is read from the sentences of its description that say
   it returns: an object is its type, `Array of X` is `list[X]`, only `True` is nothing, and an
-  object or `True` is `T?`; a result Telegram writes as `String` (and names no object) is `str`.
+  object or `True` is `T?`; a result Telegram writes as `String` (and names no object) is `str`,
+  and as `Integer` an `int`.
 * `merge_kinds`: a type written as one of several kinds is one struct of its name holding every
   kind's fields, optional where not every kind has them, and each kind keeps its own struct. The
   field the kinds are told apart by (a `type` whose every kind says "always" or "must be" one
@@ -834,8 +835,9 @@ def returns_of(m, method):
     type, `Array of X` is `list[X]`, only `True` is nothing, and an object or `True` is `T?`.
     A sentence that says "return" and names no object and no `True` is not about the result
     (the 429 `close` may return), unless it says `String` (`exportChatInviteLink` returns the
-    link "as String") and the method has no other result: then the result is `str`."""
-    objs, array, true, string = [], False, False, False
+    link "as String") or `Integer` (`getChatMemberCount` returns the count) and the method has no
+    other result: then the result is `str`, or `int`."""
+    objs, array, true, string, integer = [], False, False, False, False
     for sentence in method.sentences:
         found = [
             m.page.anchors[a]
@@ -845,16 +847,21 @@ def returns_of(m, method):
         says_true = re.search(r"\bTrue\b", flat(sentence)) is not None
         if not found and not says_true:
             string = string or re.search(r"\bString\b", flat(sentence)) is not None
+            integer = integer or re.search(r"\bInteger\b", flat(sentence)) is not None
             continue
         objs += found
         array = array or re.search(r"\bArray of\b", flat(sentence)) is not None
         true = true or says_true
     if len(set(objs)) > 1:
         raise Fail(f"`{method.name}` returns {sorted(set(objs))}: it has more than one result")
-    if not objs and not true and not string:
+    if not objs and not true and not string and not integer:
         raise Fail(f"cannot place what `{method.name}` returns")
+    if not objs and not true and string and integer:
+        raise Fail(f"`{method.name}` returns both a String and an Integer")
     if not objs and string and not true:
         return "str"
+    if not objs and integer and not true:
+        return "int"
     if not objs:
         return None
     name = objs[0]

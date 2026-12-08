@@ -75,6 +75,31 @@
 //! `member_limit` with `creates_join_request`, a subscription period other than 30 days
 //! (2592000 seconds), and a join query it did not issue or that is answered.
 //!
+//! **A chat's own settings, pins, topics and boosts are held.** A chat holds the title,
+//! description, photo (the bytes `setChatPhoto` uploaded, a plain `InputFile` that is never
+//! anything but an upload) and group sticker set the bot set ([`FakeTelegram::chat_state`]), which
+//! `getChat` answers as a `ChatFullInfo` with the most recent pinned message; Telegram refuses a
+//! photo or a title change in a private chat. `pinChatMessage` pins a message the fake holds
+//! (`message to pin not found` otherwise) in the topic it is in, or else in the chat
+//! ([`FakeTelegram::pinned`], in the order pinned); `unpinChatMessage` takes a message off or, with
+//! no `message_id`, the most recent one by date; `unpinAllChatMessages` and
+//! `unpinAllGeneralForumTopicMessages` clear the pins outside the topics, which are the General
+//! topic's, and `unpinAllForumTopicMessages` those of one topic. `leaveChat` removes the chat and
+//! what it holds, so a later call is `chat not found`. A chat takes forum topics: `createForumTopic`
+//! holds one under a minted `message_thread_id`, the id of the service message that announces it
+//! ([`FakeTelegram::topic`]: its name, the `icon_color` (one of the six Telegram takes, else
+//! refused), the icon, whether it is closed and its pins), and a message sent into it is in it.
+//! An unknown topic is `TOPIC_ID_INVALID`, a closed topic that is edited `TOPIC_CLOSED`, and a
+//! close, reopen or edit that changes nothing `TOPIC_NOT_MODIFIED`; `deleteForumTopic` takes the
+//! topic's messages with it. The General topic ([`FakeTelegram::general_topic`]) is held the same
+//! way: hiding it closes it and reopening it unhides it, as the page says. A user's boosts
+//! ([`FakeTelegram::seed_boost`]) and the messages of a user's personal chat
+//! ([`FakeTelegram::seed_personal_chat`]) are seeded and read back by `getUserChatBoosts` and
+//! `getUserPersonalChatMessages`; `getChatMember`, `getChatAdministrators` and
+//! `getChatMemberCount` read the members the bot changed (a user the bot met is a plain
+//! member), each a `ChatMember` of the status, the dates, the rights or permissions and the title
+//! or tag it holds.
+//!
 //! **`attach://` is general, for every method.** A file Telegram takes inside a JSON
 //! parameter (an item of a media group, an option of a poll) is a multipart part the JSON
 //! refers to as `attach://<name>`. The fake reads every parameter, a form field's JSON text
@@ -652,7 +677,66 @@ const METHODS: &[Method] = &[
         &["chat_join_request_query_id", "web_app_url"],
         &[],
     ),
+    ("setChatPhoto", &["chat_id", "photo"], &[]),
+    ("deleteChatPhoto", &["chat_id"], &[]),
+    ("setChatTitle", &["chat_id", "title"], &[]),
+    ("setChatDescription", &["chat_id"], &[&["description"]]),
+    (
+        "pinChatMessage",
+        &["chat_id", "message_id"],
+        &[&["business_connection_id", "disable_notification"]],
+    ),
+    (
+        "unpinChatMessage",
+        &["chat_id"],
+        &[&["business_connection_id", "message_id"]],
+    ),
+    ("unpinAllChatMessages", &["chat_id"], &[]),
+    ("leaveChat", &["chat_id"], &[]),
+    ("getChat", &["chat_id"], &[]),
+    ("getChatAdministrators", &["chat_id"], &[&["return_bots"]]),
+    ("getChatMemberCount", &["chat_id"], &[]),
+    ("getChatMember", &["chat_id", "user_id"], &[]),
+    ("getChatShareThemeBackdrops", &[], &[]),
+    ("getUserPersonalChatMessages", &["user_id", "limit"], &[]),
+    ("setChatStickerSet", &["chat_id", "sticker_set_name"], &[]),
+    ("deleteChatStickerSet", &["chat_id"], &[]),
+    ("getForumTopicIconStickers", &[], &[]),
+    (
+        "createForumTopic",
+        &["chat_id", "name"],
+        &[&["icon_color", "icon_custom_emoji_id"]],
+    ),
+    (
+        "editForumTopic",
+        &["chat_id", "message_thread_id"],
+        &[&["name", "icon_custom_emoji_id"]],
+    ),
+    ("closeForumTopic", &["chat_id", "message_thread_id"], &[]),
+    ("reopenForumTopic", &["chat_id", "message_thread_id"], &[]),
+    ("deleteForumTopic", &["chat_id", "message_thread_id"], &[]),
+    (
+        "unpinAllForumTopicMessages",
+        &["chat_id", "message_thread_id"],
+        &[],
+    ),
+    ("editGeneralForumTopic", &["chat_id", "name"], &[]),
+    ("closeGeneralForumTopic", &["chat_id"], &[]),
+    ("reopenGeneralForumTopic", &["chat_id"], &[]),
+    ("hideGeneralForumTopic", &["chat_id"], &[]),
+    ("unhideGeneralForumTopic", &["chat_id"], &[]),
+    ("unpinAllGeneralForumTopicMessages", &["chat_id"], &[]),
+    ("getUserChatBoosts", &["chat_id", "user_id"], &[]),
 ];
+
+/// The six colors, in RGB, Telegram takes for a forum topic's icon; the first is the one a topic
+/// created with no `icon_color` gets.
+const ICON_COLORS: &[i64] = &[
+    7_322_096, 16_766_590, 13_338_331, 9_367_192, 16_749_490, 16_478_047,
+];
+
+/// The name of a forum's General topic until the bot edits it.
+const GENERAL: &str = "General";
 
 /// The rights `promoteChatMember` takes, each a `Boolean`.
 const RIGHTS: &[&str] = &[
@@ -1031,6 +1115,49 @@ impl Member {
     }
 }
 
+/// What the fake holds of a chat's own settings, as the bot set them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ChatState {
+    /// The title: the chat's own until `setChatTitle` changes it, `None` for a chat with none.
+    pub title: Option<String>,
+    pub description: Option<String>,
+    /// The bytes of the photo `setChatPhoto` uploaded.
+    pub photo: Option<Vec<u8>>,
+    /// The file ids of that photo: the small one and its unique id, the big one and its.
+    pub photo_files: Option<[String; 4]>,
+    /// The name of the group sticker set.
+    pub sticker_set: Option<String>,
+}
+
+/// A forum topic the fake holds.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Topic {
+    pub name: String,
+    pub icon_color: i64,
+    pub icon_custom_emoji_id: Option<String>,
+    pub closed: bool,
+    /// The messages pinned in it, in the order pinned.
+    pub pinned: Vec<i64>,
+}
+
+/// A forum's General topic: held as it was made until the bot changes it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct General {
+    pub name: String,
+    pub closed: bool,
+    pub hidden: bool,
+}
+
+impl Default for General {
+    fn default() -> Self {
+        Self {
+            name: GENERAL.to_string(),
+            closed: false,
+            hidden: false,
+        }
+    }
+}
+
 /// A join request query the fake issued: whose request it is, the answer once the bot gave it
 /// (the parameters of `answerChatJoinRequestQuery`), and the Mini App shown for it.
 #[derive(Debug, Clone)]
@@ -1055,6 +1182,19 @@ struct Store {
     join_requests: HashMap<(i64, i64), Value>,
     /// The join request queries the fake issued, by id.
     join_queries: HashMap<String, JoinQuery>,
+    /// What the bot set on a chat's title, description, photo and sticker set.
+    settings: HashMap<i64, ChatState>,
+    /// The messages pinned in a chat outside its topics, in the order pinned: the General
+    /// topic's.
+    pins: HashMap<i64, Vec<i64>>,
+    /// The forum topics of a chat, by chat and `message_thread_id`.
+    topics: HashMap<(i64, i64), Topic>,
+    /// The General topic of a chat, once the bot changed it.
+    generals: HashMap<i64, General>,
+    /// The boosts a user added to a chat, by chat and user, as `ChatBoost`s.
+    boosts: HashMap<(i64, i64), Vec<Value>>,
+    /// The messages in the personal chat of a user, oldest first.
+    personal: HashMap<i64, Vec<Value>>,
     /// Every chat the bot is in, as its `Chat` object.
     chats: HashMap<i64, Value>,
     /// Every message the bot knows, by chat and id.
@@ -1232,6 +1372,38 @@ impl Store {
             }),
         };
         found.ok_or_else(|| self.refusal("chat_not_found"))
+    }
+
+    /// The topic of `chat` that `value`, a `message_thread_id`, names, or the refusal for one the
+    /// chat does not hold.
+    fn thread(&self, chat: i64, value: Option<&Value>) -> Result<i64, Answer> {
+        match value
+            .and_then(int)
+            .filter(|thread| self.topics.contains_key(&(chat, *thread)))
+        {
+            Some(thread) => Ok(thread),
+            None => Err(self.refusal("topic_id_invalid")),
+        }
+    }
+
+    /// The topic the held message `id` of `chat` is in, if it is in one the chat holds.
+    fn topic_of(&self, chat: i64, id: i64) -> Option<i64> {
+        let thread = self.messages.get(&(chat, id))?["message_thread_id"].as_i64()?;
+        self.topics.contains_key(&(chat, thread)).then_some(thread)
+    }
+
+    /// The list of pins of the topic `thread` of `chat`, or of the chat outside its topics.
+    fn pin_list(&mut self, chat: i64, thread: Option<i64>) -> &mut Vec<i64> {
+        match thread {
+            Some(t) if self.topics.contains_key(&(chat, t)) => {
+                &mut self
+                    .topics
+                    .get_mut(&(chat, t))
+                    .expect("a held topic")
+                    .pinned
+            }
+            _ => self.pins.entry(chat).or_default(),
+        }
     }
 }
 
@@ -1667,6 +1839,78 @@ impl FakeTelegram {
             .join_queries
             .get(id)
             .and_then(|q| q.web_app.clone())
+    }
+
+    /// What the fake holds of `chat`'s own settings: the title (the chat's own until the bot
+    /// changed it), the description, photo and group sticker set the bot set.
+    pub fn chat_state(&self, chat: i64) -> ChatState {
+        let s = lock(&self.store);
+        let mut state = s.settings.get(&chat).cloned().unwrap_or_default();
+        if state.title.is_none() {
+            state.title = s
+                .chats
+                .get(&chat)
+                .and_then(|c| c["title"].as_str())
+                .map(str::to_string);
+        }
+        state
+    }
+
+    /// The messages pinned in `chat` outside its topics, in the order pinned.
+    pub fn pinned(&self, chat: i64) -> Vec<i64> {
+        lock(&self.store)
+            .pins
+            .get(&chat)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The forum topic `thread` of `chat`, while it exists.
+    pub fn topic(&self, chat: i64, thread: i64) -> Option<Topic> {
+        lock(&self.store).topics.get(&(chat, thread)).cloned()
+    }
+
+    /// The General topic of `chat`: as it was made until the bot changed it.
+    pub fn general_topic(&self, chat: i64) -> General {
+        lock(&self.store)
+            .generals
+            .get(&chat)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// `user`, who becomes known, has boosted `chat` with the boost `boost_id`, which expires at
+    /// `expiration_date`: a boost from a Telegram Premium subscription.
+    pub fn seed_boost(&self, chat: i64, user: i64, boost_id: &str, expiration_date: i64) {
+        let mut s = lock(&self.store);
+        let user_object = s.users.entry(user).or_insert_with(
+            || json!({"id": user, "is_bot": false, "first_name": format!("User {user}")}),
+        );
+        let user_object = user_object.clone();
+        let mut boost = s.template("getUserChatBoosts")["boosts"][0].clone();
+        boost["boost_id"] = json!(boost_id);
+        boost["add_date"] = json!(expiration_date - 2_592_000);
+        boost["expiration_date"] = json!(expiration_date);
+        boost["source"] = json!({"source": "premium", "user": user_object});
+        s.boosts.entry((chat, user)).or_default().push(boost);
+    }
+
+    /// `user`, who becomes known, has these `texts` in the personal chat on the profile, oldest
+    /// first: each a `Message` of that channel.
+    pub fn seed_personal_chat(&self, user: i64, texts: &[&str]) {
+        let mut s = lock(&self.store);
+        s.users.entry(user).or_insert_with(
+            || json!({"id": user, "is_bot": false, "first_name": format!("User {user}")}),
+        );
+        let sample = s.template("getUserPersonalChatMessages")[0].clone();
+        let held = s.personal.entry(user).or_default();
+        for text in texts {
+            let mut message = sample.clone();
+            message["message_id"] = json!(held.len() as i64 + 1);
+            message["date"] = json!(now_secs());
+            message["text"] = json!(text);
+            held.push(message);
+        }
     }
 
     /// The webhook the bot has set, while it has one.
@@ -2119,6 +2363,32 @@ fn dispatch(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFi
         | "revokeChatInviteLink" => invite_link(s, method, p),
         "approveChatJoinRequest" | "declineChatJoinRequest" => decide_join_request(s, method, p),
         "answerChatJoinRequestQuery" | "sendChatJoinRequestWebApp" => join_query(s, method, p),
+        "setChatPhoto"
+        | "deleteChatPhoto"
+        | "setChatTitle"
+        | "setChatDescription"
+        | "setChatStickerSet"
+        | "deleteChatStickerSet" => chat_settings(s, method, p, files),
+        "pinChatMessage"
+        | "unpinChatMessage"
+        | "unpinAllChatMessages"
+        | "unpinAllForumTopicMessages"
+        | "unpinAllGeneralForumTopicMessages" => pin(s, method, p),
+        "leaveChat" => leave_chat(s, p),
+        "getChat" => get_chat(s, p),
+        "getChatAdministrators" | "getChatMemberCount" | "getChatMember" => {
+            chat_members(s, method, p)
+        }
+        "getChatShareThemeBackdrops" | "getForumTopicIconStickers" => Ok(s.template(method)),
+        "getUserPersonalChatMessages" => personal_chat(s, p),
+        "createForumTopic" | "editForumTopic" | "closeForumTopic" | "reopenForumTopic"
+        | "deleteForumTopic" => forum_topic(s, method, p),
+        "editGeneralForumTopic"
+        | "closeGeneralForumTopic"
+        | "reopenGeneralForumTopic"
+        | "hideGeneralForumTopic"
+        | "unhideGeneralForumTopic" => general_topic(s, method, p),
+        "getUserChatBoosts" => user_boosts(s, p),
         _ => send_file(s, method, p, files),
     }
 }
@@ -2470,6 +2740,13 @@ fn finish(
     p: &Map<String, Value>,
 ) -> Outcome {
     set_keyboard(&mut m, keyboard(p));
+    // A message sent into a topic the chat holds is in that topic.
+    if let Some(thread) = p.get("message_thread_id").and_then(int) {
+        if s.topics.contains_key(&(chat, thread)) {
+            m["message_thread_id"] = json!(thread);
+            m["is_topic_message"] = json!(true);
+        }
+    }
     match p.get("ephemeral_message_parameters") {
         Some(params) => hold_ephemeral(s, chat, m, reply, &structured(params)),
         None => Ok(hold(s, chat, m, reply)),
@@ -3378,6 +3655,447 @@ fn join_query(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
     if let Some(q) = s.join_queries.get_mut(&id) {
         q.answer = Some(Value::Object(p.clone()));
     }
+    Ok(s.template(method))
+}
+
+/// Set a chat's photo, title, description or group sticker set, or take the photo or the sticker
+/// set off, on a chat the bot is in. Telegram refuses to change the photo or the title of a
+/// private chat. The photo is a plain `InputFile`, so only an upload is one; it is held twice, as
+/// the small size and the big, under minted file ids.
+fn chat_settings(
+    s: &mut Store,
+    method: &str,
+    p: &Map<String, Value>,
+    files: &[SeenFile],
+) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let private = s.chats[&chat]["type"] == "private";
+    if private && matches!(method, "setChatPhoto" | "deleteChatPhoto") {
+        return Err(s.refusal("chat_photo_private"));
+    }
+    if private && method == "setChatTitle" {
+        return Err(s.refusal("chat_title_private"));
+    }
+    match method {
+        "setChatPhoto" => {
+            let Some(upload) = files.iter().find(|f| f.field == "photo") else {
+                return Err(s.malformed(method, "photo is not an upload"));
+            };
+            let small = hold_upload(s, method, "photo", upload)?;
+            let big = hold_upload(s, method, "photo", upload)?;
+            let state = s.settings.entry(chat).or_default();
+            state.photo = Some(upload.bytes.clone());
+            state.photo_files = Some([small.file_id, small.unique, big.file_id, big.unique]);
+        }
+        "deleteChatPhoto" => {
+            let state = s.settings.entry(chat).or_default();
+            state.photo = None;
+            state.photo_files = None;
+        }
+        "setChatTitle" => {
+            let title = text(&p["title"]).unwrap_or_default();
+            if !(1..=128).contains(&title.chars().count()) {
+                return Err(s.malformed(method, "title is not 1-128 characters"));
+            }
+            if let Some(held) = s.chats.get_mut(&chat) {
+                held["title"] = json!(title);
+            }
+            s.settings.entry(chat).or_default().title = Some(title);
+        }
+        "setChatDescription" => {
+            let description = p.get("description").and_then(text).unwrap_or_default();
+            if description.chars().count() > 255 {
+                return Err(s.malformed(method, "description is over 255 characters"));
+            }
+            s.settings.entry(chat).or_default().description =
+                (!description.is_empty()).then_some(description);
+        }
+        "setChatStickerSet" => {
+            let name = text(&p["sticker_set_name"]).unwrap_or_default();
+            if name.is_empty() {
+                return Err(s.malformed(method, "sticker_set_name is empty"));
+            }
+            s.settings.entry(chat).or_default().sticker_set = Some(name);
+        }
+        _ => s.settings.entry(chat).or_default().sticker_set = None,
+    }
+    Ok(s.template(method))
+}
+
+/// Pin a message, unpin one or the latest, or clear a list of pins, in a chat the bot is in. A
+/// message is pinned in the topic it is in, else in the chat, where the General topic's are.
+/// Telegram refuses to pin a message it does not hold, and a topic it does not know.
+fn pin(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    match method {
+        "pinChatMessage" => {
+            let Some(id) = p.get("message_id").and_then(int) else {
+                return Err(s.malformed(method, "message_id is not an integer"));
+            };
+            if !s.messages.contains_key(&(chat, id)) {
+                return Err(s.refusal("pin_not_found"));
+            }
+            let thread = s.topic_of(chat, id);
+            let list = s.pin_list(chat, thread);
+            if !list.contains(&id) {
+                list.push(id);
+            }
+        }
+        "unpinChatMessage" => {
+            let id = match p.get("message_id") {
+                Some(value) => match int(value) {
+                    Some(id) => Some(id),
+                    None => return Err(s.malformed(method, "message_id is not an integer")),
+                },
+                None if p.contains_key("business_connection_id") => {
+                    return Err(
+                        s.malformed(method, "message_id is required with business_connection_id")
+                    );
+                }
+                // The most recent pinned message, by sending date.
+                None => s
+                    .pins
+                    .get(&chat)
+                    .into_iter()
+                    .flatten()
+                    .copied()
+                    .max_by_key(|id| {
+                        let date = s
+                            .messages
+                            .get(&(chat, *id))
+                            .and_then(|m| m["date"].as_i64());
+                        (date.unwrap_or(0), *id)
+                    }),
+            };
+            if let Some(id) = id {
+                if let Some(list) = s.pins.get_mut(&chat) {
+                    list.retain(|pinned| *pinned != id);
+                }
+                for ((c, _), topic) in s.topics.iter_mut() {
+                    if *c == chat {
+                        topic.pinned.retain(|pinned| *pinned != id);
+                    }
+                }
+            }
+        }
+        "unpinAllForumTopicMessages" => {
+            let thread = s.thread(chat, p.get("message_thread_id"))?;
+            s.pin_list(chat, Some(thread)).clear();
+        }
+        _ => s.pin_list(chat, None).clear(),
+    }
+    Ok(s.template(method))
+}
+
+/// Leave a chat: the fake no longer holds it, nor what it held of its settings, pins and topics,
+/// so a later call is `chat not found`.
+fn leave_chat(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    s.chats.remove(&chat);
+    s.settings.remove(&chat);
+    s.pins.remove(&chat);
+    s.generals.remove(&chat);
+    s.topics.retain(|(c, _), _| *c != chat);
+    Ok(s.template("leaveChat"))
+}
+
+/// The `ChatFullInfo` of a chat the bot is in: the recorded one for its id, type and names, with
+/// what the bot set on it and its most recent pinned message.
+fn get_chat(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let own = s.chats[&chat].clone();
+    let mut info = s.template("getChat");
+    for field in ["title", "username", "first_name", "last_name", "is_forum"] {
+        if let Some(info) = info.as_object_mut() {
+            info.remove(field);
+        }
+        if !own[field].is_null() {
+            info[field] = own[field].clone();
+        }
+    }
+    info["id"] = own["id"].clone();
+    info["type"] = own["type"].clone();
+    let state = s.settings.get(&chat).cloned().unwrap_or_default();
+    if let Some(title) = state.title {
+        info["title"] = json!(title);
+    }
+    if let Some(description) = state.description {
+        info["description"] = json!(description);
+    }
+    if let Some([small, small_unique, big, big_unique]) = state.photo_files {
+        info["photo"] = json!({"small_file_id": small, "small_file_unique_id": small_unique,
+                               "big_file_id": big, "big_file_unique_id": big_unique});
+    }
+    if let Some(name) = state.sticker_set {
+        info["sticker_set_name"] = json!(name);
+    }
+    if let Some(permissions) = s.permissions.get(&chat) {
+        info["permissions"] = permissions.clone();
+    }
+    let latest = s
+        .pins
+        .get(&chat)
+        .into_iter()
+        .flatten()
+        .copied()
+        .max_by_key(|id| {
+            let date = s
+                .messages
+                .get(&(chat, *id))
+                .and_then(|m| m["date"].as_i64());
+            (date.unwrap_or(0), *id)
+        });
+    if let Some(message) = latest.and_then(|id| s.messages.get(&(chat, id))) {
+        info["pinned_message"] = message.clone();
+    }
+    Ok(info)
+}
+
+/// The `ChatMember` of `user` in `chat` as the fake holds them: a status, the user, and what the
+/// status carries (an administrator's rights, a restricted user's permissions, a ban's or a
+/// restriction's `until_date`, a custom title, a tag), flattened as the Bot API writes it.
+fn chat_member(s: &Store, chat: i64, user: i64) -> Value {
+    let held = s.members.get(&(chat, user)).cloned().unwrap_or_default();
+    let mut member = Map::new();
+    member.insert("status".into(), json!(held.status));
+    member.insert("user".into(), s.users[&user].clone());
+    match held.status.as_str() {
+        "creator" => {
+            member.insert("is_anonymous".into(), json!(false));
+        }
+        "administrator" => {
+            member.insert("can_be_edited".into(), json!(false));
+            for right in RIGHTS {
+                let set = held.rights.as_ref().is_some_and(|r| r[*right] == true);
+                member.insert(right.to_string(), json!(set));
+            }
+        }
+        "restricted" => {
+            member.insert("is_member".into(), json!(true));
+            if let Some(permissions) = held.permissions.as_ref().and_then(Value::as_object) {
+                member.extend(permissions.clone());
+            }
+            member.insert("until_date".into(), json!(held.until_date.unwrap_or(0)));
+        }
+        "kicked" => {
+            member.insert("until_date".into(), json!(held.until_date.unwrap_or(0)));
+        }
+        _ => {}
+    }
+    if let Some(title) = &held.custom_title {
+        member.insert("custom_title".into(), json!(title));
+    }
+    if let Some(tag) = &held.tag {
+        member.insert("tag".into(), json!(tag));
+    }
+    Value::Object(member)
+}
+
+/// The administrators of a chat the bot is in (the bots among them only if asked for, bar the
+/// bot itself), one member of it, or how many members it has: the users the bot has met that
+/// have not left or been kicked.
+fn chat_members(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    match method {
+        "getChatMember" => {
+            let user = s.user(p.get("user_id"))?;
+            Ok(chat_member(s, chat, user))
+        }
+        "getChatMemberCount" => {
+            let count = s
+                .users
+                .keys()
+                .filter(|user| {
+                    !matches!(
+                        s.members.get(&(chat, **user)).map(|m| m.status.as_str()),
+                        Some("left" | "kicked")
+                    )
+                })
+                .count();
+            Ok(json!(count))
+        }
+        _ => {
+            let bots = flag(p.get("return_bots"));
+            let mut admins: Vec<i64> = s
+                .members
+                .iter()
+                .filter(|((c, _), m)| {
+                    *c == chat && ["administrator", "creator"].contains(&m.status.as_str())
+                })
+                .map(|((_, user), _)| *user)
+                .filter(|user| {
+                    s.users
+                        .get(user)
+                        .is_some_and(|u| bots || u["is_bot"] != true || *user == BOT_ID)
+                })
+                .collect();
+            admins.sort_unstable();
+            Ok(Value::Array(
+                admins
+                    .into_iter()
+                    .map(|user| chat_member(s, chat, user))
+                    .collect(),
+            ))
+        }
+    }
+}
+
+/// The messages of a user's personal chat the fake holds, the last `limit` of them, oldest first.
+fn personal_chat(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let user = s.user(p.get("user_id"))?;
+    let limit = p.get("limit").and_then(int).unwrap_or(0);
+    if !(1..=20).contains(&limit) {
+        return Err(s.malformed(
+            "getUserPersonalChatMessages",
+            "limit is not between 1 and 20",
+        ));
+    }
+    let held = s.personal.get(&user).cloned().unwrap_or_default();
+    let skip = held.len().saturating_sub(limit as usize);
+    Ok(Value::Array(held[skip..].to_vec()))
+}
+
+/// The boosts a user added to a chat the bot is in.
+fn user_boosts(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let user = s.user(p.get("user_id"))?;
+    let boosts = s.boosts.get(&(chat, user)).cloned().unwrap_or_default();
+    Ok(json!({"boosts": boosts}))
+}
+
+/// Refuse a topic name Telegram would: one of 1-128 characters is the only kind it takes.
+fn topic_name(s: &mut Store, method: &str, name: &str) -> Result<(), Answer> {
+    if (1..=128).contains(&name.chars().count()) {
+        Ok(())
+    } else {
+        Err(s.malformed(method, "name is not 1-128 characters"))
+    }
+}
+
+/// Create a forum topic, or edit, close, reopen or delete one the chat holds. A new topic is
+/// named by the id of the service message that announces it. Telegram refuses a color of its
+/// icon outside the six, a topic it does not know, an edit of a closed topic, and a close,
+/// reopen or edit that changes nothing.
+fn forum_topic(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    if method == "createForumTopic" {
+        let name = text(&p["name"]).unwrap_or_default();
+        topic_name(s, method, &name)?;
+        let icon_color = match p.get("icon_color") {
+            None => ICON_COLORS[0],
+            Some(color) => match int(color).filter(|c| ICON_COLORS.contains(c)) {
+                Some(color) => color,
+                None => return Err(s.refusal("icon_color_invalid")),
+            },
+        };
+        let emoji = p
+            .get("icon_custom_emoji_id")
+            .and_then(text)
+            .filter(|e| !e.is_empty());
+        let thread = s.next_message_id(chat);
+        let mut created = json!({"name": name, "icon_color": icon_color});
+        if let Some(emoji) = &emoji {
+            created["icon_custom_emoji_id"] = json!(emoji);
+        }
+        let announcement = json!({
+            "message_id": thread,
+            "from": s.template("sendMessage")["from"].clone(),
+            "chat": s.chats[&chat].clone(),
+            "date": now_secs(),
+            "forum_topic_created": created,
+        });
+        s.messages.insert((chat, thread), announcement);
+        s.topics.insert(
+            (chat, thread),
+            Topic {
+                name: name.clone(),
+                icon_color,
+                icon_custom_emoji_id: emoji.clone(),
+                closed: false,
+                pinned: Vec::new(),
+            },
+        );
+        let mut topic = s.template("createForumTopic");
+        topic["message_thread_id"] = json!(thread);
+        topic["name"] = json!(name);
+        topic["icon_color"] = json!(icon_color);
+        match emoji {
+            Some(emoji) => topic["icon_custom_emoji_id"] = json!(emoji),
+            None => {
+                if let Some(topic) = topic.as_object_mut() {
+                    topic.remove("icon_custom_emoji_id");
+                }
+            }
+        }
+        return Ok(topic);
+    }
+    let thread = s.thread(chat, p.get("message_thread_id"))?;
+    let held = s.topics[&(chat, thread)].clone();
+    let mut changed = held.clone();
+    match method {
+        "editForumTopic" => {
+            if held.closed {
+                return Err(s.refusal("topic_closed"));
+            }
+            if let Some(name) = p.get("name").and_then(text).filter(|n| !n.is_empty()) {
+                topic_name(s, method, &name)?;
+                changed.name = name;
+            }
+            if let Some(emoji) = p.get("icon_custom_emoji_id").and_then(text) {
+                changed.icon_custom_emoji_id = (!emoji.is_empty()).then_some(emoji);
+            }
+        }
+        "closeForumTopic" => changed.closed = true,
+        "reopenForumTopic" => changed.closed = false,
+        _ => {
+            s.topics.remove(&(chat, thread));
+            s.messages.retain(|(c, id), m| {
+                !(*c == chat && (*id == thread || m["message_thread_id"] == thread))
+            });
+            if let Some(list) = s.pins.get_mut(&chat) {
+                list.retain(|id| s.messages.contains_key(&(chat, *id)));
+            }
+            return Ok(s.template(method));
+        }
+    }
+    if changed == held {
+        return Err(s.refusal("topic_not_modified"));
+    }
+    s.topics.insert((chat, thread), changed);
+    Ok(s.template(method))
+}
+
+/// Edit, close, reopen, hide or unhide the General topic of a chat the bot is in. Hiding it closes
+/// it and reopening it unhides it, as the page says; Telegram refuses an edit of a closed one and
+/// a change that changes nothing.
+fn general_topic(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let held = s.generals.get(&chat).cloned().unwrap_or_default();
+    let mut changed = held.clone();
+    match method {
+        "editGeneralForumTopic" => {
+            if held.closed {
+                return Err(s.refusal("topic_closed"));
+            }
+            let name = text(&p["name"]).unwrap_or_default();
+            topic_name(s, method, &name)?;
+            changed.name = name;
+        }
+        "closeGeneralForumTopic" => changed.closed = true,
+        "reopenGeneralForumTopic" => {
+            changed.closed = false;
+            changed.hidden = false;
+        }
+        "hideGeneralForumTopic" => {
+            changed.hidden = true;
+            changed.closed = true;
+        }
+        _ => changed.hidden = false,
+    }
+    if changed == held {
+        return Err(s.refusal("topic_not_modified"));
+    }
+    s.generals.insert(chat, changed);
     Ok(s.template(method))
 }
 

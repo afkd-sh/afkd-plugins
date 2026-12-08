@@ -402,15 +402,17 @@ fn page() -> Page {
 /// something, as an afkd type: an object is its type, `Array of X` is `list[X]`, only `True` is
 /// nothing (`None`), and an object or `True` is `T?`. A sentence that names no object and no
 /// `True` (the 429 `close` may return) is not about the result, unless it says `String`
-/// (`exportChatInviteLink` returns the link "as String"): then, with no other result, the result
-/// is `str`. A method with no sentence that is about its result cannot be placed.
+/// (`exportChatInviteLink` returns the link "as String") or `Integer` (`getChatMemberCount`
+/// returns the count): then, with no other result, the result is `str`, or `int`. A method with no
+/// sentence that is about its result cannot be placed.
 fn returns_of(
     sentences: &[String],
     anchors: &BTreeMap<String, String>,
     types: &BTreeSet<&str>,
 ) -> Result<Option<String>, String> {
     let mut objs: BTreeSet<String> = BTreeSet::new();
-    let (mut array, mut said_true, mut said_string) = (false, false, false);
+    let (mut array, mut said_true, mut said_string, mut said_integer) =
+        (false, false, false, false);
     for sentence in sentences {
         let found: Vec<&String> = anchors_of(sentence)
             .iter()
@@ -425,6 +427,9 @@ fn returns_of(
             said_string |= words
                 .split(|c: char| !c.is_alphanumeric())
                 .any(|w| w == "String");
+            said_integer |= words
+                .split(|c: char| !c.is_alphanumeric())
+                .any(|w| w == "Integer");
             continue;
         }
         objs.extend(found.into_iter().cloned());
@@ -435,7 +440,11 @@ fn returns_of(
     match (objs.next(), objs.next()) {
         (_, Some(_)) => Err("it names more than one result".into()),
         (None, None) if said_true => Ok(None),
+        (None, None) if said_string && said_integer => {
+            Err("it says both a String and an Integer".into())
+        }
         (None, None) if said_string => Ok(Some("str".into())),
+        (None, None) if said_integer => Ok(Some("int".into())),
         (None, None) => Err("it says no result".into()),
         (Some(name), None) if array => Ok(Some(format!("list[{name}]"))),
         (Some(name), None) if said_true => Ok(Some(format!("{name}?"))),
@@ -1649,7 +1658,25 @@ fn a_methods_result_is_read_from_its_sentences() {
     ] {
         assert_eq!(returns(link).as_deref(), Some("ChatInviteLink"), "{link}");
     }
+    // A result Telegram writes as `Integer` is an `int`, the other chat reads give their objects.
+    assert_eq!(returns("getChatMemberCount").as_deref(), Some("int"));
+    for (method, result) in [
+        ("getChat", "ChatFullInfo"),
+        ("getChatAdministrators", "list[ChatMember]"),
+        ("getChatMember", "ChatMember"),
+        ("getUserPersonalChatMessages", "list[Message]"),
+        ("getForumTopicIconStickers", "list[Sticker]"),
+        ("createForumTopic", "ForumTopic"),
+        ("getChatShareThemeBackdrops", "ChatShareThemeBackdrops"),
+        ("getUserChatBoosts", "UserChatBoosts"),
+    ] {
+        assert_eq!(returns(method).as_deref(), Some(result), "{method}");
+    }
     for nothing in [
+        "setChatPhoto",
+        "pinChatMessage",
+        "leaveChat",
+        "editForumTopic",
         "banChatMember",
         "answerChatJoinRequestQuery",
         "logOut",

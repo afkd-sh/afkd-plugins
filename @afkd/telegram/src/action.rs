@@ -448,6 +448,48 @@ mod tests {
             ("get_user_profile_photos", "getUserProfilePhotos"),
             ("get_user_profile_audios", "getUserProfileAudios"),
             ("set_user_emoji_status", "setUserEmojiStatus"),
+            ("set_chat_photo", "setChatPhoto"),
+            ("delete_chat_photo", "deleteChatPhoto"),
+            ("set_chat_title", "setChatTitle"),
+            ("set_chat_description", "setChatDescription"),
+            ("pin_chat_message", "pinChatMessage"),
+            ("unpin_chat_message", "unpinChatMessage"),
+            ("unpin_all_chat_messages", "unpinAllChatMessages"),
+            ("leave_chat", "leaveChat"),
+            ("get_chat", "getChat"),
+            ("get_chat_administrators", "getChatAdministrators"),
+            ("get_chat_member_count", "getChatMemberCount"),
+            ("get_chat_member", "getChatMember"),
+            (
+                "get_chat_share_theme_backdrops",
+                "getChatShareThemeBackdrops",
+            ),
+            (
+                "get_user_personal_chat_messages",
+                "getUserPersonalChatMessages",
+            ),
+            ("set_chat_sticker_set", "setChatStickerSet"),
+            ("delete_chat_sticker_set", "deleteChatStickerSet"),
+            ("get_forum_topic_icon_stickers", "getForumTopicIconStickers"),
+            ("create_forum_topic", "createForumTopic"),
+            ("edit_forum_topic", "editForumTopic"),
+            ("close_forum_topic", "closeForumTopic"),
+            ("reopen_forum_topic", "reopenForumTopic"),
+            ("delete_forum_topic", "deleteForumTopic"),
+            (
+                "unpin_all_forum_topic_messages",
+                "unpinAllForumTopicMessages",
+            ),
+            ("edit_general_forum_topic", "editGeneralForumTopic"),
+            ("close_general_forum_topic", "closeGeneralForumTopic"),
+            ("reopen_general_forum_topic", "reopenGeneralForumTopic"),
+            ("hide_general_forum_topic", "hideGeneralForumTopic"),
+            ("unhide_general_forum_topic", "unhideGeneralForumTopic"),
+            (
+                "unpin_all_general_forum_topic_messages",
+                "unpinAllGeneralForumTopicMessages",
+            ),
+            ("get_user_chat_boosts", "getUserChatBoosts"),
         ] {
             let What::Method { method: got, .. } = decoded(action, json!({})).what else {
                 panic!("{action} is not a method");
@@ -849,6 +891,49 @@ mod tests {
         assert!(e.contains("is not a file"), "{e}");
     }
 
+    /// A chat's photo is a plain `InputFile`, so it is only ever a path: an absolute one is
+    /// uploaded as the part `photo`, any other is refused before anything is sent.
+    #[test]
+    fn a_chat_photo_is_always_a_path() {
+        let dir = Dir::new("chat-photo");
+        let photo = dir.file("group.jpg", b"\xff\xd8\xff");
+        let What::Method {
+            method,
+            body: Body::Form { fields, files },
+            ..
+        } = decoded(
+            "set_chat_photo",
+            json!({"chat_id": "-1001234567890", "photo": photo}),
+        )
+        .what
+        else {
+            panic!("a chat photo makes a form");
+        };
+        assert_eq!(method, "setChatPhoto");
+        assert!(fields.contains(&("chat_id".into(), "-1001234567890".into())));
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].field, "photo");
+        assert_eq!(files[0].name, "group.jpg");
+
+        for (photo, said) in [
+            ("group.jpg", "`group.jpg` is not an absolute path"),
+            (
+                "AgACAgQAAxkDAAIBPWcS",
+                "`AgACAgQAAxkDAAIBPWcS` is not an absolute path",
+            ),
+        ] {
+            let e = from_call(
+                "set_chat_photo",
+                &with_bot(json!({"chat_id": "42", "photo": photo})),
+            )
+            .unwrap_err();
+            assert!(
+                e.starts_with("set_chat_photo: parameter photo: ") && e.contains(said),
+                "{e}"
+            );
+        }
+    }
+
     #[test]
     fn download_file_decodes_its_path_and_its_destination() {
         let call = decoded(
@@ -1050,6 +1135,25 @@ mod tests {
         assert_eq!(
             e,
             "Telegram's answer does not read as a str: the value is not a str"
+        );
+    }
+
+    /// A result Telegram writes as `Integer` (`getChatMemberCount`'s count) is given as the number.
+    #[test]
+    fn an_int_result_is_given_as_the_number() {
+        let creds = decoded("log_out", json!({})).creds;
+        let returns = Returns {
+            ty: Ty::Int,
+            optional: false,
+        };
+        assert_eq!(
+            given(&creds, Some(&returns), &json!(42)).unwrap(),
+            Done::Value(json!(42))
+        );
+        let e = given(&creds, Some(&returns), &json!("42")).unwrap_err();
+        assert_eq!(
+            e,
+            "Telegram's answer does not read as a int: the value is not an int"
         );
     }
 
