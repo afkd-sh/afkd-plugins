@@ -1231,3 +1231,289 @@ fn the_bots_own_settings_are_refused_as_telegram_refuses_them() {
     );
     assert_eq!(fake.profile_photo(), None);
 }
+
+/// A sticker set is made from an `attach://` part and a file id, changed by each edit, read back
+/// as a `StickerSet`, and gone with its last sticker or its deletion.
+#[test]
+fn a_sticker_set_is_made_edited_read_and_deleted() {
+    let fake = FakeTelegram::start();
+    let anna = 111_111_111;
+    let set = "drift_by_afkd_drift_bot";
+    fake.seed_file("STK_A", b"A");
+    let stickers = json!([
+        {"sticker": "attach://file0", "format": "static", "emoji_list": ["🚀"]},
+        {"sticker": "STK_A", "format": "video", "emoji_list": ["🐱"], "keywords": ["katt"]},
+    ])
+    .to_string();
+    let (content_type, body) = multipart(&[
+        Part::Field("user_id", &anna.to_string()),
+        Part::Field("name", set),
+        Part::Field("title", "Drift"),
+        Part::Field("stickers", &stickers),
+        Part::File("file0", b"rocket"),
+    ]);
+    let (status, answer) = post(&fake, "createNewStickerSet", &content_type, &body);
+    assert_eq!((status, &answer["result"]), (200, &json!(true)), "{answer}");
+    let held = fake.sticker_set(set).unwrap();
+    assert_eq!(
+        (held.owner, held.title.as_str(), held.sticker_type.as_str()),
+        (anna, "Drift", "regular")
+    );
+    assert!(!held.needs_repainting);
+    assert_eq!(
+        fake.file(&held.stickers[0].file_id),
+        Some(b"rocket".to_vec())
+    );
+    assert_eq!(held.stickers[1].file_id, "STK_A");
+    assert_eq!(held.stickers[1].keywords, ["katt"]);
+
+    let (status, answer) = call(&fake, "getStickerSet", json!({"name": set}));
+    assert_eq!(status, 200, "{answer}");
+    let result = &answer["result"];
+    assert_eq!(
+        (result["name"].clone(), result["sticker_type"].clone()),
+        (json!(set), json!("regular"))
+    );
+    assert_eq!(result["stickers"].as_array().map(Vec::len), Some(2));
+    assert_eq!(result["stickers"][1]["is_video"], true);
+    assert_eq!(result["stickers"][1]["emoji"], "🐱");
+    assert_eq!(result["stickers"][1]["set_name"], set);
+    assert!(result.get("thumbnail").is_none());
+
+    // The edits change what is held.
+    let first = held.stickers[0].file_id.clone();
+    for (method, body) in [
+        (
+            "setStickerPositionInSet",
+            json!({"sticker": "STK_A", "position": 0}),
+        ),
+        (
+            "setStickerEmojiList",
+            json!({"sticker": "STK_A", "emoji_list": ["🙈", "🙉"]}),
+        ),
+        ("setStickerKeywords", json!({"sticker": "STK_A"})),
+        (
+            "setStickerSetTitle",
+            json!({"name": set, "title": "Drifted"}),
+        ),
+        (
+            "setStickerSetThumbnail",
+            json!({"name": set, "user_id": anna, "thumbnail": "STK_A", "format": "video"}),
+        ),
+    ] {
+        assert_eq!(call(&fake, method, body).0, 200, "{method}");
+    }
+    let held = fake.sticker_set(set).unwrap();
+    assert_eq!(held.title, "Drifted");
+    assert_eq!(held.thumbnail.as_deref(), Some("STK_A"));
+    assert_eq!(held.stickers[0].file_id, "STK_A");
+    assert_eq!(held.stickers[0].emoji_list, ["🙈", "🙉"]);
+    assert_eq!(held.stickers[0].keywords, Vec::<String>::new());
+    let (_, answer) = call(&fake, "getStickerSet", json!({"name": set}));
+    assert_eq!(answer["result"]["thumbnail"]["file_id"], "STK_A");
+
+    // The last sticker out takes the set with it, and so does a deletion.
+    assert_eq!(
+        call(&fake, "deleteStickerFromSet", json!({"sticker": "STK_A"})).0,
+        200
+    );
+    assert_eq!(fake.sticker_set(set).unwrap().stickers.len(), 1);
+    assert_eq!(
+        call(&fake, "deleteStickerFromSet", json!({"sticker": first})).0,
+        200
+    );
+    assert_eq!(fake.sticker_set(set), None);
+
+    let stickers = json!([{"sticker": "STK_A", "format": "static", "emoji_list": ["🚀"]}]);
+    let make = json!({"user_id": anna, "name": set, "title": "Again", "stickers": stickers});
+    assert_eq!(call(&fake, "createNewStickerSet", make).0, 200);
+    assert_eq!(call(&fake, "deleteStickerSet", json!({"name": set})).0, 200);
+    assert_eq!(fake.sticker_set(set), None);
+    assert!(
+        fake.invalid_requests().is_empty(),
+        "{:?}",
+        fake.invalid_requests()
+    );
+}
+
+/// Telegram's refusals of sticker sets, and the requests it takes no part of, which the fake
+/// records as invalid.
+#[test]
+fn a_sticker_set_is_refused_as_telegram_refuses_it() {
+    let fake = FakeTelegram::start();
+    let anna = 111_111_111;
+    let set = "drift_by_afkd_drift_bot";
+    fake.seed_file("STK_A", b"A");
+    let one = json!([{"sticker": "STK_A", "format": "static", "emoji_list": ["🚀"]}]);
+    let ask = |method: &str, body: Value| refusal(call(&fake, method, body));
+    let make = |name: &str| json!({"user_id": anna, "name": name, "title": "Drift", "stickers": one.clone()});
+
+    assert_eq!(call(&fake, "createNewStickerSet", make(set)).0, 200);
+    assert_eq!(
+        ask("createNewStickerSet", make(set)),
+        "Bad Request: sticker set name is already occupied"
+    );
+    assert_eq!(
+        ask("createNewStickerSet", make("drift_by_other_bot")),
+        "Bad Request: sticker set name must end in \"_by_<bot username>\""
+    );
+    assert_eq!(
+        ask(
+            "createNewStickerSet",
+            json!({"user_id": 5, "name": "x_by_afkd_drift_bot",
+                                          "title": "t", "stickers": one})
+        ),
+        "Bad Request: user not found"
+    );
+    for (method, body) in [
+        ("getStickerSet", json!({"name": "none_by_afkd_drift_bot"})),
+        (
+            "deleteStickerSet",
+            json!({"name": "none_by_afkd_drift_bot"}),
+        ),
+        (
+            "setStickerSetTitle",
+            json!({"name": "none_by_afkd_drift_bot", "title": "t"}),
+        ),
+    ] {
+        assert_eq!(
+            ask(method, body),
+            "Bad Request: STICKERSET_INVALID",
+            "{method}"
+        );
+    }
+    for (method, body) in [
+        (
+            "setStickerPositionInSet",
+            json!({"sticker": "STK_Z", "position": 0}),
+        ),
+        ("deleteStickerFromSet", json!({"sticker": "STK_Z"})),
+        (
+            "setStickerEmojiList",
+            json!({"sticker": "STK_Z", "emoji_list": ["🚀"]}),
+        ),
+        ("setStickerKeywords", json!({"sticker": "STK_Z"})),
+        ("setStickerMaskPosition", json!({"sticker": "STK_Z"})),
+    ] {
+        assert_eq!(
+            ask(method, body),
+            "Bad Request: STICKER_INVALID",
+            "{method}"
+        );
+    }
+    assert_eq!(
+        ask("sendSticker", json!({"chat_id": GROUP, "sticker": "STK_Z"})),
+        "Bad Request: invalid file_id"
+    );
+    assert!(fake.invalid_requests().is_empty());
+
+    // Invalid, whatever Telegram would answer.
+    for (method, body, why) in [
+        (
+            "createNewStickerSet",
+            json!({"user_id": anna, "name": "y_by_afkd_drift_bot", "title": "t",
+                   "stickers": [{"sticker": "STK_A", "format": "gif", "emoji_list": ["🚀"]}]}),
+            "sticker.format is not static, animated or video",
+        ),
+        (
+            "createNewStickerSet",
+            json!({"user_id": anna, "name": "y_by_afkd_drift_bot", "title": "t",
+                   "stickers": [{"sticker": "STK_A", "format": "static", "emoji_list": []}]}),
+            "emoji_list is not a list of 1-20 emoji",
+        ),
+        (
+            "createNewStickerSet",
+            json!({"user_id": anna, "name": "y_by_afkd_drift_bot", "title": "t", "stickers": []}),
+            "stickers is not a list of 1-50 InputStickers",
+        ),
+        (
+            "setStickerPositionInSet",
+            json!({"sticker": "STK_A", "position": 3}),
+            "position is not a place in the set",
+        ),
+        (
+            "setStickerMaskPosition",
+            json!({"sticker": "STK_A", "mask_position": {"point": "ears"}}),
+            "mask_position is not a MaskPosition",
+        ),
+    ] {
+        let said = refusal(call(&fake, method, body));
+        assert_eq!(said, format!("Bad Request: {why}"), "{method}");
+    }
+    assert_eq!(fake.invalid_requests().len(), 5);
+    assert_eq!(fake.sticker_set("y_by_afkd_drift_bot"), None);
+}
+
+/// An inline query the fake delivers, and a web app query a test seeds, are each answered
+/// once; more than 50 results are refused and leave the query unanswered.
+#[test]
+fn inline_and_web_app_queries_are_answered_once() {
+    let fake = FakeTelegram::start();
+    let query = json!({"id": "iq-1", "from": {"id": 111_111_111, "is_bot": false,
+                                              "first_name": "Anna"},
+                       "query": "deploy", "offset": ""});
+    fake.deliver_update("inline_query", query);
+    fake.seed_web_app_query("wq-1", 111_111_111);
+    let article = json!({"type": "article", "id": "a", "title": "A",
+                         "input_message_content": {"message_text": "a"}});
+
+    let many: Vec<Value> = (0..51).map(|_| article.clone()).collect();
+    let answer = json!({"inline_query_id": "iq-1", "results": many});
+    assert_eq!(
+        refusal(call(&fake, "answerInlineQuery", answer)),
+        "Bad Request: RESULTS_TOO_MUCH"
+    );
+    assert_eq!(fake.inline_answer("iq-1"), None);
+
+    let answer = json!({"inline_query_id": "iq-1", "results": [article.clone()], "cache_time": 5});
+    assert_eq!(call(&fake, "answerInlineQuery", answer.clone()).0, 200);
+    assert_eq!(fake.inline_answer("iq-1"), Some(answer.clone()));
+    let too_old =
+        "Bad Request: query is too old and response timeout expired or query ID is invalid";
+    assert_eq!(refusal(call(&fake, "answerInlineQuery", answer)), too_old);
+    let unknown = json!({"inline_query_id": "iq-2", "results": []});
+    assert_eq!(refusal(call(&fake, "answerInlineQuery", unknown)), too_old);
+
+    let answer = json!({"web_app_query_id": "wq-1", "result": article});
+    let (status, sent) = call(&fake, "answerWebAppQuery", answer.clone());
+    assert_eq!(status, 200, "{sent}");
+    assert!(sent["result"]["inline_message_id"].as_str().is_some());
+    assert_eq!(fake.web_app_answer("wq-1"), Some(answer.clone()));
+    assert_eq!(refusal(call(&fake, "answerWebAppQuery", answer)), too_old);
+    assert!(fake.invalid_requests().is_empty());
+}
+
+/// A prepared inline message and a prepared keyboard button are minted an id and held with what
+/// they were given; a button that asks for nothing is refused.
+#[test]
+fn prepared_messages_and_buttons_are_held() {
+    let fake = FakeTelegram::start();
+    let anna = 111_111_111;
+    let article = json!({"type": "article", "id": "a", "title": "A",
+                         "input_message_content": {"message_text": "a"}});
+    let message = json!({"user_id": anna, "result": article, "allow_group_chats": true});
+    let (status, saved) = call(&fake, "savePreparedInlineMessage", message.clone());
+    assert_eq!(status, 200, "{saved}");
+    let id = saved["result"]["id"].as_str().unwrap();
+    assert!(saved["result"]["expiration_date"].as_i64().unwrap() > 0);
+    assert_eq!(fake.prepared_message(id), Some(message));
+    assert_eq!(fake.prepared_message("nothing"), None);
+
+    let button = json!({"user_id": anna,
+                        "button": {"text": "Pick", "request_users": {"request_id": 1}}});
+    let (status, saved) = call(&fake, "savePreparedKeyboardButton", button.clone());
+    assert_eq!(status, 200, "{saved}");
+    let id = saved["result"]["id"].as_str().unwrap();
+    assert_eq!(fake.prepared_button(id), Some(button));
+    let plain = json!({"user_id": anna, "button": {"text": "Plain"}});
+    assert_eq!(
+        refusal(call(&fake, "savePreparedKeyboardButton", plain)),
+        "Bad Request: BUTTON_TYPE_INVALID"
+    );
+    let stranger = json!({"user_id": 5, "result": article});
+    assert_eq!(
+        refusal(call(&fake, "savePreparedInlineMessage", stranger)),
+        "Bad Request: user not found"
+    );
+    assert!(fake.invalid_requests().is_empty());
+}

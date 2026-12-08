@@ -1710,6 +1710,36 @@ fn a_methods_result_is_read_from_its_sentences() {
     ] {
         assert_eq!(returns(nothing), None, "{nothing}");
     }
+    // Stickers, inline mode and web apps: a sticker sent is a `Message`, the reads and the
+    // prepared things give their objects; the sets' edits and the answers give `True`.
+    for (method, result) in [
+        ("sendSticker", "Message"),
+        ("getStickerSet", "StickerSet"),
+        ("getCustomEmojiStickers", "list[Sticker]"),
+        ("uploadStickerFile", "File"),
+        ("answerWebAppQuery", "SentWebAppMessage"),
+        ("savePreparedInlineMessage", "PreparedInlineMessage"),
+        ("savePreparedKeyboardButton", "PreparedKeyboardButton"),
+    ] {
+        assert_eq!(returns(method).as_deref(), Some(result), "{method}");
+    }
+    for nothing in [
+        "createNewStickerSet",
+        "addStickerToSet",
+        "setStickerPositionInSet",
+        "deleteStickerFromSet",
+        "replaceStickerInSet",
+        "setStickerEmojiList",
+        "setStickerKeywords",
+        "setStickerMaskPosition",
+        "setStickerSetTitle",
+        "setStickerSetThumbnail",
+        "setCustomEmojiStickerSetThumbnail",
+        "deleteStickerSet",
+        "answerInlineQuery",
+    ] {
+        assert_eq!(returns(nothing), None, "{nothing}");
+    }
     for nothing in [
         "setChatPhoto",
         "pinChatMessage",

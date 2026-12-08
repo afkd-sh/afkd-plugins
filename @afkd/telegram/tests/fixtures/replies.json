@@ -614,5 +614,65 @@
   "verifyUser": {"ok": true, "result": true},
   "verifyChat": {"ok": true, "result": true},
   "removeUserVerification": {"ok": true, "result": true},
-  "removeChatVerification": {"ok": true, "result": true}
+  "removeChatVerification": {"ok": true, "result": true},
+  "sendSticker": {
+    "ok": true,
+    "result": {
+      "message_id": 4750,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794218800,
+      "sticker": {
+        "width": 512, "height": 512, "emoji": "🚀", "set_name": "drift_by_afkd_drift_bot", "is_animated": false, "is_video": false, "type": "regular",
+        "thumbnail": {"file_id": "AAMCAgADGQEAAhJ8Zy_thumb", "file_unique_id": "AQADy1wAAm", "file_size": 3302, "width": 128, "height": 128},
+        "file_id": "CAACAgIAAxkBAAISfFcvRocket", "file_unique_id": "AgADy1wAAm", "file_size": 15204
+      }
+    }
+  },
+  "getStickerSet": {
+    "ok": true,
+    "result": {
+      "name": "drift_by_afkd_drift_bot",
+      "title": "Drift stickers",
+      "sticker_type": "regular",
+      "stickers": [
+        {
+          "width": 512, "height": 512, "emoji": "🚀", "set_name": "drift_by_afkd_drift_bot", "is_animated": false, "is_video": false, "type": "regular",
+          "thumbnail": {"file_id": "AAMCAgADGQEAAhJ8Zy_thumb", "file_unique_id": "AQADy1wAAm", "file_size": 3302, "width": 128, "height": 128},
+          "file_id": "CAACAgIAAxkBAAISfFcvRocket", "file_unique_id": "AgADy1wAAm", "file_size": 15204
+        }
+      ],
+      "thumbnail": {"file_id": "AAMCAgADGQEAAhJ8Zy_thumb", "file_unique_id": "AQADy1wAAm", "file_size": 3302, "width": 128, "height": 128}
+    }
+  },
+  "getCustomEmojiStickers": {
+    "ok": true,
+    "result": [
+      {
+        "width": 100, "height": 100, "emoji": "📰", "set_name": "news_by_afkd_drift_bot", "is_animated": false, "is_video": false, "type": "custom_emoji",
+        "thumbnail": {"file_id": "AAMCAgADGQEAAhJ9Zy_thumb", "file_unique_id": "AQADy1wAAn", "file_size": 2410, "width": 100, "height": 100},
+        "custom_emoji_id": "5434144690511290129", "needs_repainting": true, "file_id": "CAACAgIAAxkBAAISfVcvNews", "file_unique_id": "AgADy1wAAn", "file_size": 9871
+      }
+    ]
+  },
+  "uploadStickerFile": {
+    "ok": true,
+    "result": {"file_id": "CAACAgIAAxkBAAISflcvUpload", "file_unique_id": "AgADy1wAAo", "file_size": 14582, "file_path": "stickers/file_14.webp"}
+  },
+  "createNewStickerSet": {"ok": true, "result": true},
+  "addStickerToSet": {"ok": true, "result": true},
+  "setStickerPositionInSet": {"ok": true, "result": true},
+  "deleteStickerFromSet": {"ok": true, "result": true},
+  "replaceStickerInSet": {"ok": true, "result": true},
+  "setStickerEmojiList": {"ok": true, "result": true},
+  "setStickerKeywords": {"ok": true, "result": true},
+  "setStickerMaskPosition": {"ok": true, "result": true},
+  "setStickerSetTitle": {"ok": true, "result": true},
+  "setStickerSetThumbnail": {"ok": true, "result": true},
+  "setCustomEmojiStickerSetThumbnail": {"ok": true, "result": true},
+  "deleteStickerSet": {"ok": true, "result": true},
+  "answerInlineQuery": {"ok": true, "result": true},
+  "answerWebAppQuery": {"ok": true, "result": {"inline_message_id": "AgAAAFgqBwDuWebApp7PQ"}},
+  "savePreparedInlineMessage": {"ok": true, "result": {"id": "PXtq3JmN5vQdW2c8", "expiration_date": 1794222400}},
+  "savePreparedKeyboardButton": {"ok": true, "result": {"id": "KbB9wLr2TnY6eHs4"}}
 }

@@ -1,5 +1,5 @@
 name = "@afkd/telegram"
-version = "0.13.0"
+version = "0.14.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -17059,6 +17059,105 @@ doc = "Removes verification from a chat that is currently verified on behalf of 
   required = true
 
 [[action]]
+name = "answer_web_app_query"
+doc = "Use this method to set the result of an interaction with a Web App and send a co"
+returns = "SentWebAppMessage"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "web_app_query_id"
+  doc = "Unique identifier for the query to be answered"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "result"
+  doc = "A JSON-serialized object describing the message to be sent"
+  type = "InlineQueryResult"
+  named_only = true
+  required = true
+
+[[action]]
+name = "save_prepared_inline_message"
+doc = "Stores a message that can be sent by a user of a Mini App"
+returns = "PreparedInlineMessage"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user that can use the prepared message"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "result"
+  doc = "A JSON-serialized object describing the message to be sent"
+  type = "InlineQueryResult"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "allow_user_chats"
+  doc = "Pass True if the message can be sent to private chats with users"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_bot_chats"
+  doc = "Pass True if the message can be sent to private chats with bots"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_group_chats"
+  doc = "Pass True if the message can be sent to group and supergroup chats"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_channel_chats"
+  doc = "Pass True if the message can be sent to channel chats"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "save_prepared_keyboard_button"
+doc = "Stores a keyboard button that can be used by a user within a Mini App"
+returns = "PreparedKeyboardButton"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user that can use the button"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "button"
+  doc = "A JSON-serialized object describing the button to be saved"
+  type = "KeyboardButton"
+  named_only = true
+  required = true
+
+[[action]]
 name = "edit_message_text"
 doc = "Use this method to edit text, rich and game messages"
 returns = "Message?"
@@ -17966,6 +18065,549 @@ doc = "Use this method to remove up to 10000 recent reactions in a group or a su
   name = "actor_chat_id"
   doc = "Identifier of the chat whose reactions will be removed, if the reactions were ad"
   type = "int"
+  named_only = true
+
+[[action]]
+name = "send_sticker"
+doc = "Use this method to send static .WEBP, animated .TGS, or video .WEBM stickers"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "sticker"
+  doc = "Sticker to send"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "emoji"
+  doc = "Emoji associated with the sticker"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "get_sticker_set"
+doc = "Use this method to get a sticker set"
+returns = "StickerSet"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Name of the sticker set"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "get_custom_emoji_stickers"
+doc = "Use this method to get information about custom emoji stickers by their identifi"
+returns = "list[Sticker]"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "custom_emoji_ids"
+  doc = "A JSON-serialized list of custom emoji identifiers"
+  type = "list[str]"
+  named_only = true
+  required = true
+
+[[action]]
+name = "upload_sticker_file"
+doc = "Use this method to upload a file with a sticker for later use in the createNewSt"
+returns = "File"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "User identifier of sticker file owner"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "sticker"
+  doc = "A file with the sticker in .WEBP, .PNG, .TGS, or .WEBM format"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "sticker_format"
+  doc = "Format of the sticker, must be one of “static”, “animated”, “video”"
+  type = "UploadStickerFileStickerFormat"
+  named_only = true
+  required = true
+
+[[action]]
+name = "create_new_sticker_set"
+doc = "Use this method to create a new sticker set owned by a user"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "User identifier of created sticker set owner"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Short name of sticker set, to be used in t.me/addstickers/ URLs (e.g., animals)"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "title"
+  doc = "Sticker set title, 1-64 characters"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "stickers"
+  doc = "A JSON-serialized list of 1-50 initial stickers to be added to the sticker set"
+  type = "list[InputSticker]"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "sticker_type"
+  doc = "Type of stickers in the set, pass “regular”, “mask”, or “custom_emoji”"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "needs_repainting"
+  doc = "Pass True if stickers in the sticker set must be repainted to the color of text"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "add_sticker_to_set"
+doc = "Use this method to add a new sticker to a set created by the bot"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "User identifier of sticker set owner"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Sticker set name"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "sticker"
+  doc = "A JSON-serialized object with information about the added sticker"
+  type = "InputSticker"
+  named_only = true
+  required = true
+
+[[action]]
+name = "set_sticker_position_in_set"
+doc = "Use this method to move a sticker in a set created by the bot to a specific posi"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "sticker"
+  doc = "File identifier of the sticker"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "position"
+  doc = "New sticker position in the set, zero-based"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "delete_sticker_from_set"
+doc = "Use this method to delete a sticker from a set created by the bot"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "sticker"
+  doc = "File identifier of the sticker"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "replace_sticker_in_set"
+doc = "Use this method to replace an existing sticker in a sticker set with a new one"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "User identifier of the sticker set owner"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Sticker set name"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "old_sticker"
+  doc = "File identifier of the replaced sticker"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "sticker"
+  doc = "A JSON-serialized object with information about the added sticker"
+  type = "InputSticker"
+  named_only = true
+  required = true
+
+[[action]]
+name = "set_sticker_emoji_list"
+doc = "Use this method to change the list of emoji assigned to a regular or custom emoj"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "sticker"
+  doc = "File identifier of the sticker"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "emoji_list"
+  doc = "A JSON-serialized list of 1-20 emoji associated with the sticker"
+  type = "list[str]"
+  named_only = true
+  required = true
+
+[[action]]
+name = "set_sticker_keywords"
+doc = "Use this method to change search keywords assigned to a regular or custom emoji"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "sticker"
+  doc = "File identifier of the sticker"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "keywords"
+  doc = "A JSON-serialized list of 0-20 search keywords for the sticker with a total leng"
+  type = "list[str]"
+  named_only = true
+
+[[action]]
+name = "set_sticker_mask_position"
+doc = "Use this method to change the mask position of a mask sticker"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "sticker"
+  doc = "File identifier of the sticker"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "mask_position"
+  doc = "A JSON-serialized object with the position where the mask should be placed on fa"
+  type = "MaskPosition"
+  named_only = true
+
+[[action]]
+name = "set_sticker_set_title"
+doc = "Use this method to set the title of a created sticker set"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Sticker set name"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "title"
+  doc = "Sticker set title, 1-64 characters"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "set_sticker_set_thumbnail"
+doc = "Use this method to set the thumbnail of a regular or mask sticker set"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Sticker set name"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "User identifier of the sticker set owner"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "thumbnail"
+  doc = "A .WEBP or .PNG image with the thumbnail, must be up to 128 kilobytes in size an"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "format"
+  doc = "Format of the thumbnail, must be one of “static” for a .WEBP or .PNG image, “ani"
+  type = "Format"
+  named_only = true
+  required = true
+
+[[action]]
+name = "set_custom_emoji_sticker_set_thumbnail"
+doc = "Use this method to set the thumbnail of a custom emoji sticker set"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Sticker set name"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "custom_emoji_id"
+  doc = "Custom emoji identifier of a sticker from the sticker set"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "delete_sticker_set"
+doc = "Use this method to delete a sticker set that was created by the bot"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "Sticker set name"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "answer_inline_query"
+doc = "Use this method to send answers to an inline query"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "inline_query_id"
+  doc = "Unique identifier for the answered query"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "results"
+  doc = "A JSON-serialized Array of results for the inline query"
+  type = "list[InlineQueryResult]"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "cache_time"
+  doc = "The maximum amount of time in seconds that the result of the inline query may be"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "is_personal"
+  doc = "Pass True if results may be cached on the server side only for the user that sen"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "next_offset"
+  doc = "Pass the offset that a client should send in the next query with the same text t"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "button"
+  doc = "A JSON-serialized object describing a button to be shown above inline query resu"
+  type = "InlineQueryResultsButton"
   named_only = true
 
 # The update a `service(telegram)` claims, Telegram's own `Update`: its id is the

@@ -121,6 +121,35 @@
 //! is no private chat the bot knows; a path on a disk inside `InputProfilePhoto` is recorded as
 //! invalid, as in any structured parameter.
 //!
+//! **Sticker sets, inline queries and prepared messages are held.** A sticker set the bot makes
+//! is held by name ([`FakeTelegram::sticker_set`]): its owner, title, kind (`regular`, `mask` or
+//! `custom_emoji`), `needs_repainting`, thumbnail and its stickers in order, each with its file
+//! id, format, emoji list, keywords and mask position. `createNewStickerSet` resolves each
+//! `InputSticker` as a file (an `attach://` part, a file id the fake holds, which an
+//! `uploadStickerFile` upload is, or a URL); `addStickerToSet` and `replaceStickerInSet` do the
+//! same for one, and the other edits (position, delete-from, emoji list, keywords, mask
+//! position, title, both thumbnails, delete-set) change what is held, which `getStickerSet` and
+//! `getCustomEmojiStickers` read back as `StickerSet` and `Sticker` objects ([`custom_emoji_id`]
+//! is the id of a custom emoji sticker). `sendSticker` sends an upload, a file id or a URL, and
+//! one that is in a set is sent as the set holds it. `uploadStickerFile` holds its part, a plain
+//! `InputFile` that is never anything but an upload, and answers its `File`. Telegram refuses a
+//! set it does not hold (`STICKERSET_INVALID`), a sticker that is in no set (`STICKER_INVALID`),
+//! a set name that does not end in `_by_<the bot's username>` or that is taken, a prepared
+//! keyboard button that does not ask for users, a chat or a managed bot (`BUTTON_TYPE_INVALID`)
+//! and more than 50 inline results (`RESULTS_TOO_MUCH`); the fake records as invalid a
+//! `format` or `sticker_type` outside Telegram's words, a title not of 1 to 64 characters, not
+//! 1 to 50 stickers to a set, not 1 to 20 emoji or over 20 keywords of 64 characters in all to
+//! a sticker, a `MaskPosition` that is not one of the four points with its three numbers, a
+//! `position` outside the set, an `InlineQueryResult` with no `type` or an `id` of not 1 to 64
+//! bytes, and a `next_offset` over 64 bytes. The last sticker deleted from a set takes the set
+//! with it. The fake issues the id of every `inline_query` it delivers
+//! ([`FakeTelegram::inline_answer`]) and holds the web app queries a test seeds
+//! ([`FakeTelegram::seed_web_app_query`], [`FakeTelegram::web_app_answer`]); both are answered
+//! once as the other queries are, and `answerWebAppQuery` mints the `inline_message_id` it
+//! answers. `savePreparedInlineMessage` and `savePreparedKeyboardButton` mint an id for a user
+//! the bot has met and hold what they were given ([`FakeTelegram::prepared_message`],
+//! [`FakeTelegram::prepared_button`]).
+//!
 //! **`attach://` is general, for every method.** A file Telegram takes inside a JSON
 //! parameter (an item of a media group, an option of a poll) is a multipart part the JSON
 //! refers to as `attach://<name>`. The fake reads every parameter, a form field's JSON text
@@ -792,7 +821,87 @@ const METHODS: &[Method] = &[
     ("verifyChat", &["chat_id"], &[VERIFICATION]),
     ("removeUserVerification", &["user_id"], &[]),
     ("removeChatVerification", &["chat_id"], &[]),
+    (
+        "sendSticker",
+        &["chat_id", "sticker"],
+        &[ROUTE, &["emoji"], SEND_TAIL],
+    ),
+    ("getStickerSet", &["name"], &[]),
+    ("getCustomEmojiStickers", &["custom_emoji_ids"], &[]),
+    (
+        "uploadStickerFile",
+        &["user_id", "sticker", "sticker_format"],
+        &[],
+    ),
+    (
+        "createNewStickerSet",
+        &["user_id", "name", "title", "stickers"],
+        &[&["sticker_type", "needs_repainting"]],
+    ),
+    ("addStickerToSet", &["user_id", "name", "sticker"], &[]),
+    ("setStickerPositionInSet", &["sticker", "position"], &[]),
+    ("deleteStickerFromSet", &["sticker"], &[]),
+    (
+        "replaceStickerInSet",
+        &["user_id", "name", "old_sticker", "sticker"],
+        &[],
+    ),
+    ("setStickerEmojiList", &["sticker", "emoji_list"], &[]),
+    ("setStickerKeywords", &["sticker"], &[&["keywords"]]),
+    (
+        "setStickerMaskPosition",
+        &["sticker"],
+        &[&["mask_position"]],
+    ),
+    ("setStickerSetTitle", &["name", "title"], &[]),
+    (
+        "setStickerSetThumbnail",
+        &["name", "user_id", "format"],
+        &[&["thumbnail"]],
+    ),
+    (
+        "setCustomEmojiStickerSetThumbnail",
+        &["name"],
+        &[&["custom_emoji_id"]],
+    ),
+    ("deleteStickerSet", &["name"], &[]),
+    (
+        "answerInlineQuery",
+        &["inline_query_id", "results"],
+        &[&["cache_time", "is_personal", "next_offset", "button"]],
+    ),
+    ("answerWebAppQuery", &["web_app_query_id", "result"], &[]),
+    (
+        "savePreparedInlineMessage",
+        &["user_id", "result"],
+        &[&[
+            "allow_user_chats",
+            "allow_bot_chats",
+            "allow_group_chats",
+            "allow_channel_chats",
+        ]],
+    ),
+    ("savePreparedKeyboardButton", &["user_id", "button"], &[]),
 ];
+
+/// The most results one `answerInlineQuery` takes, the most stickers one `createNewStickerSet`
+/// takes, the most emoji and keywords of a sticker, the most custom emoji ids one
+/// `getCustomEmojiStickers` takes, and the longest a sticker set's title and `next_offset` are.
+const MAX_RESULTS: usize = 50;
+const MAX_SET_STICKERS: usize = 50;
+const MAX_EMOJI: usize = 20;
+const MAX_KEYWORDS: usize = 20;
+const MAX_CUSTOM_EMOJI_IDS: usize = 200;
+const MAX_SET_TITLE: usize = 64;
+const MAX_OFFSET_BYTES: usize = 64;
+
+/// The kinds of sticker set Telegram takes, as `sticker_type` writes them, and the formats of
+/// a sticker, in Telegram's words.
+const SET_TYPES: &[&str] = &["regular", "mask", "custom_emoji"];
+const STICKER_FORMATS: &[&str] = &["static", "animated", "video"];
+
+/// The four places on a face a mask goes, `MaskPosition.point`.
+const MASK_POINTS: &[&str] = &["forehead", "eyes", "mouth", "chin"];
 
 /// What `setMySettings` takes, each one optional: a setting not sent stays as it is.
 const MY_SETTINGS: &[&str] = &[
@@ -1321,6 +1430,31 @@ pub struct Verified {
     pub chats: HashMap<i64, Verification>,
 }
 
+/// A sticker of a set the bot holds: the file it is, its format (`static`, `animated` or
+/// `video`) and what `InputSticker` and the edit methods set on it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetSticker {
+    pub file_id: String,
+    pub format: String,
+    pub emoji_list: Vec<String>,
+    pub keywords: Vec<String>,
+    /// The `MaskPosition` as sent, `point` in Telegram's word.
+    pub mask_position: Option<Value>,
+}
+
+/// A sticker set the bot created: who owns it, its title, its kind (`regular`, `mask` or
+/// `custom_emoji`), whether its stickers are repainted to the text color, the file id of its
+/// thumbnail if the bot set one, and its stickers in order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StickerSet {
+    pub owner: i64,
+    pub title: String,
+    pub sticker_type: String,
+    pub needs_repainting: bool,
+    pub thumbnail: Option<String>,
+    pub stickers: Vec<SetSticker>,
+}
+
 /// A join request query the fake issued: whose request it is, the answer once the bot gave it
 /// (the parameters of `answerChatJoinRequestQuery`), and the Mini App shown for it.
 #[derive(Debug, Clone)]
@@ -1399,6 +1533,17 @@ struct Store {
     widget_queries: HashMap<String, Query>,
     /// The guest queries the fake issued, by id.
     guest_queries: HashMap<String, Query>,
+    /// The inline queries the fake issued, by id.
+    inline_queries: HashMap<String, Query>,
+    /// The web app queries a test seeded, by id.
+    web_app_queries: HashMap<String, Query>,
+    /// The sticker sets the bot created, by name.
+    sticker_sets: HashMap<String, StickerSet>,
+    /// The inline messages `savePreparedInlineMessage` stored, by id: the parameters it came with.
+    prepared_messages: HashMap<String, Value>,
+    /// The keyboard buttons `savePreparedKeyboardButton` stored, by id: the parameters it came
+    /// with.
+    prepared_buttons: HashMap<String, Value>,
     /// The pending updates, oldest first: the update's id, its kind (the `Update` field it is
     /// sent in) and its object.
     pending: Vec<(i64, String, Value)>,
@@ -1531,6 +1676,7 @@ impl Store {
             "live_photo" => "BAACAgQAAxkDAAI",
             "animation" => "CgACAgQAAxkDAAI",
             "video_note" => "DQACAgQAAxkDAAI",
+            "sticker" => "CAACAgIAAxkBAAI",
             _ => "BQACAgQAAxkDAAI",
         };
         (
@@ -1703,6 +1849,11 @@ impl FakeTelegram {
             "guest_message" => {
                 if let Some(id) = object["guest_query_id"].as_str().filter(|i| !i.is_empty()) {
                     s.guest_queries.insert(id.to_string(), query);
+                }
+            }
+            "inline_query" => {
+                if let Some(id) = object["id"].as_str().filter(|i| !i.is_empty()) {
+                    s.inline_queries.insert(id.to_string(), query);
                 }
             }
             "chat_join_request" => {
@@ -1958,6 +2109,58 @@ impl FakeTelegram {
             .guest_queries
             .get(id)
             .and_then(|q| q.answer.clone())
+    }
+
+    /// The answer the bot gave the inline query `id`, as the parameters of its
+    /// `answerInlineQuery` with `results` and `button` read as JSON; `None` while it is
+    /// unanswered or if the fake issued no such id.
+    pub fn inline_answer(&self, id: &str) -> Option<Value> {
+        lock(&self.store)
+            .inline_queries
+            .get(id)
+            .and_then(|q| q.answer.clone())
+    }
+
+    /// A web app query of `id`, opened by the user `from` (who becomes known), which the bot
+    /// has not answered.
+    pub fn seed_web_app_query(&self, id: &str, from: i64) {
+        let mut s = lock(&self.store);
+        s.users.entry(from).or_insert_with(
+            || json!({"id": from, "is_bot": false, "first_name": format!("User {from}")}),
+        );
+        s.web_app_queries.insert(
+            id.to_string(),
+            Query {
+                from: Some(from),
+                answer: None,
+            },
+        );
+    }
+
+    /// The answer the bot gave the web app query `id`, as the parameters of its
+    /// `answerWebAppQuery` with `result` read as JSON.
+    pub fn web_app_answer(&self, id: &str) -> Option<Value> {
+        lock(&self.store)
+            .web_app_queries
+            .get(id)
+            .and_then(|q| q.answer.clone())
+    }
+
+    /// The sticker set `name` as the bot made it and changed it, until it is deleted.
+    pub fn sticker_set(&self, name: &str) -> Option<StickerSet> {
+        lock(&self.store).sticker_sets.get(name).cloned()
+    }
+
+    /// The inline message `savePreparedInlineMessage` stored under `id`, as the parameters it
+    /// came with and `result` read as JSON.
+    pub fn prepared_message(&self, id: &str) -> Option<Value> {
+        lock(&self.store).prepared_messages.get(id).cloned()
+    }
+
+    /// The keyboard button `savePreparedKeyboardButton` stored under `id`, as the parameters it
+    /// came with and `button` read as JSON.
+    pub fn prepared_button(&self, id: &str) -> Option<Value> {
+        lock(&self.store).prepared_buttons.get(id).cloned()
     }
 
     /// The ephemeral message of `id` that `receiver` has in `chat`, as the fake holds it now.
@@ -2693,6 +2896,26 @@ fn dispatch(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFi
         "verifyChat" => verify_chat(s, p),
         "removeUserVerification" => remove_user_verification(s, p),
         "removeChatVerification" => remove_chat_verification(s, p),
+        "sendSticker" => send_sticker(s, p, files),
+        "uploadStickerFile" => upload_sticker_file(s, p, files),
+        "createNewStickerSet" => create_sticker_set(s, p, files),
+        "addStickerToSet"
+        | "replaceStickerInSet"
+        | "setStickerPositionInSet"
+        | "deleteStickerFromSet"
+        | "setStickerEmojiList"
+        | "setStickerKeywords"
+        | "setStickerMaskPosition"
+        | "setStickerSetTitle"
+        | "setStickerSetThumbnail"
+        | "setCustomEmojiStickerSetThumbnail"
+        | "deleteStickerSet" => change_sticker_set(s, method, p, files),
+        "getStickerSet" => get_sticker_set(s, p),
+        "getCustomEmojiStickers" => get_custom_emoji_stickers(s, p),
+        "answerInlineQuery" => answer_inline_query(s, p),
+        "answerWebAppQuery" => answer_query(s, method, p),
+        "savePreparedInlineMessage" => save_prepared(s, p),
+        "savePreparedKeyboardButton" => save_prepared_button(s, p),
         _ => send_file(s, method, p, files),
     }
 }
@@ -5396,17 +5619,27 @@ fn delete_all_message_reactions(s: &mut Store, p: &Map<String, Value>) -> Outcom
     Ok(s.template("deleteAllMessageReactions"))
 }
 
-/// Answer a query the fake issued and has not had answered, and hold the answer. Any other id,
-/// and a second answer, is Telegram's refusal. An answer to a guest query is the inline message
-/// it sent.
+/// Answer a query the fake issued (or, for a web app query, a test seeded) and has not had
+/// answered, and hold the answer. Any other id, and a second answer, is Telegram's refusal. An
+/// answer to a guest query or a web app query is the inline message it sent. The answer holds the
+/// parameters it came with, the `result` of a guest or web app query and the `results` and
+/// `button` of an inline query read as JSON.
 fn answer_query(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
-    let (field, guest) = match method {
-        "answerCallbackQuery" => ("callback_query_id", false),
-        "answerWidgetQuery" => ("widget_query_id", false),
-        _ => ("guest_query_id", true),
+    let field = match method {
+        "answerCallbackQuery" => "callback_query_id",
+        "answerWidgetQuery" => "widget_query_id",
+        "answerInlineQuery" => "inline_query_id",
+        "answerWebAppQuery" => "web_app_query_id",
+        _ => "guest_query_id",
+    };
+    let sends = matches!(method, "answerGuestQuery" | "answerWebAppQuery");
+    let json_keys: &[&str] = match method {
+        "answerGuestQuery" | "answerWebAppQuery" => &["result"],
+        "answerInlineQuery" => &["results", "button"],
+        _ => &[],
     };
     let id = p.get(field).and_then(text).unwrap_or_default();
-    if guest {
+    if sends {
         let result = structured(&p["result"]);
         if !result.is_object() || result["type"].as_str().is_none() {
             return Err(s.malformed(method, "result is not an InlineQueryResult"));
@@ -5415,24 +5648,568 @@ fn answer_query(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome 
     let queries = match method {
         "answerCallbackQuery" => &mut s.callbacks,
         "answerWidgetQuery" => &mut s.widget_queries,
+        "answerInlineQuery" => &mut s.inline_queries,
+        "answerWebAppQuery" => &mut s.web_app_queries,
         _ => &mut s.guest_queries,
     };
     match queries.get_mut(&id) {
         Some(query) if query.answer.is_none() => {
             let mut answer = Value::Object(p.clone());
-            if guest {
-                answer["result"] = structured(&p["result"]);
+            for key in json_keys {
+                if let Some(value) = p.get(*key) {
+                    answer[*key] = structured(value);
+                }
             }
             query.answer = Some(answer);
         }
         _ => return Err(s.refusal("query_too_old")),
     }
     let mut result = s.template(method);
-    if guest {
+    if sends {
         s.minted += 1;
         result["inline_message_id"] = json!(format!("AgAAAFgqBwDu{:06}", s.minted));
     }
     Ok(result)
+}
+
+/// An `InlineQueryResult` of a request: an object with a `type` and an `id`, else the request is
+/// not shaped as the page documents it.
+fn inline_result(s: &mut Store, method: &str, result: &Value, what: &str) -> Result<(), Answer> {
+    let id = result["id"].as_str().map_or(0, str::len);
+    if !result.is_object() || result["type"].as_str().is_none() || !(1..=64).contains(&id) {
+        let why = format!("{what} is not an InlineQueryResult with a type and an id of 1-64 bytes");
+        return Err(s.malformed(method, &why));
+    }
+    Ok(())
+}
+
+/// Answer an inline query: at most 50 results, each an `InlineQueryResult`, a `next_offset` of at
+/// most 64 bytes, and, once, a query the fake issued.
+fn answer_inline_query(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "answerInlineQuery";
+    let results = structured(&p["results"]);
+    let Some(items) = results.as_array() else {
+        return Err(s.malformed(method, "results is not a list"));
+    };
+    if items.len() > MAX_RESULTS {
+        return Err(s.refusal("results_too_much"));
+    }
+    for (n, item) in items.iter().enumerate() {
+        inline_result(s, method, item, &format!("results[{n}]"))?;
+    }
+    if p.get("next_offset")
+        .and_then(Value::as_str)
+        .is_some_and(|offset| offset.len() > MAX_OFFSET_BYTES)
+    {
+        return Err(s.malformed(method, "next_offset is over 64 bytes"));
+    }
+    if let Some(button) = p.get("button").map(structured) {
+        if button["text"].as_str().is_none() {
+            return Err(s.malformed(method, "button is not an InlineQueryResultsButton"));
+        }
+    }
+    answer_query(s, method, p)
+}
+
+/// Store an inline message a Mini App may send, for a user the bot has met: it gets a minted id
+/// and an expiry an hour on, and is held with the parameters it came with.
+fn save_prepared(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "savePreparedInlineMessage";
+    s.user(p.get("user_id"))?;
+    let result = structured(&p["result"]);
+    inline_result(s, method, &result, "result")?;
+    s.minted += 1;
+    let id = format!("PXtq3JmN{:08}", s.minted);
+    let mut stored = Value::Object(p.clone());
+    stored["result"] = result;
+    s.prepared_messages.insert(id.clone(), stored);
+    let mut reply = s.template(method);
+    reply["id"] = json!(id);
+    reply["expiration_date"] = json!(now_secs() + 3600);
+    Ok(reply)
+}
+
+/// Store a keyboard button a Mini App may use, for a user the bot has met. Telegram takes only a
+/// button that asks for users, a chat or a managed bot.
+fn save_prepared_button(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "savePreparedKeyboardButton";
+    s.user(p.get("user_id"))?;
+    let button = structured(&p["button"]);
+    if button["text"].as_str().is_none() {
+        return Err(s.malformed(method, "button is not a KeyboardButton"));
+    }
+    let asks = ["request_users", "request_chat", "request_managed_bot"]
+        .iter()
+        .any(|field| button[*field].is_object());
+    if !asks {
+        return Err(s.refusal("button_type_invalid"));
+    }
+    s.minted += 1;
+    let id = format!("KbB9wLr2{:08}", s.minted);
+    let mut stored = Value::Object(p.clone());
+    stored["button"] = button;
+    s.prepared_buttons.insert(id.clone(), stored);
+    let mut reply = s.template(method);
+    reply["id"] = json!(id);
+    Ok(reply)
+}
+
+/// The custom emoji id Telegram would give the sticker of `file_id` in a custom emoji set: 19
+/// digits, the same for the same file, which `getCustomEmojiStickers` and
+/// `setCustomEmojiStickerSetThumbnail` take.
+pub fn custom_emoji_id(file_id: &str) -> String {
+    let h = file_id
+        .bytes()
+        .fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
+    format!("5{:018}", h % 1_000_000_000_000_000_000)
+}
+
+/// The username of the bot, which a sticker set's name ends in after `_by_`.
+fn bot_username(s: &Store) -> String {
+    s.template("getMe")["username"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// A list of strings, or `None` if `value` is anything else.
+fn strings(value: &Value) -> Option<Vec<String>> {
+    value
+        .as_array()?
+        .iter()
+        .map(|v| v.as_str().map(str::to_string))
+        .collect()
+}
+
+/// The set that holds the sticker of `file_id`, by name (the first by name if two do), and the
+/// sticker's place in it.
+fn locate(s: &Store, file_id: &str) -> Option<(String, usize)> {
+    let mut names: Vec<&String> = s.sticker_sets.keys().collect();
+    names.sort();
+    names.into_iter().find_map(|name| {
+        let at = s.sticker_sets[name]
+            .stickers
+            .iter()
+            .position(|sticker| sticker.file_id == file_id)?;
+        Some((name.clone(), at))
+    })
+}
+
+/// The `Sticker` of a file just uploaded, or fetched from a URL: the recorded one, naming the
+/// file and in no set.
+fn file_sticker(s: &Store, held: &Held) -> Value {
+    let mut sticker = s.template("sendSticker")["sticker"].clone();
+    sticker["file_id"] = json!(held.file_id);
+    sticker["file_unique_id"] = json!(held.unique);
+    sticker["file_size"] = json!(held.size);
+    if let Some(sticker) = sticker.as_object_mut() {
+        sticker.remove("set_name");
+    }
+    sticker
+}
+
+/// The `Sticker` of `sticker` in the set `name`, as `getStickerSet` gives it: the recorded one,
+/// with what the set holds of it.
+fn sticker_object(s: &Store, name: &str, set: &StickerSet, sticker: &SetSticker) -> Value {
+    let file = s.files.get(&sticker.file_id);
+    let mut o = s.template("sendSticker")["sticker"].clone();
+    o["file_id"] = json!(sticker.file_id);
+    o["file_unique_id"] = json!(file.map_or("", |f| f.unique.as_str()));
+    o["file_size"] = json!(file.map_or(0, |f| f.size));
+    o["set_name"] = json!(name);
+    o["type"] = json!(set.sticker_type);
+    o["is_animated"] = json!(sticker.format == "animated");
+    o["is_video"] = json!(sticker.format == "video");
+    o["emoji"] = json!(sticker.emoji_list.first().cloned().unwrap_or_default());
+    if let Some(mask) = &sticker.mask_position {
+        o["mask_position"] = mask.clone();
+    }
+    if set.sticker_type == "custom_emoji" {
+        o["custom_emoji_id"] = json!(custom_emoji_id(&sticker.file_id));
+        if set.needs_repainting {
+            o["needs_repainting"] = json!(true);
+        }
+    }
+    o
+}
+
+/// Send a sticker: an upload (a plain `sticker` part), a file id the fake holds, or a URL. A
+/// sticker of a set the bot made is sent as that set holds it; any other is a `Sticker` of the
+/// file, with the `emoji` the call gave it.
+fn send_sticker(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let method = "sendSticker";
+    let chat = s.chat(&p["chat_id"])?;
+    let reply = replied(s, method, chat, p)?;
+    let held = media_param(s, method, "sticker", p, files)?;
+    let mut m = bot_message(s, method, chat);
+    m["sticker"] = match locate(s, &held.file_id) {
+        Some((name, at)) => {
+            let set = &s.sticker_sets[&name];
+            sticker_object(s, &name, set, &set.stickers[at])
+        }
+        None => {
+            let mut sticker = file_sticker(s, &held);
+            if let Some(emoji) = p.get("emoji").and_then(text) {
+                sticker["emoji"] = json!(emoji);
+            }
+            sticker
+        }
+    };
+    finish(s, chat, m, reply, p)
+}
+
+/// Hold the sticker file of an upload as a `File`; it is a plain `InputFile`, so never anything
+/// but a part, and for a user the bot has met, in a format of Telegram's three.
+fn upload_sticker_file(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let method = "uploadStickerFile";
+    s.user(p.get("user_id"))?;
+    let format = p.get("sticker_format").and_then(Value::as_str);
+    if !format.is_some_and(|f| STICKER_FORMATS.contains(&f)) {
+        return Err(s.malformed(method, "sticker_format is not static, animated or video"));
+    }
+    let Some(upload) = files.iter().find(|f| f.field == "sticker") else {
+        return Err(s.malformed(method, "sticker is no upload"));
+    };
+    let held = hold_upload(s, method, "sticker", upload)?;
+    let mut file = s.template(method);
+    file["file_id"] = json!(held.file_id);
+    file["file_unique_id"] = json!(held.unique);
+    file["file_size"] = json!(held.size);
+    file["file_path"] = json!(s.files[&held.file_id].path);
+    Ok(file)
+}
+
+/// A `MaskPosition`: one of the four points and three numbers.
+fn mask_of(s: &mut Store, method: &str, value: &Value) -> Result<Value, Answer> {
+    let point = value["point"].as_str().unwrap_or_default();
+    let numbers = ["x_shift", "y_shift", "scale"]
+        .iter()
+        .all(|field| value[*field].is_number());
+    if !MASK_POINTS.contains(&point) || !numbers {
+        return Err(s.malformed(method, "mask_position is not a MaskPosition"));
+    }
+    Ok(value.clone())
+}
+
+/// The keywords of a sticker: at most 20, 64 characters in all; none given is none.
+fn keywords_of(s: &mut Store, method: &str, value: Option<&Value>) -> Result<Vec<String>, Answer> {
+    let Some(value) = value.map(structured).filter(|v| !v.is_null()) else {
+        return Ok(Vec::new());
+    };
+    match strings(&value) {
+        Some(words)
+            if words.len() <= MAX_KEYWORDS
+                && words.iter().map(|w| w.chars().count()).sum::<usize>() <= 64 =>
+        {
+            Ok(words)
+        }
+        _ => Err(s.malformed(
+            method,
+            "keywords is not a list of at most 20 words of 64 characters in all",
+        )),
+    }
+}
+
+/// The emoji of a sticker: a list of 1 to 20.
+fn emoji_of(s: &mut Store, method: &str, value: &Value) -> Result<Vec<String>, Answer> {
+    match strings(&structured(value)) {
+        Some(emoji) if (1..=MAX_EMOJI).contains(&emoji.len()) => Ok(emoji),
+        _ => Err(s.malformed(method, "emoji_list is not a list of 1-20 emoji")),
+    }
+}
+
+/// An `InputSticker`: its `sticker` an `attach://` part, a file id the fake holds or a URL, its
+/// `format` one of Telegram's three, 1 to 20 emoji, and a mask position and keywords if it has
+/// them.
+fn input_sticker(
+    s: &mut Store,
+    method: &str,
+    value: &Value,
+    files: &[SeenFile],
+) -> Result<SetSticker, Answer> {
+    let Some(file) = value["sticker"].as_str() else {
+        return Err(s.malformed(method, "sticker.sticker is no file"));
+    };
+    let Some(format) = value["format"]
+        .as_str()
+        .filter(|f| STICKER_FORMATS.contains(f))
+    else {
+        return Err(s.malformed(method, "sticker.format is not static, animated or video"));
+    };
+    let emoji_list = emoji_of(s, method, &value["emoji_list"])?;
+    let keywords = keywords_of(s, method, value.get("keywords"))?;
+    let mask_position = match value.get("mask_position").filter(|m| !m.is_null()) {
+        Some(mask) => Some(mask_of(s, method, mask)?),
+        None => None,
+    };
+    let held = resolve(s, method, "sticker", file, files)?;
+    Ok(SetSticker {
+        file_id: held.file_id,
+        format: format.to_string(),
+        emoji_list,
+        keywords,
+        mask_position,
+    })
+}
+
+/// A sticker set's title: 1 to 64 characters.
+fn set_title(s: &mut Store, method: &str, title: &str) -> Result<(), Answer> {
+    if (1..=MAX_SET_TITLE).contains(&title.chars().count()) {
+        return Ok(());
+    }
+    Err(s.malformed(method, "a sticker set title is not 1-64 characters"))
+}
+
+/// Make a sticker set for a user the bot has met. Its name ends in `_by_<the bot's username>`
+/// and is not one the bot holds, its title is 1 to 64 characters, its kind is `regular`, `mask` or
+/// `custom_emoji`, and it takes 1 to 50 `InputSticker`s, each resolved as a file.
+fn create_sticker_set(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let method = "createNewStickerSet";
+    let owner = s.user(p.get("user_id"))?;
+    let name = text(&p["name"]).unwrap_or_default();
+    let title = text(&p["title"]).unwrap_or_default();
+    set_title(s, method, &title)?;
+    let kind = p
+        .get("sticker_type")
+        .and_then(text)
+        .unwrap_or_else(|| "regular".to_string());
+    if !SET_TYPES.contains(&kind.as_str()) {
+        return Err(s.malformed(method, "sticker_type is not regular, mask or custom_emoji"));
+    }
+    let suffix = format!("_by_{}", bot_username(s)).to_lowercase();
+    if !name.to_lowercase().ends_with(&suffix) || name.len() == suffix.len() {
+        return Err(s.refusal("sticker_set_name_suffix"));
+    }
+    if s.sticker_sets.contains_key(&name) {
+        return Err(s.refusal("sticker_set_name_taken"));
+    }
+    let given = structured(&p["stickers"]);
+    let Some(given) = given
+        .as_array()
+        .filter(|g| (1..=MAX_SET_STICKERS).contains(&g.len()))
+    else {
+        return Err(s.malformed(method, "stickers is not a list of 1-50 InputStickers"));
+    };
+    let mut stickers = Vec::new();
+    for sticker in given {
+        stickers.push(input_sticker(s, method, sticker, files)?);
+    }
+    s.sticker_sets.insert(
+        name,
+        StickerSet {
+            owner,
+            title,
+            sticker_type: kind,
+            needs_repainting: flag(p.get("needs_repainting")),
+            thumbnail: None,
+            stickers,
+        },
+    );
+    Ok(s.template(method))
+}
+
+/// Change a sticker set the bot made. The methods that name the set (`name`) add or replace a
+/// sticker, retitle it, set one of its two thumbnails or delete it; the ones that name a sticker
+/// by its file id move it, delete it from its set, or change its emoji, keywords or mask. A set
+/// that is not held is `STICKERSET_INVALID`, a sticker that is in no set `STICKER_INVALID`; the
+/// last sticker deleted from a set takes the set with it.
+fn change_sticker_set(
+    s: &mut Store,
+    method: &str,
+    p: &Map<String, Value>,
+    files: &[SeenFile],
+) -> Outcome {
+    if let Some(name) = p.get("name").and_then(text) {
+        if !s.sticker_sets.contains_key(&name) {
+            return Err(s.refusal("stickerset_invalid"));
+        }
+        if p.contains_key("user_id") {
+            s.user(p.get("user_id"))?;
+        }
+        match method {
+            "addStickerToSet" => {
+                let sticker = input_sticker(s, method, &structured(&p["sticker"]), files)?;
+                s.sticker_sets
+                    .get_mut(&name)
+                    .expect("a held set")
+                    .stickers
+                    .push(sticker);
+            }
+            "replaceStickerInSet" => {
+                let old = text(&p["old_sticker"]).unwrap_or_default();
+                let at = s.sticker_sets[&name]
+                    .stickers
+                    .iter()
+                    .position(|sticker| sticker.file_id == old);
+                let Some(at) = at else {
+                    return Err(s.refusal("sticker_not_in_set"));
+                };
+                let sticker = input_sticker(s, method, &structured(&p["sticker"]), files)?;
+                s.sticker_sets.get_mut(&name).expect("a held set").stickers[at] = sticker;
+            }
+            "setStickerSetTitle" => {
+                let title = text(&p["title"]).unwrap_or_default();
+                set_title(s, method, &title)?;
+                s.sticker_sets.get_mut(&name).expect("a held set").title = title;
+            }
+            "setStickerSetThumbnail" => {
+                let format = p.get("format").and_then(Value::as_str);
+                if !format.is_some_and(|f| STICKER_FORMATS.contains(&f)) {
+                    return Err(s.malformed(method, "format is not static, animated or video"));
+                }
+                // None given drops the thumbnail, and the first sticker stands in for it.
+                let thumbnail = if p.contains_key("thumbnail")
+                    || files.iter().any(|f| f.field == "thumbnail")
+                {
+                    Some(media_param(s, method, "thumbnail", p, files)?.file_id)
+                } else {
+                    None
+                };
+                s.sticker_sets.get_mut(&name).expect("a held set").thumbnail = thumbnail;
+            }
+            "setCustomEmojiStickerSetThumbnail" => {
+                let thumbnail = match p.get("custom_emoji_id").and_then(Value::as_str) {
+                    Some(id) => {
+                        let found = s.sticker_sets[&name]
+                            .stickers
+                            .iter()
+                            .find(|sticker| custom_emoji_id(&sticker.file_id) == id);
+                        match found {
+                            Some(sticker) => Some(sticker.file_id.clone()),
+                            None => return Err(s.refusal("sticker_not_in_set")),
+                        }
+                    }
+                    None => None,
+                };
+                s.sticker_sets.get_mut(&name).expect("a held set").thumbnail = thumbnail;
+            }
+            _ => {
+                s.sticker_sets.remove(&name);
+            }
+        }
+        return Ok(s.template(method));
+    }
+    let file_id = text(&p["sticker"]).unwrap_or_default();
+    let Some((name, at)) = locate(s, &file_id) else {
+        return Err(s.refusal("sticker_not_in_set"));
+    };
+    match method {
+        "setStickerPositionInSet" => {
+            let len = s.sticker_sets[&name].stickers.len();
+            let Some(position) = p
+                .get("position")
+                .and_then(int)
+                .and_then(|n| usize::try_from(n).ok())
+                .filter(|n| *n < len)
+            else {
+                return Err(s.malformed(method, "position is not a place in the set"));
+            };
+            let set = s.sticker_sets.get_mut(&name).expect("a held set");
+            let sticker = set.stickers.remove(at);
+            set.stickers.insert(position, sticker);
+        }
+        "deleteStickerFromSet" => {
+            let set = s.sticker_sets.get_mut(&name).expect("a held set");
+            set.stickers.remove(at);
+            if set.stickers.is_empty() {
+                s.sticker_sets.remove(&name);
+            }
+        }
+        "setStickerEmojiList" => {
+            let emoji = emoji_of(s, method, &p["emoji_list"])?;
+            s.sticker_sets.get_mut(&name).expect("a held set").stickers[at].emoji_list = emoji;
+        }
+        "setStickerKeywords" => {
+            let keywords = keywords_of(s, method, p.get("keywords"))?;
+            s.sticker_sets.get_mut(&name).expect("a held set").stickers[at].keywords = keywords;
+        }
+        _ => {
+            let mask = match p
+                .get("mask_position")
+                .map(structured)
+                .filter(|m| !m.is_null())
+            {
+                Some(mask) => Some(mask_of(s, method, &mask)?),
+                None => None,
+            };
+            s.sticker_sets.get_mut(&name).expect("a held set").stickers[at].mask_position = mask;
+        }
+    }
+    Ok(s.template(method))
+}
+
+/// A set's thumbnail as a `PhotoSize` of the file `file_id`.
+fn set_thumbnail(s: &Store, file_id: &str) -> Value {
+    let file = s.files.get(file_id);
+    json!({
+        "file_id": file_id,
+        "file_unique_id": file.map_or("", |f| f.unique.as_str()),
+        "file_size": file.map_or(0, |f| f.size),
+        "width": 100,
+        "height": 100,
+    })
+}
+
+/// A sticker set the bot made, as a `StickerSet` of the stickers it holds, in order.
+fn get_sticker_set(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let name = text(&p["name"]).unwrap_or_default();
+    let Some(set) = s.sticker_sets.get(&name) else {
+        return Err(s.refusal("stickerset_invalid"));
+    };
+    let mut result = s.template("getStickerSet");
+    result["name"] = json!(name);
+    result["title"] = json!(set.title);
+    result["sticker_type"] = json!(set.sticker_type);
+    result["stickers"] = Value::Array(
+        set.stickers
+            .iter()
+            .map(|sticker| sticker_object(s, &name, set, sticker))
+            .collect(),
+    );
+    match &set.thumbnail {
+        Some(file_id) => result["thumbnail"] = set_thumbnail(s, file_id),
+        None => {
+            if let Some(result) = result.as_object_mut() {
+                result.remove("thumbnail");
+            }
+        }
+    }
+    Ok(result)
+}
+
+/// The stickers of the custom emoji ids a call lists, at most 200, each one the fake holds in a
+/// custom emoji set; an id it does not hold is left out, as Telegram leaves it out.
+fn get_custom_emoji_stickers(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "getCustomEmojiStickers";
+    let ids = match strings(&structured(&p["custom_emoji_ids"])) {
+        Some(ids) if ids.len() <= MAX_CUSTOM_EMOJI_IDS => ids,
+        _ => {
+            return Err(s.malformed(
+                method,
+                "custom_emoji_ids is not a list of at most 200 identifiers",
+            ))
+        }
+    };
+    let mut names: Vec<&String> = s.sticker_sets.keys().collect();
+    names.sort();
+    let mut found = Vec::new();
+    for id in &ids {
+        for name in &names {
+            let set = &s.sticker_sets[*name];
+            if set.sticker_type != "custom_emoji" {
+                continue;
+            }
+            if let Some(sticker) = set
+                .stickers
+                .iter()
+                .find(|sticker| custom_emoji_id(&sticker.file_id) == *id)
+            {
+                found.push(sticker_object(s, name, set, sticker));
+                break;
+            }
+        }
+    }
+    Ok(Value::Array(found))
 }
 
 /// A valid PNG of one black pixel that also holds every byte value: a private ancillary
