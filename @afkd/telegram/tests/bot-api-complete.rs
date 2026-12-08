@@ -1672,6 +1672,44 @@ fn a_methods_result_is_read_from_its_sentences() {
     ] {
         assert_eq!(returns(method).as_deref(), Some(result), "{method}");
     }
+    // The bot's own settings: a token is a `str`, the commands a list, and each getter its
+    // object; the setters, verification and the rest give `True`, so nothing.
+    for token in ["getManagedBotToken", "replaceManagedBotToken"] {
+        assert_eq!(returns(token).as_deref(), Some("str"), "{token}");
+    }
+    assert_eq!(
+        returns("getMyCommands").as_deref(),
+        Some("list[BotCommand]")
+    );
+    for (method, result) in [
+        ("getMyName", "BotName"),
+        ("getMyDescription", "BotDescription"),
+        ("getMyShortDescription", "BotShortDescription"),
+        ("getChatMenuButton", "MenuButton"),
+        ("getMyDefaultAdministratorRights", "ChatAdministratorRights"),
+        ("getManagedBotAccessSettings", "BotAccessSettings"),
+    ] {
+        assert_eq!(returns(method).as_deref(), Some(result), "{method}");
+    }
+    for nothing in [
+        "setManagedBotAccessSettings",
+        "setMySettings",
+        "setMyCommands",
+        "deleteMyCommands",
+        "setMyName",
+        "setMyDescription",
+        "setMyShortDescription",
+        "setMyProfilePhoto",
+        "removeMyProfilePhoto",
+        "setChatMenuButton",
+        "setMyDefaultAdministratorRights",
+        "verifyUser",
+        "verifyChat",
+        "removeUserVerification",
+        "removeChatVerification",
+    ] {
+        assert_eq!(returns(nothing), None, "{nothing}");
+    }
     for nothing in [
         "setChatPhoto",
         "pinChatMessage",

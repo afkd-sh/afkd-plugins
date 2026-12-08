@@ -1,5 +1,5 @@
 name = "@afkd/telegram"
-version = "0.12.0"
+version = "0.13.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -16471,6 +16471,590 @@ returns = "UserChatBoosts"
   name = "user_id"
   doc = "Unique identifier of the target user"
   type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "get_managed_bot_token"
+doc = "Use this method to get the token of a managed bot"
+returns = "str"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "User identifier of the managed bot whose token will be returned"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "replace_managed_bot_token"
+doc = "Use this method to revoke the current token of a managed bot and generate a new"
+returns = "str"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "User identifier of the managed bot whose token will be replaced"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "get_managed_bot_access_settings"
+doc = "Use this method to get the access settings of a managed bot"
+returns = "BotAccessSettings"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "User identifier of the managed bot whose access settings will be returned"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "set_managed_bot_access_settings"
+doc = "Use this method to change the access settings of a managed bot"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "User identifier of the managed bot whose access settings will be changed"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "is_access_restricted"
+  doc = "Pass True if only selected users can access the bot"
+  type = "bool"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "added_user_ids"
+  doc = "A JSON-serialized list of up to 10 identifiers of users who will have access to"
+  type = "list[int]"
+  named_only = true
+
+[[action]]
+name = "set_my_settings"
+doc = "Use this method to change the settings of the bot"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "supports_inline_queries"
+  doc = "Pass True to enable inline mode for the bot or False to disable it"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "inline_query_placeholder"
+  doc = "New placeholder for inline queries, which is shown in the input field after the"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "needs_inline_query_location"
+  doc = "Pass True to request the location of the user with every inline query to the bot"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "inline_feedback_share_denominator"
+  doc = "Denominator of the share of chosen inline results received by the bot"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "can_join_groups"
+  doc = "Pass True to allow adding the bot to groups or False to disallow it"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_read_all_group_messages"
+  doc = "Pass True to disable privacy mode for the bot or False to enable it"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_connect_to_business"
+  doc = "Pass True to allow connecting the bot to user accounts to manage them or False t"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_manage_bots"
+  doc = "Pass True to allow creating other bots that will be controlled by the bot or Fal"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "supports_guest_queries"
+  doc = "Pass True to allow guest queries to the bot from chats it isn't a member of or F"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "supports_join_request_queries"
+  doc = "Pass True to allow assigning the bot to process join request queries or False to"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "has_topics_enabled"
+  doc = "Pass True to enable forum topic mode in private chats with the bot or False to d"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allows_users_to_create_topics"
+  doc = "Pass True to allow users to create and delete topics in private chats with the b"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "has_topic_sidebar"
+  doc = "Pass True to show topics in private chats with the bot in a sidebar or False to"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "can_communicate_with_bots"
+  doc = "Pass True to allow the bot to communicate with other bots in groups, private cha"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "callback_query_mode"
+  doc = "Mode in which the bot receives callback queries from buttons in messages sent by"
+  type = "SetMySettingsCallbackQueryMode"
+  named_only = true
+
+[[action]]
+name = "set_my_commands"
+doc = "Use this method to change the list of the bot's commands"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "commands"
+  doc = "A JSON-serialized list of bot commands to be set as the list of the bot's comman"
+  type = "list[BotCommand]"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "scope"
+  doc = "A JSON-serialized object, describing scope of users for which the commands are r"
+  type = "BotCommandScope"
+  named_only = true
+
+  [[action.param]]
+  name = "language_code"
+  doc = "A two-letter ISO 639-1 language code"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "delete_my_commands"
+doc = "Use this method to delete the list of the bot's commands for the given scope and"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "scope"
+  doc = "A JSON-serialized object, describing scope of users for which the commands are r"
+  type = "BotCommandScope"
+  named_only = true
+
+  [[action.param]]
+  name = "language_code"
+  doc = "A two-letter ISO 639-1 language code"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "get_my_commands"
+doc = "Use this method to get the current list of the bot's commands for the given scop"
+returns = "list[BotCommand]"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "scope"
+  doc = "A JSON-serialized object, describing scope of users"
+  type = "BotCommandScope"
+  named_only = true
+
+  [[action.param]]
+  name = "language_code"
+  doc = "A two-letter ISO 639-1 language code or an empty string"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "set_my_name"
+doc = "Use this method to change the bot's name"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "name"
+  doc = "New bot name"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "language_code"
+  doc = "A two-letter ISO 639-1 language code"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "get_my_name"
+doc = "Use this method to get the current bot name for the given user language"
+returns = "BotName"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "language_code"
+  doc = "A two-letter ISO 639-1 language code or an empty string"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "set_my_description"
+doc = "Use this method to change the bot's description, which is shown in the chat with"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "description"
+  doc = "New bot description"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "language_code"
+  doc = "A two-letter ISO 639-1 language code"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "get_my_description"
+doc = "Use this method to get the current bot description for the given user language"
+returns = "BotDescription"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "language_code"
+  doc = "A two-letter ISO 639-1 language code or an empty string"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "set_my_short_description"
+doc = "Use this method to change the bot's short description, which is shown on the bot"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "short_description"
+  doc = "New short description for the bot"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "language_code"
+  doc = "A two-letter ISO 639-1 language code"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "get_my_short_description"
+doc = "Use this method to get the current bot short description for the given user lang"
+returns = "BotShortDescription"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "language_code"
+  doc = "A two-letter ISO 639-1 language code or an empty string"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "set_my_profile_photo"
+doc = "Changes the profile photo of the bot"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "photo"
+  doc = "The new profile photo to set"
+  type = "InputProfilePhoto"
+  named_only = true
+  required = true
+
+[[action]]
+name = "remove_my_profile_photo"
+doc = "Removes the profile photo of the bot"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+[[action]]
+name = "set_chat_menu_button"
+doc = "Use this method to change the bot's menu button in a private chat, or the defaul"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target private chat"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "menu_button"
+  doc = "A JSON-serialized object for the bot's new menu button"
+  type = "MenuButton"
+  named_only = true
+
+[[action]]
+name = "get_chat_menu_button"
+doc = "Use this method to get the current value of the bot's menu button in a private c"
+returns = "MenuButton"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target private chat"
+  type = "int"
+  named_only = true
+
+[[action]]
+name = "set_my_default_administrator_rights"
+doc = "Use this method to change the default administrator rights requested by the bot"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "rights"
+  doc = "A JSON-serialized object describing new default administrator rights"
+  type = "ChatAdministratorRights"
+  named_only = true
+
+  [[action.param]]
+  name = "for_channels"
+  doc = "Pass True to change the default administrator rights of the bot in channels"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "get_my_default_administrator_rights"
+doc = "Use this method to get the current default administrator rights of the bot"
+returns = "ChatAdministratorRights"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "for_channels"
+  doc = "Pass True to get the default administrator rights of the bot in channels"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "verify_user"
+doc = "Verifies a user on behalf of the organization which is represented by the bot"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "custom_description"
+  doc = "Custom description for the verification"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "custom_description_parse_mode"
+  doc = "Mode for parsing entities in the custom description"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "custom_description_entities"
+  doc = "A JSON-serialized list of special entities that appear in the custom description"
+  type = "list[MessageEntity]"
+  named_only = true
+
+[[action]]
+name = "verify_chat"
+doc = "Verifies a chat on behalf of the organization which is represented by the bot"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "custom_description"
+  doc = "Custom description for the verification"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "custom_description_parse_mode"
+  doc = "Mode for parsing entities in the custom description"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "custom_description_entities"
+  doc = "A JSON-serialized list of special entities that appear in the custom description"
+  type = "list[MessageEntity]"
+  named_only = true
+
+[[action]]
+name = "remove_user_verification"
+doc = "Removes verification from a user who is currently verified on behalf of the orga"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Unique identifier of the target user"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "remove_chat_verification"
+doc = "Removes verification from a chat that is currently verified on behalf of the org"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
   named_only = true
   required = true
 

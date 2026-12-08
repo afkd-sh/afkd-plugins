@@ -490,6 +490,42 @@ mod tests {
                 "unpinAllGeneralForumTopicMessages",
             ),
             ("get_user_chat_boosts", "getUserChatBoosts"),
+            ("get_managed_bot_token", "getManagedBotToken"),
+            ("replace_managed_bot_token", "replaceManagedBotToken"),
+            (
+                "get_managed_bot_access_settings",
+                "getManagedBotAccessSettings",
+            ),
+            (
+                "set_managed_bot_access_settings",
+                "setManagedBotAccessSettings",
+            ),
+            ("set_my_settings", "setMySettings"),
+            ("set_my_commands", "setMyCommands"),
+            ("delete_my_commands", "deleteMyCommands"),
+            ("get_my_commands", "getMyCommands"),
+            ("set_my_name", "setMyName"),
+            ("get_my_name", "getMyName"),
+            ("set_my_description", "setMyDescription"),
+            ("get_my_description", "getMyDescription"),
+            ("set_my_short_description", "setMyShortDescription"),
+            ("get_my_short_description", "getMyShortDescription"),
+            ("set_my_profile_photo", "setMyProfilePhoto"),
+            ("remove_my_profile_photo", "removeMyProfilePhoto"),
+            ("set_chat_menu_button", "setChatMenuButton"),
+            ("get_chat_menu_button", "getChatMenuButton"),
+            (
+                "set_my_default_administrator_rights",
+                "setMyDefaultAdministratorRights",
+            ),
+            (
+                "get_my_default_administrator_rights",
+                "getMyDefaultAdministratorRights",
+            ),
+            ("verify_user", "verifyUser"),
+            ("verify_chat", "verifyChat"),
+            ("remove_user_verification", "removeUserVerification"),
+            ("remove_chat_verification", "removeChatVerification"),
         ] {
             let What::Method { method: got, .. } = decoded(action, json!({})).what else {
                 panic!("{action} is not a method");
@@ -741,6 +777,61 @@ mod tests {
         assert_eq!(json_of("options")[0], json!({"text": "ett"}));
         assert_eq!(json_of("media")["type"], "photo");
         assert!(fields.contains(&("type".into(), "quiz".into())));
+    }
+
+    /// The bot's own settings go as Telegram takes them: an enum as its word, an `int`
+    /// `chat_id`, a struct as only the fields written, and a profile photo by path as a part
+    /// its `photo` refers to as `attach://file0`.
+    #[test]
+    fn the_bots_own_settings_are_encoded_as_telegram_takes_them() {
+        assert_eq!(
+            json_body(
+                "set_my_settings",
+                json!({"callback_query_mode": "Auto", "can_join_groups": true,
+                       "inline_feedback_share_denominator": 10})
+            ),
+            json!({"callback_query_mode": "auto", "can_join_groups": true,
+                   "inline_feedback_share_denominator": 10})
+        );
+        assert_eq!(
+            json_body(
+                "set_chat_menu_button",
+                json!({"chat_id": 42,
+                       "menu_button": {"type": "Web_App", "text": "Öppna",
+                                       "web_app": {"url": "https://example.com/app"}}})
+            ),
+            json!({"chat_id": 42,
+                   "menu_button": {"type": "web_app", "text": "Öppna",
+                                   "web_app": {"url": "https://example.com/app"}}})
+        );
+        assert_eq!(
+            json_body(
+                "set_chat_menu_button",
+                json!({"menu_button": {"type": "Default", "text": null, "web_app": null}})
+            ),
+            json!({"menu_button": {"type": "default"}})
+        );
+        let dir = Dir::new("profile-photo");
+        let photo = dir.file("jag.png", b"\x89PNG\r\n\x00\xfd");
+        let (fields, files) = form(
+            "set_my_profile_photo",
+            json!({"photo": {"type": "Static", "photo": photo, "animation": null,
+                             "main_frame_timestamp": null}}),
+        );
+        assert_eq!(fields.len(), 1);
+        assert_eq!(fields[0].0, "photo");
+        assert_eq!(
+            serde_json::from_str::<Value>(&fields[0].1).unwrap(),
+            json!({"type": "static", "photo": "attach://file0"})
+        );
+        assert_eq!(
+            files,
+            [FilePart {
+                field: "file0".into(),
+                name: "jag.png".into(),
+                bytes: b"\x89PNG\r\n\x00\xfd".to_vec()
+            }]
+        );
     }
 
     /// A media group of ids only is a plain JSON body.

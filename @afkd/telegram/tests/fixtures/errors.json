@@ -51,5 +51,12 @@
   "topic_not_modified": {"ok": false, "error_code": 400, "description": "Bad Request: TOPIC_NOT_MODIFIED"},
   "icon_color_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: invalid topic icon color"},
   "chat_photo_private": {"ok": false, "error_code": 400, "description": "Bad Request: chat photo can't be changed in a private chat"},
-  "chat_title_private": {"ok": false, "error_code": 400, "description": "Bad Request: chat title can't be changed in a private chat"}
+  "chat_title_private": {"ok": false, "error_code": 400, "description": "Bad Request: chat title can't be changed in a private chat"},
+  "managed_bot_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: managed bot not found"},
+  "commands_too_many": {"ok": false, "error_code": 400, "description": "Bad Request: BOT_COMMANDS_TOO_MUCH"},
+  "name_too_long": {"ok": false, "error_code": 400, "description": "Bad Request: bot name is too long"},
+  "description_too_long": {"ok": false, "error_code": 400, "description": "Bad Request: bot description is too long"},
+  "short_description_too_long": {"ok": false, "error_code": 400, "description": "Bad Request: bot short description is too long"},
+  "feedback_denominator_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: inline_feedback_share_denominator must be one of 0, 1, 10, 100 or 1000"},
+  "added_users_too_many": {"ok": false, "error_code": 400, "description": "Bad Request: too many added_user_ids"}
 }

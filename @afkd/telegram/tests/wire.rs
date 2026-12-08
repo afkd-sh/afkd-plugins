@@ -6833,3 +6833,859 @@ fn the_share_theme_backdrops_are_listed() {
     assert_eq!(held[1]["id"], 2);
     end(plugin, &fake);
 }
+
+// ---- the bot's own settings -----------------------------------------------------------------
+
+/// What more than a hundred commands are refused with.
+const COMMANDS_TOO_MANY: &str = "BOT_COMMANDS_TOO_MUCH";
+
+/// What a user that is no managed bot of this bot is refused with.
+const NO_MANAGED_BOT: &str = "managed bot not found";
+
+/// The user id of a bot this bot manages.
+const MANAGED: i64 = 8_800_000_001;
+
+/// A `BotCommand`, as afkd binds one.
+fn command(name: &str, description: &str) -> Value {
+    json!({"command": name, "description": description})
+}
+
+/// `set_my_commands` takes a `list[BotCommand]`, a `BotCommandScope` struct and a language code;
+/// `get_my_commands` reads exactly that list back and `delete_my_commands` empties it.
+#[test]
+fn commands_are_set_read_and_deleted_by_scope_and_language() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let scope = json!({"type": "Chat_Member", "chat_id": GROUP.to_string(), "user_id": PRIVATE});
+    let wire_scope = json!({"type": "chat_member", "chat_id": GROUP.to_string(),
+                            "user_id": PRIVATE});
+    let commands = json!([command("start", "Start the bot"),
+                          {"command": "deploy", "description": "Deploy", "is_ephemeral": true}]);
+
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_my_commands",
+        json!({"commands": bound("list[BotCommand]", commands.clone()),
+               "scope": bound("BotCommandScope", scope.clone()),
+               "language_code": "sv"}),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setMyCommands"),
+        json!({"commands": commands, "scope": wire_scope, "language_code": "sv"})
+    );
+    assert_eq!(fake.my_commands(wire_scope.clone(), "sv").len(), 2);
+    assert_eq!(
+        fake.my_commands(wire_scope.clone(), ""),
+        Vec::<Value>::new()
+    );
+
+    let read = act(
+        &mut plugin,
+        &fake,
+        "get_my_commands",
+        json!({"scope": bound("BotCommandScope", scope.clone()), "language_code": "sv"}),
+    );
+    assert_eq!(read["ok"], true, "{read}");
+    assert_eq!(
+        sent(&fake, "getMyCommands"),
+        json!({"scope": wire_scope, "language_code": "sv"})
+    );
+    assert_typed("list[BotCommand]", &read["value"]);
+    assert_eq!(
+        read["value"],
+        json!([{"command": "start", "description": "Start the bot", "is_ephemeral": null},
+               {"command": "deploy", "description": "Deploy", "is_ephemeral": true}])
+    );
+
+    // The default scope is the one a call that names none means, and no list is an empty one.
+    let none = act(&mut plugin, &fake, "get_my_commands", json!({}));
+    assert_eq!(none, json!({"ok": true, "value": []}));
+    assert_eq!(sent(&fake, "getMyCommands"), json!({}));
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_my_commands",
+        json!({"commands": bound("list[BotCommand]", json!([command("help", "Help")]))}),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    assert_eq!(
+        fake.my_commands(json!({"type": "default"}), ""),
+        [command("help", "Help")]
+    );
+
+    let deleted = act(
+        &mut plugin,
+        &fake,
+        "delete_my_commands",
+        json!({"scope": bound("BotCommandScope", scope), "language_code": "sv"}),
+    );
+    assert_eq!(deleted, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "deleteMyCommands"),
+        json!({"scope": wire_scope, "language_code": "sv"})
+    );
+    assert_eq!(fake.my_commands(wire_scope, "sv"), Vec::<Value>::new());
+    assert_eq!(fake.my_commands(json!({"type": "default"}), "").len(), 1);
+    let deleted = act(&mut plugin, &fake, "delete_my_commands", json!({}));
+    assert_eq!(deleted, json!({"ok": true}));
+    assert_eq!(sent(&fake, "deleteMyCommands"), json!({}));
+    assert_eq!(
+        fake.my_commands(json!({"type": "default"}), ""),
+        Vec::<Value>::new()
+    );
+
+    // More than a hundred commands are Telegram's to refuse.
+    let many: Vec<Value> = (0..101).map(|n| command(&format!("c{n}"), "x")).collect();
+    let refusal = act(
+        &mut plugin,
+        &fake,
+        "set_my_commands",
+        json!({"commands": bound("list[BotCommand]", json!(many))}),
+    );
+    assert_eq!(refusal, refused("set_my_commands", COMMANDS_TOO_MANY));
+    end(plugin, &fake);
+}
+
+/// The name, the description and the short description are each set per language and read back
+/// by the getter as its object; a text over its cap is Telegram's to refuse.
+#[test]
+fn the_name_and_the_descriptions_are_set_and_read_per_language() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    for (set, get, field, ty, refusal) in [
+        (
+            "set_my_name",
+            "get_my_name",
+            "name",
+            "BotName",
+            "bot name is too long",
+        ),
+        (
+            "set_my_description",
+            "get_my_description",
+            "description",
+            "BotDescription",
+            "bot description is too long",
+        ),
+        (
+            "set_my_short_description",
+            "get_my_short_description",
+            "short_description",
+            "BotShortDescription",
+            "bot short description is too long",
+        ),
+    ] {
+        let default = format!("{field} for everyone");
+        let swedish = format!("{field} på svenska — 日本語");
+        assert_eq!(
+            act(&mut plugin, &fake, set, json!({field: default})),
+            json!({"ok": true}),
+            "{set}"
+        );
+        assert_eq!(
+            act(
+                &mut plugin,
+                &fake,
+                set,
+                json!({field: swedish, "language_code": "sv"})
+            ),
+            json!({"ok": true}),
+            "{set}"
+        );
+
+        let read = act(&mut plugin, &fake, get, json!({"language_code": "sv"}));
+        assert_eq!(
+            read,
+            json!({"ok": true, "value": {field: swedish}}),
+            "{get}"
+        );
+        assert_typed(ty, &read["value"]);
+        let read = act(&mut plugin, &fake, get, json!({}));
+        assert_eq!(
+            read,
+            json!({"ok": true, "value": {field: default}}),
+            "{get}"
+        );
+        let other = act(&mut plugin, &fake, get, json!({"language_code": "de"}));
+        assert_eq!(other["value"][field], default, "{get}: for every language");
+
+        // An empty text removes the dedicated one of its language.
+        let cleared = act(
+            &mut plugin,
+            &fake,
+            set,
+            json!({field: "", "language_code": "sv"}),
+        );
+        assert_eq!(cleared, json!({"ok": true}));
+        let read = act(&mut plugin, &fake, get, json!({"language_code": "sv"}));
+        assert_eq!(read["value"][field], default, "{get}");
+
+        let most = match field {
+            "name" => 64,
+            "description" => 512,
+            _ => 120,
+        };
+        let fits = act(&mut plugin, &fake, set, json!({field: "ö".repeat(most)}));
+        assert_eq!(fits, json!({"ok": true}), "{set}");
+        let over = act(
+            &mut plugin,
+            &fake,
+            set,
+            json!({field: "ö".repeat(most + 1)}),
+        );
+        assert_eq!(over, refused(set, refusal), "{set}");
+    }
+    assert_eq!(
+        sent(&fake, "setMyName"),
+        json!({"name": "ö".repeat(65)}),
+        "the refused text was what the fake was sent"
+    );
+    assert_eq!(fake.my_name("sv"), None);
+    assert_eq!(fake.my_name("").as_deref(), Some("ö".repeat(64).as_str()));
+    end(plugin, &fake);
+}
+
+/// `set_my_profile_photo` uploads a static photo given as a path, as `attach://file0` with its
+/// bytes, and takes an animated one by file id with its `main_frame_timestamp` as a float;
+/// `remove_my_profile_photo` takes it off.
+#[test]
+fn the_profile_photo_is_uploaded_by_path_or_sent_by_id_and_removed() {
+    let fake = FakeTelegram::start();
+    let dir = TempDir::new("profile-photo");
+    let (path, bytes) = upload_png(&dir);
+    let mut plugin = child();
+
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_my_profile_photo",
+        json!({"photo": bound("InputProfilePhoto", json!({"type": "Static", "photo": path}))}),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    let call = fake.calls("setMyProfilePhoto").pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(
+        json_field(&fake, "setMyProfilePhoto", "photo"),
+        json!({"type": "static", "photo": "attach://file0"})
+    );
+    assert_eq!(
+        parts(&fake, "setMyProfilePhoto"),
+        [("file0".to_string(), bytes.clone())]
+    );
+    let held = fake.profile_photo().unwrap();
+    assert_eq!(
+        (held.animated, held.bytes.clone(), held.main_frame_timestamp),
+        (false, bytes, None)
+    );
+
+    fake.seed_file("CgACAgQAAxkDAAIprofile", b"GIF89a-animated");
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_my_profile_photo",
+        json!({"photo": bound("InputProfilePhoto",
+            json!({"type": "Animated", "animation": "CgACAgQAAxkDAAIprofile",
+                   "main_frame_timestamp": 2.5}))}),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    let call = fake.calls("setMyProfilePhoto").pop().unwrap();
+    assert_eq!(call.content_type, "application/json");
+    assert!(call.files.is_empty());
+    assert_eq!(
+        sent(&fake, "setMyProfilePhoto"),
+        json!({"photo": {"type": "animated", "animation": "CgACAgQAAxkDAAIprofile",
+                         "main_frame_timestamp": 2.5}})
+    );
+    let held = fake.profile_photo().unwrap();
+    assert_eq!(
+        (
+            held.animated,
+            held.file_id.as_str(),
+            held.main_frame_timestamp
+        ),
+        (true, "CgACAgQAAxkDAAIprofile", Some(2.5))
+    );
+    assert_eq!(held.bytes, b"GIF89a-animated");
+
+    // A relative path is an id, which Telegram does not know.
+    let unknown = act(
+        &mut plugin,
+        &fake,
+        "set_my_profile_photo",
+        json!({"photo": bound("InputProfilePhoto",
+            json!({"type": "Static", "photo": "me.png"}))}),
+    );
+    assert_eq!(unknown, refused("set_my_profile_photo", "invalid file_id"));
+
+    let removed = act(&mut plugin, &fake, "remove_my_profile_photo", json!({}));
+    assert_eq!(removed, json!({"ok": true}));
+    assert_eq!(sent(&fake, "removeMyProfilePhoto"), json!({}));
+    assert_eq!(fake.profile_photo(), None);
+    end(plugin, &fake);
+}
+
+/// `set_chat_menu_button` takes a `MenuButton` and an `int` chat, or no chat for the default;
+/// `get_chat_menu_button` gives the `MenuButton` back, the default one in a chat with none of
+/// its own.
+#[test]
+fn a_menu_button_is_set_for_a_chat_or_by_default_and_read_back() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let app = json!({"type": "Web_App", "text": "Open",
+                     "web_app": {"url": "https://example.com/app"}});
+
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_chat_menu_button",
+        json!({"chat_id": PRIVATE, "menu_button": bound("MenuButton", app.clone())}),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setChatMenuButton"),
+        json!({"chat_id": PRIVATE,
+               "menu_button": {"type": "web_app", "text": "Open",
+                               "web_app": {"url": "https://example.com/app"}}})
+    );
+    assert_eq!(fake.menu_button(None), json!({"type": "default"}));
+
+    let read = act(
+        &mut plugin,
+        &fake,
+        "get_chat_menu_button",
+        json!({"chat_id": PRIVATE}),
+    );
+    assert_eq!(read["ok"], true, "{read}");
+    assert_eq!(
+        sent(&fake, "getChatMenuButton"),
+        json!({"chat_id": PRIVATE})
+    );
+    assert_typed("MenuButton", &read["value"]);
+    assert_eq!(
+        read["value"],
+        json!({"type": "Web_App", "text": "Open",
+               "web_app": {"url": "https://example.com/app"}})
+    );
+
+    // With no chat it is the default button that is set, and a chat with none shows it.
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_chat_menu_button",
+        json!({"menu_button": bound("MenuButton", json!({"type": "Commands"}))}),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setChatMenuButton"),
+        json!({"menu_button": {"type": "commands"}})
+    );
+    let default = act(&mut plugin, &fake, "get_chat_menu_button", json!({}));
+    assert_eq!(sent(&fake, "getChatMenuButton"), json!({}));
+    assert_typed("MenuButton", &default["value"]);
+    assert_eq!(
+        default["value"],
+        json!({"type": "Commands", "text": null, "web_app": null})
+    );
+    assert_eq!(fake.menu_button(None), json!({"type": "commands"}));
+    assert_eq!(fake.menu_button(Some(PRIVATE))["type"], "web_app");
+
+    // None sent is the default button; a group is no private chat.
+    let reset = act(
+        &mut plugin,
+        &fake,
+        "set_chat_menu_button",
+        json!({"chat_id": PRIVATE}),
+    );
+    assert_eq!(reset, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setChatMenuButton"),
+        json!({"chat_id": PRIVATE})
+    );
+    assert_eq!(fake.menu_button(Some(PRIVATE)), json!({"type": "commands"}));
+    let group = act(
+        &mut plugin,
+        &fake,
+        "get_chat_menu_button",
+        json!({"chat_id": GROUP}),
+    );
+    assert_eq!(group, refused("get_chat_menu_button", NO_CHAT));
+    let group = act(
+        &mut plugin,
+        &fake,
+        "set_chat_menu_button",
+        json!({"chat_id": GROUP}),
+    );
+    assert_eq!(group, refused("set_chat_menu_button", NO_CHAT));
+    end(plugin, &fake);
+}
+
+/// The names of the rights of a `ChatAdministratorRights` Telegram lists as plain booleans.
+const REQUIRED_RIGHTS: [&str; 12] = [
+    "is_anonymous",
+    "can_manage_chat",
+    "can_delete_messages",
+    "can_manage_video_chats",
+    "can_restrict_members",
+    "can_promote_members",
+    "can_change_info",
+    "can_invite_users",
+    "can_post_stories",
+    "can_edit_stories",
+    "can_delete_stories",
+    "can_send_welcome_messages",
+];
+
+/// A `ChatAdministratorRights` with the rights of `granted` and the optional ones of `extra`.
+fn rights(granted: &[&str], extra: Value) -> Value {
+    let mut rights = json!({});
+    for name in REQUIRED_RIGHTS {
+        rights[name] = json!(granted.contains(&name));
+    }
+    with(rights, extra)
+}
+
+/// `set_my_default_administrator_rights` takes a `ChatAdministratorRights` and `for_channels`;
+/// the getter reads each kind back, and none given clears them.
+#[test]
+fn the_default_administrator_rights_are_set_for_groups_and_channels_and_read_back() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let groups = rights(
+        &["can_delete_messages", "can_invite_users"],
+        json!({"can_pin_messages": true}),
+    );
+    let channels = rights(&["can_manage_chat"], json!({"can_post_messages": true}));
+
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_my_default_administrator_rights",
+        json!({"rights": bound("ChatAdministratorRights", groups.clone())}),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setMyDefaultAdministratorRights"),
+        json!({"rights": groups})
+    );
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_my_default_administrator_rights",
+        json!({"rights": bound("ChatAdministratorRights", channels.clone()),
+               "for_channels": true}),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setMyDefaultAdministratorRights"),
+        json!({"rights": channels, "for_channels": true})
+    );
+
+    let read_groups = act(
+        &mut plugin,
+        &fake,
+        "get_my_default_administrator_rights",
+        json!({}),
+    );
+    assert_eq!(sent(&fake, "getMyDefaultAdministratorRights"), json!({}));
+    assert_typed("ChatAdministratorRights", &read_groups["value"]);
+    let read_channels = act(
+        &mut plugin,
+        &fake,
+        "get_my_default_administrator_rights",
+        json!({"for_channels": true}),
+    );
+    assert_eq!(
+        sent(&fake, "getMyDefaultAdministratorRights"),
+        json!({"for_channels": true})
+    );
+    assert_typed("ChatAdministratorRights", &read_channels["value"]);
+    let (g, c) = (&read_groups["value"], &read_channels["value"]);
+    assert_eq!(
+        (
+            g["can_delete_messages"].clone(),
+            g["can_pin_messages"].clone(),
+            g["can_manage_chat"].clone()
+        ),
+        (json!(true), json!(true), json!(false))
+    );
+    assert_eq!(
+        (
+            c["can_delete_messages"].clone(),
+            c["can_post_messages"].clone(),
+            c["can_manage_chat"].clone()
+        ),
+        (json!(false), json!(true), json!(true))
+    );
+    assert_eq!(
+        fake.default_administrator_rights(false).unwrap()["can_invite_users"],
+        true
+    );
+    assert_eq!(
+        fake.default_administrator_rights(true).unwrap()["can_manage_chat"],
+        true
+    );
+
+    // None given clears the groups', and the channels' stay.
+    let cleared = act(
+        &mut plugin,
+        &fake,
+        "set_my_default_administrator_rights",
+        json!({}),
+    );
+    assert_eq!(cleared, json!({"ok": true}));
+    assert_eq!(sent(&fake, "setMyDefaultAdministratorRights"), json!({}));
+    assert_eq!(fake.default_administrator_rights(false), None);
+    assert!(fake.default_administrator_rights(true).is_some());
+    let read = act(
+        &mut plugin,
+        &fake,
+        "get_my_default_administrator_rights",
+        json!({}),
+    );
+    assert_eq!(read["value"]["can_delete_messages"], false);
+    end(plugin, &fake);
+}
+
+/// `set_my_settings` takes every setting, `callback_query_mode` as its enum word, and `get_me`
+/// reflects what `BotFullInfo` holds of them; a share of chosen inline results Telegram does not
+/// take is refused.
+#[test]
+fn set_my_settings_takes_every_option_and_get_me_reflects_it() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let before = act(&mut plugin, &fake, "get_me", json!({}));
+    assert_eq!(before["value"]["supports_inline_queries"], false);
+
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_my_settings",
+        json!({
+            "supports_inline_queries": true,
+            "inline_query_placeholder": "deploy what?",
+            "needs_inline_query_location": true,
+            "inline_feedback_share_denominator": 100,
+            "can_join_groups": false,
+            "can_read_all_group_messages": true,
+            "can_connect_to_business": true,
+            "can_manage_bots": true,
+            "supports_guest_queries": true,
+            "supports_join_request_queries": true,
+            "has_topics_enabled": true,
+            "allows_users_to_create_topics": true,
+            "has_topic_sidebar": true,
+            "can_communicate_with_bots": true,
+            "callback_query_mode": "Inline",
+        }),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    let wanted = json!({
+        "supports_inline_queries": true,
+        "inline_query_placeholder": "deploy what?",
+        "needs_inline_query_location": true,
+        "inline_feedback_share_denominator": 100,
+        "can_join_groups": false,
+        "can_read_all_group_messages": true,
+        "can_connect_to_business": true,
+        "can_manage_bots": true,
+        "supports_guest_queries": true,
+        "supports_join_request_queries": true,
+        "has_topics_enabled": true,
+        "allows_users_to_create_topics": true,
+        "has_topic_sidebar": true,
+        "can_communicate_with_bots": true,
+        "callback_query_mode": "inline",
+    });
+    assert_eq!(sent(&fake, "setMySettings"), wanted);
+    assert_eq!(Value::Object(fake.bot_settings()), wanted);
+
+    let me = act(&mut plugin, &fake, "get_me", json!({}));
+    assert_typed("BotFullInfo", &me["value"]);
+    for field in [
+        "supports_inline_queries",
+        "inline_query_placeholder",
+        "needs_inline_query_location",
+        "can_join_groups",
+        "can_read_all_group_messages",
+        "can_connect_to_business",
+        "can_manage_bots",
+        "supports_guest_queries",
+        "supports_join_request_queries",
+        "has_topics_enabled",
+        "allows_users_to_create_topics",
+        "has_topic_sidebar",
+    ] {
+        assert_eq!(me["value"][field], wanted[field], "{field}");
+    }
+
+    // A setting not sent stays.
+    let one = act(
+        &mut plugin,
+        &fake,
+        "set_my_settings",
+        json!({"can_join_groups": true, "callback_query_mode": "Auto"}),
+    );
+    assert_eq!(one, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setMySettings"),
+        json!({"can_join_groups": true, "callback_query_mode": "auto"})
+    );
+    let me = act(&mut plugin, &fake, "get_me", json!({}));
+    assert_eq!(me["value"]["can_join_groups"], true);
+    assert_eq!(me["value"]["supports_inline_queries"], true);
+
+    let refusal = act(
+        &mut plugin,
+        &fake,
+        "set_my_settings",
+        json!({"inline_feedback_share_denominator": 7}),
+    );
+    assert_eq!(
+        refusal,
+        refused(
+            "set_my_settings",
+            "inline_feedback_share_denominator must be one of 0, 1, 10, 100 or 1000"
+        )
+    );
+    assert_eq!(
+        fake.bot_settings()["inline_feedback_share_denominator"],
+        100
+    );
+    end(plugin, &fake);
+}
+
+/// A managed bot's token is read and replaced, each giving a `str`; its access settings take
+/// `added_user_ids` as a `list[int]` and are read back as a `BotAccessSettings` with the users
+/// added. A user that is no managed bot of this bot, and too many added users, are refused.
+#[test]
+fn a_managed_bots_token_and_access_are_read_replaced_and_set() {
+    let fake = FakeTelegram::start();
+    fake.seed_managed_bot(MANAGED, "8800000001:AAHseededtoken", false, &[]);
+    let mut plugin = child();
+
+    let token = act(
+        &mut plugin,
+        &fake,
+        "get_managed_bot_token",
+        json!({"user_id": MANAGED}),
+    );
+    assert_eq!(
+        token,
+        json!({"ok": true, "value": "8800000001:AAHseededtoken"})
+    );
+    assert_eq!(
+        sent(&fake, "getManagedBotToken"),
+        json!({"user_id": MANAGED})
+    );
+    let fresh = act(
+        &mut plugin,
+        &fake,
+        "replace_managed_bot_token",
+        json!({"user_id": MANAGED}),
+    );
+    assert_eq!(fresh["ok"], true, "{fresh}");
+    assert_eq!(
+        sent(&fake, "replaceManagedBotToken"),
+        json!({"user_id": MANAGED})
+    );
+    let fresh = fresh["value"].as_str().unwrap();
+    assert_ne!(fresh, "8800000001:AAHseededtoken");
+    assert!(fresh.starts_with("8800000001:"), "{fresh}");
+    assert_eq!(fake.managed_bot(MANAGED).unwrap().token, fresh);
+    let again = act(
+        &mut plugin,
+        &fake,
+        "get_managed_bot_token",
+        json!({"user_id": MANAGED}),
+    );
+    assert_eq!(again["value"], fresh);
+
+    let open = act(
+        &mut plugin,
+        &fake,
+        "get_managed_bot_access_settings",
+        json!({"user_id": MANAGED}),
+    );
+    assert_typed("BotAccessSettings", &open["value"]);
+    assert_eq!(
+        open["value"],
+        json!({"is_access_restricted": false, "added_users": null})
+    );
+
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_managed_bot_access_settings",
+        json!({"user_id": MANAGED, "is_access_restricted": true,
+               "added_user_ids": [PRIVATE, CHEN]}),
+    );
+    assert_eq!(set, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "setManagedBotAccessSettings"),
+        json!({"user_id": MANAGED, "is_access_restricted": true,
+               "added_user_ids": [PRIVATE, CHEN]})
+    );
+    let read = act(
+        &mut plugin,
+        &fake,
+        "get_managed_bot_access_settings",
+        json!({"user_id": MANAGED}),
+    );
+    assert_eq!(
+        sent(&fake, "getManagedBotAccessSettings"),
+        json!({"user_id": MANAGED})
+    );
+    assert_typed("BotAccessSettings", &read["value"]);
+    assert_eq!(read["value"]["is_access_restricted"], true);
+    let added: Vec<i64> = read["value"]["added_users"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|user| user["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(added, [PRIVATE, CHEN]);
+    assert!(fake.managed_bot(MANAGED).unwrap().is_access_restricted);
+
+    for action in [
+        "get_managed_bot_token",
+        "replace_managed_bot_token",
+        "get_managed_bot_access_settings",
+    ] {
+        let stranger = act(&mut plugin, &fake, action, json!({"user_id": PRIVATE}));
+        assert_eq!(stranger, refused(action, NO_MANAGED_BOT), "{action}");
+    }
+    let stranger = act(
+        &mut plugin,
+        &fake,
+        "set_managed_bot_access_settings",
+        json!({"user_id": PRIVATE, "is_access_restricted": false}),
+    );
+    assert_eq!(
+        stranger,
+        refused("set_managed_bot_access_settings", NO_MANAGED_BOT)
+    );
+    let eleven: Vec<i64> = (1..=11).map(|n| 300_000_000 + n).collect();
+    let many = act(
+        &mut plugin,
+        &fake,
+        "set_managed_bot_access_settings",
+        json!({"user_id": MANAGED, "is_access_restricted": true, "added_user_ids": eleven}),
+    );
+    assert_eq!(
+        many,
+        refused("set_managed_bot_access_settings", "too many added_user_ids")
+    );
+    end(plugin, &fake);
+}
+
+/// `verify_user` and `verify_chat` take a custom description with its parse mode as an enum and
+/// its entities as a list; the two remove calls follow. A user or a chat Telegram does not know
+/// is refused.
+#[test]
+fn a_user_and_a_chat_are_verified_with_a_description_and_the_verification_removed() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let entities = bound(
+        "list[MessageEntity]",
+        json!([{"type": "Text_Link", "offset": 0, "length": 5, "url": "https://example.com/org"}]),
+    );
+    let wire_entities = json!([{"type": "text_link", "offset": 0, "length": 5,
+                                "url": "https://example.com/org"}]);
+
+    let verified = act(
+        &mut plugin,
+        &fake,
+        "verify_user",
+        json!({"user_id": PRIVATE, "custom_description": "Staff at Acme",
+               "custom_description_parse_mode": "Html",
+               "custom_description_entities": entities.clone()}),
+    );
+    assert_eq!(verified, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "verifyUser"),
+        json!({"user_id": PRIVATE, "custom_description": "Staff at Acme",
+               "custom_description_parse_mode": "HTML",
+               "custom_description_entities": wire_entities})
+    );
+    let verified = act(
+        &mut plugin,
+        &fake,
+        "verify_chat",
+        json!({"chat_id": GROUP.to_string(), "custom_description": "Acme's drift room",
+               "custom_description_entities": entities}),
+    );
+    assert_eq!(verified, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "verifyChat"),
+        json!({"chat_id": GROUP.to_string(), "custom_description": "Acme's drift room",
+               "custom_description_entities": wire_entities})
+    );
+    let held = fake.verified();
+    let user = &held.users[&PRIVATE];
+    assert_eq!(
+        (
+            user.custom_description.as_deref(),
+            user.parse_mode.as_deref(),
+            user.entities.clone()
+        ),
+        (
+            Some("Staff at Acme"),
+            Some("HTML"),
+            Some(wire_entities.clone())
+        )
+    );
+    assert_eq!(
+        held.chats[&GROUP].custom_description.as_deref(),
+        Some("Acme's drift room")
+    );
+
+    // Verifying with no description is allowed.
+    let plain = act(&mut plugin, &fake, "verify_user", json!({"user_id": CHEN}));
+    assert_eq!(plain, json!({"ok": true}));
+    assert_eq!(sent(&fake, "verifyUser"), json!({"user_id": CHEN}));
+    assert_eq!(fake.verified().users[&CHEN].custom_description, None);
+
+    let removed = act(
+        &mut plugin,
+        &fake,
+        "remove_user_verification",
+        json!({"user_id": PRIVATE}),
+    );
+    assert_eq!(removed, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "removeUserVerification"),
+        json!({"user_id": PRIVATE})
+    );
+    let removed = act(
+        &mut plugin,
+        &fake,
+        "remove_chat_verification",
+        json!({"chat_id": GROUP.to_string()}),
+    );
+    assert_eq!(removed, json!({"ok": true}));
+    assert_eq!(
+        sent(&fake, "removeChatVerification"),
+        json!({"chat_id": GROUP.to_string()})
+    );
+    let held = fake.verified();
+    assert!(!held.users.contains_key(&PRIVATE) && held.users.contains_key(&CHEN));
+    assert!(held.chats.is_empty());
+
+    let stranger = act(
+        &mut plugin,
+        &fake,
+        "verify_user",
+        json!({"user_id": 424242}),
+    );
+    assert_eq!(stranger, refused("verify_user", NO_USER));
+    let elsewhere = act(
+        &mut plugin,
+        &fake,
+        "verify_chat",
+        json!({"chat_id": "-100999"}),
+    );
+    assert_eq!(elsewhere, refused("verify_chat", NO_CHAT));
+    end(plugin, &fake);
+}

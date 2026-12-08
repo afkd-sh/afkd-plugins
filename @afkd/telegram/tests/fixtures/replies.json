@@ -566,5 +566,53 @@
         }
       ]
     }
-  }
+  },
+  "getManagedBotToken": {"ok": true, "result": "8801234567:AAHkQ2m7XzPd4ReWvB1nTfyLs0cUo9GhJ3E"},
+  "replaceManagedBotToken": {"ok": true, "result": "8801234567:AAHx9vD3LqRt6YbNc0WuSeGf2JiZk5MoP7A"},
+  "getManagedBotAccessSettings": {
+    "ok": true,
+    "result": {"is_access_restricted": false}
+  },
+  "setManagedBotAccessSettings": {"ok": true, "result": true},
+  "setMySettings": {"ok": true, "result": true},
+  "setMyCommands": {"ok": true, "result": true},
+  "deleteMyCommands": {"ok": true, "result": true},
+  "getMyCommands": {
+    "ok": true,
+    "result": [
+      {"command": "status", "description": "Show what the bot is doing"}
+    ]
+  },
+  "setMyName": {"ok": true, "result": true},
+  "getMyName": {"ok": true, "result": {"name": "afkd"}},
+  "setMyDescription": {"ok": true, "result": true},
+  "getMyDescription": {"ok": true, "result": {"description": ""}},
+  "setMyShortDescription": {"ok": true, "result": true},
+  "getMyShortDescription": {"ok": true, "result": {"short_description": ""}},
+  "setMyProfilePhoto": {"ok": true, "result": true},
+  "removeMyProfilePhoto": {"ok": true, "result": true},
+  "setChatMenuButton": {"ok": true, "result": true},
+  "getChatMenuButton": {"ok": true, "result": {"type": "default"}},
+  "setMyDefaultAdministratorRights": {"ok": true, "result": true},
+  "getMyDefaultAdministratorRights": {
+    "ok": true,
+    "result": {
+      "is_anonymous": false,
+      "can_manage_chat": false,
+      "can_delete_messages": false,
+      "can_manage_video_chats": false,
+      "can_restrict_members": false,
+      "can_promote_members": false,
+      "can_change_info": false,
+      "can_invite_users": false,
+      "can_post_stories": false,
+      "can_edit_stories": false,
+      "can_delete_stories": false,
+      "can_send_welcome_messages": false
+    }
+  },
+  "verifyUser": {"ok": true, "result": true},
+  "verifyChat": {"ok": true, "result": true},
+  "removeUserVerification": {"ok": true, "result": true},
+  "removeChatVerification": {"ok": true, "result": true}
 }
