@@ -768,3 +768,466 @@ fn boosts_and_a_personal_chat_are_read_back() {
         "Bad Request: user not found"
     );
 }
+
+/// The commands are held per scope and language code: a call names exactly the list it set, an
+/// empty list or a delete removes it, and nothing is held for a scope never set.
+#[test]
+fn commands_are_held_by_scope_and_language() {
+    let fake = FakeTelegram::start();
+    let anna = 111_111_111;
+    let command = |name: &str| json!({"command": name, "description": format!("do {name}")});
+    let member = json!({"type": "chat_member", "chat_id": GROUP.to_string(), "user_id": anna});
+    let default = json!({"type": "default"});
+    let get = |scope: Option<Value>, language: &str| {
+        let mut body = json!({"language_code": language});
+        if let Some(scope) = scope {
+            body["scope"] = scope;
+        }
+        call(&fake, "getMyCommands", body).1["result"].clone()
+    };
+
+    assert_eq!(get(None, ""), json!([]));
+    let set = json!({"commands": [command("start"), command("help")]});
+    assert_eq!(call(&fake, "setMyCommands", set).1["result"], true);
+    let set = json!({"commands": [command("status")], "scope": member, "language_code": "sv"});
+    call(&fake, "setMyCommands", set);
+    let ephemeral = json!({"commands": [{"command": "tmp", "description": "x",
+                                         "is_ephemeral": true}],
+                           "scope": {"type": "all_private_chats"}});
+    call(&fake, "setMyCommands", ephemeral);
+
+    assert_eq!(get(None, ""), json!([command("start"), command("help")]));
+    assert_eq!(
+        get(Some(default.clone()), ""),
+        json!([command("start"), command("help")])
+    );
+    assert_eq!(get(Some(member.clone()), "sv"), json!([command("status")]));
+    assert_eq!(get(Some(member.clone()), ""), json!([]), "another language");
+    assert_eq!(get(None, "sv"), json!([]), "another scope");
+    assert_eq!(
+        get(Some(json!({"type": "all_private_chats"})), "")[0]["is_ephemeral"],
+        true
+    );
+    assert_eq!(
+        fake.my_commands(member.clone(), "sv"),
+        vec![command("status")]
+    );
+    assert_eq!(fake.my_commands(default.clone(), "").len(), 2);
+
+    call(
+        &fake,
+        "deleteMyCommands",
+        json!({"scope": member, "language_code": "sv"}),
+    );
+    assert_eq!(get(Some(member), "sv"), json!([]));
+    assert_eq!(get(None, "").as_array().unwrap().len(), 2, "the rest stays");
+    call(&fake, "setMyCommands", json!({"commands": []}));
+    assert_eq!(fake.my_commands(default, ""), Vec::<Value>::new());
+}
+
+/// The name, the description and the short description are held per language: the dedicated one
+/// is read first, then the one for every language, and an empty text removes a dedicated one.
+#[test]
+fn the_name_and_the_descriptions_are_held_per_language() {
+    let fake = FakeTelegram::start();
+    let get = |method: &str, language: &str| {
+        call(&fake, method, json!({"language_code": language})).1["result"].clone()
+    };
+    assert_eq!(get("getMyName", "sv"), json!({"name": "afkd"}));
+    assert_eq!(get("getMyDescription", ""), json!({"description": ""}));
+
+    call(&fake, "setMyName", json!({"name": "Drift"}));
+    call(
+        &fake,
+        "setMyName",
+        json!({"name": "Drift på svenska", "language_code": "sv"}),
+    );
+    call(
+        &fake,
+        "setMyDescription",
+        json!({"description": "A bot that deploys", "language_code": "en"}),
+    );
+    call(
+        &fake,
+        "setMyShortDescription",
+        json!({"short_description": "Deploys"}),
+    );
+    assert_eq!(get("getMyName", "sv"), json!({"name": "Drift på svenska"}));
+    assert_eq!(get("getMyName", "de"), json!({"name": "Drift"}));
+    assert_eq!(
+        get("getMyDescription", "en"),
+        json!({"description": "A bot that deploys"})
+    );
+    assert_eq!(
+        get("getMyDescription", "sv"),
+        json!({"description": ""}),
+        "none for every language"
+    );
+    assert_eq!(
+        get("getMyShortDescription", "fr"),
+        json!({"short_description": "Deploys"})
+    );
+    assert_eq!(fake.my_name("sv").as_deref(), Some("Drift på svenska"));
+    assert_eq!(
+        fake.my_description("en").as_deref(),
+        Some("A bot that deploys")
+    );
+    assert_eq!(fake.my_short_description("").as_deref(), Some("Deploys"));
+
+    call(
+        &fake,
+        "setMyName",
+        json!({"name": "", "language_code": "sv"}),
+    );
+    assert_eq!(fake.my_name("sv"), None);
+    assert_eq!(get("getMyName", "sv"), json!({"name": "Drift"}));
+}
+
+/// `setMySettings` keeps what it is sent, and `getMe` answers the `BotFullInfo` it changed.
+#[test]
+fn the_settings_are_reflected_by_get_me() {
+    let fake = FakeTelegram::start();
+    let me = |fake: &FakeTelegram| call(fake, "getMe", json!({})).1["result"].clone();
+    assert_eq!(me(&fake)["supports_inline_queries"], false);
+    assert_eq!(me(&fake)["inline_query_placeholder"], Value::Null);
+
+    let set = json!({"supports_inline_queries": true, "inline_query_placeholder": "deploy…",
+                     "can_join_groups": false, "inline_feedback_share_denominator": 10,
+                     "can_communicate_with_bots": true, "callback_query_mode": "inline"});
+    assert_eq!(call(&fake, "setMySettings", set.clone()).1["result"], true);
+    let info = me(&fake);
+    assert_eq!(
+        (
+            &info["supports_inline_queries"],
+            &info["inline_query_placeholder"],
+            &info["can_join_groups"],
+            &info["can_read_all_group_messages"]
+        ),
+        (
+            &json!(true),
+            &json!("deploy…"),
+            &json!(false),
+            &json!(false)
+        )
+    );
+    assert_eq!(Value::Object(fake.bot_settings()), set);
+
+    // A setting not sent stays, and an empty placeholder is the default one.
+    call(
+        &fake,
+        "setMySettings",
+        json!({"inline_query_placeholder": ""}),
+    );
+    assert_eq!(me(&fake)["inline_query_placeholder"], Value::Null);
+    assert_eq!(me(&fake)["supports_inline_queries"], true);
+    assert_eq!(fake.bot_settings()["inline_feedback_share_denominator"], 10);
+}
+
+/// A profile photo is an upload or a file id the fake holds, static or animated; a new one
+/// replaces the old and removing it leaves none.
+#[test]
+fn the_profile_photo_is_an_upload_or_a_file_id() {
+    let fake = FakeTelegram::start();
+    assert_eq!(fake.profile_photo(), None);
+    let (content_type, body) = multipart(&[
+        Part::Field("photo", r#"{"type":"static","photo":"attach://file0"}"#),
+        Part::File("file0", b"PNGBYTES"),
+    ]);
+    let (status, set) = post(&fake, "setMyProfilePhoto", &content_type, &body);
+    assert_eq!((status, &set["result"]), (200, &json!(true)));
+    let held = fake.profile_photo().unwrap();
+    assert_eq!(
+        (
+            held.animated,
+            held.bytes.as_slice(),
+            held.main_frame_timestamp
+        ),
+        (false, &b"PNGBYTES"[..], None)
+    );
+
+    fake.seed_file("CgACAgQAAxkDAAIanim", b"MP4BYTES");
+    let animated = json!({"photo": {"type": "animated", "animation": "CgACAgQAAxkDAAIanim",
+                                    "main_frame_timestamp": 1.5}});
+    assert_eq!(call(&fake, "setMyProfilePhoto", animated).0, 200);
+    let held = fake.profile_photo().unwrap();
+    assert_eq!(
+        (held.animated, held.file_id.as_str(), held.bytes.as_slice()),
+        (true, "CgACAgQAAxkDAAIanim", &b"MP4BYTES"[..])
+    );
+    assert_eq!(held.main_frame_timestamp, Some(1.5));
+
+    let unknown = json!({"photo": {"type": "static", "photo": "AgACunknown"}});
+    assert_eq!(
+        refusal(call(&fake, "setMyProfilePhoto", unknown)),
+        "Bad Request: invalid file_id"
+    );
+    assert_eq!(
+        call(&fake, "removeMyProfilePhoto", json!({})).1["result"],
+        true
+    );
+    assert_eq!(fake.profile_photo(), None);
+}
+
+/// A menu button is held per private chat and by default; a chat with none shows the default.
+#[test]
+fn the_menu_button_is_held_per_chat_and_by_default() {
+    let fake = FakeTelegram::start();
+    let get = |chat: Option<i64>| {
+        let body = chat.map_or(json!({}), |chat| json!({"chat_id": chat}));
+        call(&fake, "getChatMenuButton", body).1["result"].clone()
+    };
+    assert_eq!(get(None), json!({"type": "default"}));
+    let app = json!({"type": "web_app", "text": "Open",
+                     "web_app": {"url": "https://example.com/app"}});
+    call(&fake, "setChatMenuButton", json!({"menu_button": app}));
+    assert_eq!(get(None), app);
+    assert_eq!(
+        get(Some(PRIVATE)),
+        app,
+        "a chat with none shows the default"
+    );
+    call(
+        &fake,
+        "setChatMenuButton",
+        json!({"chat_id": PRIVATE, "menu_button": {"type": "commands"}}),
+    );
+    assert_eq!(get(Some(PRIVATE)), json!({"type": "commands"}));
+    assert_eq!(fake.menu_button(Some(PRIVATE)), json!({"type": "commands"}));
+    assert_eq!(fake.menu_button(None), app);
+    // None sent is the default button, which a chat shows when it has none of its own.
+    call(&fake, "setChatMenuButton", json!({"chat_id": PRIVATE}));
+    assert_eq!(get(Some(PRIVATE)), app);
+}
+
+/// The default administrator rights are held apart for groups and channels, and none sent
+/// clears them.
+#[test]
+fn the_default_administrator_rights_are_held_for_groups_and_channels() {
+    let fake = FakeTelegram::start();
+    let get = |channels: bool| {
+        call(
+            &fake,
+            "getMyDefaultAdministratorRights",
+            json!({"for_channels": channels}),
+        )
+        .1["result"]
+            .clone()
+    };
+    assert_eq!(get(false)["can_delete_messages"], false);
+    assert_eq!(fake.default_administrator_rights(false), None);
+    call(
+        &fake,
+        "setMyDefaultAdministratorRights",
+        json!({"rights": {"can_delete_messages": true, "can_post_messages": true}}),
+    );
+    call(
+        &fake,
+        "setMyDefaultAdministratorRights",
+        json!({"rights": {"can_invite_users": true}, "for_channels": true}),
+    );
+    let groups = get(false);
+    assert_eq!(
+        (
+            &groups["can_delete_messages"],
+            &groups["can_invite_users"],
+            &groups["can_post_messages"]
+        ),
+        (&json!(true), &json!(false), &json!(true))
+    );
+    let channels = get(true);
+    assert_eq!(
+        (
+            &channels["can_delete_messages"],
+            &channels["can_invite_users"]
+        ),
+        (&json!(false), &json!(true))
+    );
+    assert_eq!(fake.default_administrator_rights(true), Some(channels));
+    call(&fake, "setMyDefaultAdministratorRights", json!({}));
+    assert_eq!(fake.default_administrator_rights(false), None);
+    assert!(fake.default_administrator_rights(true).is_some());
+}
+
+/// A managed bot's token is read, and a replaced one is another and the only one that is read;
+/// its access settings are changed and read back with the users added.
+#[test]
+fn a_managed_bots_token_is_replaced_and_its_access_is_set() {
+    let fake = FakeTelegram::start();
+    let anna = 111_111_111;
+    let managed = 8_800_000_001;
+    fake.seed_managed_bot(managed, "8800000001:AAHold", false, &[]);
+    let ask = |method: &str, extra: Value| {
+        call(&fake, method, with(json!({"user_id": managed}), extra)).1["result"].clone()
+    };
+    assert_eq!(ask("getManagedBotToken", json!({})), "8800000001:AAHold");
+    let fresh = ask("replaceManagedBotToken", json!({}));
+    assert_ne!(fresh, "8800000001:AAHold");
+    assert!(fresh.as_str().unwrap().starts_with("8800000001:"));
+    assert_eq!(ask("getManagedBotToken", json!({})), fresh);
+    assert_ne!(ask("replaceManagedBotToken", json!({})), fresh);
+    assert!(!fake.managed_bot(managed).unwrap().is_access_restricted);
+
+    assert_eq!(
+        ask("getManagedBotAccessSettings", json!({})),
+        json!({"is_access_restricted": false})
+    );
+    ask(
+        "setManagedBotAccessSettings",
+        json!({"is_access_restricted": true, "added_user_ids": [anna]}),
+    );
+    let access = ask("getManagedBotAccessSettings", json!({}));
+    assert_eq!(access["is_access_restricted"], true);
+    assert_eq!(access["added_users"][0]["id"], anna);
+    assert_eq!(fake.managed_bot(managed).unwrap().added_users.len(), 1);
+    ask(
+        "setManagedBotAccessSettings",
+        json!({"is_access_restricted": false}),
+    );
+    let open = ask("getManagedBotAccessSettings", json!({}));
+    assert_eq!(open["is_access_restricted"], false);
+}
+
+/// A user and a chat are verified with their custom descriptions, and the verification is taken
+/// off again.
+#[test]
+fn verification_is_given_and_removed() {
+    let fake = FakeTelegram::start();
+    let anna = 111_111_111;
+    let entities = json!([{"type": "text_link", "offset": 0, "length": 4,
+                           "url": "https://example.com"}]);
+    call(
+        &fake,
+        "verifyUser",
+        json!({"user_id": anna, "custom_description": "Staff",
+               "custom_description_entities": entities}),
+    );
+    call(&fake, "verifyChat", json!({"chat_id": GROUP.to_string()}));
+    let held = fake.verified();
+    let user = &held.users[&anna];
+    assert_eq!(
+        (user.custom_description.as_deref(), user.entities.as_ref()),
+        (Some("Staff"), Some(&entities))
+    );
+    assert_eq!(held.chats[&GROUP].custom_description, None);
+
+    let user = json!({"user_id": anna});
+    assert_eq!(call(&fake, "removeUserVerification", user).0, 200);
+    let chat = json!({"chat_id": GROUP});
+    assert_eq!(call(&fake, "removeChatVerification", chat).0, 200);
+    assert_eq!(fake.verified(), Default::default());
+}
+
+/// Telegram's refusals of the bot's own settings, each as `errors.json` records it.
+#[test]
+fn the_bots_own_settings_are_refused_as_telegram_refuses_them() {
+    let fake = FakeTelegram::start();
+    let anna = 111_111_111;
+    let ask = |method: &str, body: Value| refusal(call(&fake, method, body));
+
+    for method in [
+        "getManagedBotToken",
+        "replaceManagedBotToken",
+        "getManagedBotAccessSettings",
+    ] {
+        assert_eq!(
+            ask(method, json!({"user_id": anna})),
+            "Bad Request: managed bot not found",
+            "{method}"
+        );
+    }
+    let set = json!({"user_id": anna, "is_access_restricted": true});
+    assert_eq!(
+        ask("setManagedBotAccessSettings", set),
+        "Bad Request: managed bot not found"
+    );
+
+    assert_eq!(
+        ask("setMyName", json!({"name": "n".repeat(65)})),
+        "Bad Request: bot name is too long"
+    );
+    assert_eq!(
+        ask("setMyDescription", json!({"description": "d".repeat(513)})),
+        "Bad Request: bot description is too long"
+    );
+    assert_eq!(
+        ask(
+            "setMyShortDescription",
+            json!({"short_description": "s".repeat(121)})
+        ),
+        "Bad Request: bot short description is too long"
+    );
+    for (method, field, most) in [
+        ("setMyName", "name", 64),
+        ("setMyDescription", "description", 512),
+        ("setMyShortDescription", "short_description", 120),
+    ] {
+        let at_most = json!({ field: "ö".repeat(most) });
+        assert_eq!(call(&fake, method, at_most).0, 200, "{method}");
+    }
+
+    let many: Vec<Value> = (0..101)
+        .map(|n| json!({"command": format!("c{n}"), "description": "x"}))
+        .collect();
+    assert_eq!(
+        ask("setMyCommands", json!({"commands": many})),
+        "Bad Request: BOT_COMMANDS_TOO_MUCH"
+    );
+    assert_eq!(
+        fake.my_commands(json!({"type": "default"}), ""),
+        Vec::<Value>::new()
+    );
+    let hundred: Vec<Value> = many.into_iter().take(100).collect();
+    let set = json!({"commands": hundred});
+    assert_eq!(call(&fake, "setMyCommands", set).0, 200);
+
+    for denominator in [2, 11, 5000, -1] {
+        let set = json!({"inline_feedback_share_denominator": denominator});
+        assert_eq!(
+            ask("setMySettings", set),
+            "Bad Request: inline_feedback_share_denominator must be one of 0, 1, 10, 100 or 1000"
+        );
+    }
+    for denominator in [0, 1, 10, 100, 1000] {
+        let set = json!({"inline_feedback_share_denominator": denominator});
+        assert_eq!(call(&fake, "setMySettings", set).0, 200);
+    }
+
+    let managed = 8_800_000_002;
+    fake.seed_managed_bot(managed, "8800000002:AAHx", false, &[]);
+    let eleven: Vec<i64> = (0..11).map(|n| anna + n).collect();
+    let set = json!({"user_id": managed, "is_access_restricted": true,
+                     "added_user_ids": eleven});
+    assert_eq!(
+        ask("setManagedBotAccessSettings", set),
+        "Bad Request: too many added_user_ids"
+    );
+
+    // A group is no private chat, and nor is a chat the bot does not know.
+    for chat in [GROUP, 5] {
+        let set = json!({"chat_id": chat, "menu_button": {"type": "commands"}});
+        assert_eq!(
+            ask("setChatMenuButton", set),
+            "Bad Request: chat not found",
+            "{chat}"
+        );
+        assert_eq!(
+            ask("getChatMenuButton", json!({"chat_id": chat})),
+            "Bad Request: chat not found",
+            "{chat}"
+        );
+    }
+    assert!(
+        fake.invalid_requests().is_empty(),
+        "{:?}",
+        fake.invalid_requests()
+    );
+
+    // A path on a disk is no file Telegram can take, wherever it is in the photo.
+    let path = json!({"photo": {"type": "static", "photo": "/tmp/me.png"}});
+    assert_eq!(call(&fake, "setMyProfilePhoto", path).0, 400);
+    assert_eq!(
+        fake.invalid_requests(),
+        ["setMyProfilePhoto: a path on a disk is no file: /tmp/me.png"]
+    );
+    assert_eq!(fake.profile_photo(), None);
+}
