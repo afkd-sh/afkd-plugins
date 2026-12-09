@@ -994,6 +994,65 @@ mod tests {
         );
     }
 
+    /// A rich message's media by path is the part `file0` its `media.media` refers to as
+    /// `attach://file0`, so the call is a form; its blocks by file id stay a JSON body, with the
+    /// `InputRichBlockType` members as Telegram's words and no field left nil.
+    #[test]
+    fn a_rich_message_uploads_its_media_and_sends_its_blocks_as_telegram_takes_them() {
+        let dir = Dir::new("rich");
+        let photo = dir.file("bild.jpg", b"\xff\xd8\xff\xe0JFIF");
+        let (fields, files) = form(
+            "send_rich_message",
+            json!({"chat_id": "42",
+                   "rich_message": {"html": "<p>Se <img id=\"a\"></p>", "markdown": null,
+                                    "blocks": null, "is_rtl": null,
+                                    "skip_entity_detection": null,
+                                    "media": [{"id": "a",
+                                               "media": {"type": "photo", "media": photo,
+                                                         "thumbnail": null, "caption": null,
+                                                         "has_spoiler": null}}]}}),
+        );
+        let field = |name: &str| {
+            fields
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(field("chat_id"), Some("42"));
+        let rich: Value = serde_json::from_str(field("rich_message").unwrap()).unwrap();
+        assert_eq!(
+            rich,
+            json!({"html": "<p>Se <img id=\"a\"></p>",
+                   "media": [{"id": "a",
+                              "media": {"type": "photo", "media": "attach://file0"}}]})
+        );
+        assert_eq!(
+            files,
+            [FilePart {
+                field: "file0".into(),
+                name: "bild.jpg".into(),
+                bytes: b"\xff\xd8\xff\xe0JFIF".to_vec()
+            }]
+        );
+
+        assert_eq!(
+            json_body(
+                "send_rich_message",
+                json!({"chat_id": "42",
+                       "rich_message": {"html": null, "markdown": null, "media": null,
+                                        "blocks": [
+                                            {"type": "Divider", "text": null, "photo": null},
+                                            {"type": "Photo", "text": null,
+                                             "photo": {"type": "Photo", "media": "AgACAgQ",
+                                                       "caption": null}}]}})
+            ),
+            json!({"chat_id": "42",
+                   "rich_message": {"blocks": [
+                       {"type": "divider"},
+                       {"type": "photo", "photo": {"type": "photo", "media": "AgACAgQ"}}]}})
+        );
+    }
+
     /// Stickers and inline mode go as Telegram takes them: an `InputSticker` by path is the
     /// part `file0` its `sticker` refers to as `attach://file0` and one by id stays an id, an
     /// enum is its word, an uploaded sticker file is always a part, and the results of an

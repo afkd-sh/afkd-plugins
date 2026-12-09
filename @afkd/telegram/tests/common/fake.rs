@@ -222,6 +222,27 @@
 //! clears it. The Stars of a business account only move by a transfer to the bot and by
 //! conversions, so a paid upgrade or transfer of a gift still takes none.
 //!
+//! **Rich messages, Passport errors and games are held.** `sendRichMessage` takes its chat from
+//! `chat_id`, or else from the callback query an ephemeral reply answers, resolves the file of
+//! each `media` item as any file is, answers the recorded message with its `rich_message`, and
+//! keeps the `InputRichMessage` it was made from ([`FakeTelegram::rich_input`],
+//! [`FakeTelegram::ephemeral_rich_input`]); one with none or more than one of `html`, `markdown`
+//! and `blocks` is `rich_message_invalid`, and one sent with `ephemeral_message_parameters` is
+//! held apart, as any ephemeral send is. `sendRichMessageDraft` holds the draft as
+//! `sendMessageDraft` does and refuses a `draft_id` of 0. `setPassportDataErrors` holds the
+//! errors of a user the bot has met ([`FakeTelegram::passport_errors`]), replacing the ones
+//! held, and records as invalid an error with no `source`, `type` or `message`, or without the
+//! hash fields its `source` takes. A game is seeded by short name ([`FakeTelegram::seed_game`]):
+//! `sendGame` sends the recorded game message for one it holds (else `GAME_SHORT_NAME_INVALID`),
+//! and refuses a keyboard whose first button has no `callback_game` (`BUTTON_TYPE_INVALID`).
+//! `setGameScore` and `getGameHighScores` name the game message as an edit does, and the scores
+//! are held per message, or per `inline_message_id` ([`FakeTelegram::game_scores`],
+//! [`FakeTelegram::seed_game_score`] for other players). A score that is not greater than the
+//! user's own is `BOT_SCORE_NOT_MODIFIED` unless `force`, a negative one is recorded as invalid,
+//! and the held message is answered with its text holding the scoreboard unless
+//! `disable_edit_message`, an inline one with `true`. `getGameHighScores` answers the user, two
+//! neighbours on each side and the top three, each with its 1-based `position`.
+//!
 //! **`attach://` is general, for every method.** A file Telegram takes inside a JSON
 //! parameter (an item of a media group, an option of a poll) is a multipart part the JSON
 //! refers to as `attach://<name>`. The fake reads every parameter, a form field's JSON text
@@ -250,7 +271,7 @@
 #[path = "form.rs"]
 pub mod form;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -716,6 +737,38 @@ const METHODS: &[Method] = &[
             "can_stop",
             "keep_on_stop",
         ]],
+    ),
+    (
+        "sendRichMessage",
+        &["rich_message"],
+        &[&["chat_id"], ROUTE, SEND_TAIL],
+    ),
+    (
+        "sendRichMessageDraft",
+        &["chat_id", "draft_id", "rich_message"],
+        &[&["message_thread_id", "can_stop", "keep_on_stop"]],
+    ),
+    ("setPassportDataErrors", &["user_id", "errors"], &[]),
+    (
+        "sendGame",
+        &["chat_id", "game_short_name"],
+        &[
+            &["business_connection_id", "message_thread_id"],
+            WIDGET_TAIL,
+        ],
+    ),
+    (
+        "setGameScore",
+        &["user_id", "score"],
+        &[
+            &["force", "disable_edit_message"],
+            &["chat_id", "message_id", "inline_message_id"],
+        ],
+    ),
+    (
+        "getGameHighScores",
+        &["user_id"],
+        &[&["chat_id", "message_id", "inline_message_id"]],
     ),
     (
         "sendChatAction",
@@ -1648,6 +1701,14 @@ pub struct Webhook {
     pub secret_token: Option<String>,
 }
 
+/// A game message as `setGameScore` and `getGameHighScores` name it: one the bot sent, by its
+/// chat and id, or an inline one by its `inline_message_id`, which the fake does not hold.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum GameMessage {
+    Held(i64, i64),
+    Inline(String),
+}
+
 /// A rate limit a test armed on a method.
 #[derive(Debug, Clone, Copy)]
 struct RateLimit {
@@ -1656,10 +1717,12 @@ struct RateLimit {
     retry_after: u64,
 }
 
-/// A query the fake issued: who sent it, and the parameters of the answer once the bot gave it.
+/// A query the fake issued: who sent it, the chat of the message it came from (a callback
+/// query's), and the parameters of the answer once the bot gave it.
 #[derive(Debug, Clone)]
 struct Query {
     from: Option<i64>,
+    chat: Option<i64>,
     answer: Option<Value>,
 }
 
@@ -1952,6 +2015,15 @@ struct Store {
     widgets: HashMap<String, Value>,
     /// The drafts the bot streamed, by chat and draft id: the parameters of the last call.
     drafts: HashMap<(i64, i64), Value>,
+    /// The `InputRichMessage` each rich message the bot sent was made from, by chat, receiver
+    /// (0 for a message of the chat) and message id (an ephemeral message's own id).
+    rich_inputs: HashMap<(i64, i64, i64), Value>,
+    /// The Telegram Passport errors the bot set on a user, as `PassportElementError`s.
+    passport_errors: HashMap<i64, Vec<Value>>,
+    /// The games a test seeded, by short name: each a `Game`.
+    games: HashMap<String, Value>,
+    /// The scores of a game message, by user.
+    game_scores: HashMap<GameMessage, HashMap<i64, i64>>,
     /// The ephemeral messages the bot sent, by chat, receiver and ephemeral message id.
     ephemeral: HashMap<(i64, i64, i64), Value>,
     /// The callback queries the fake issued, by id.
@@ -2165,6 +2237,18 @@ impl Store {
         connection
     }
 
+    /// The scores of the game message `game`, best first, ties by user id: each a user and their
+    /// score.
+    fn ranking(&self, game: &GameMessage) -> Vec<(i64, i64)> {
+        let mut ranked: Vec<(i64, i64)> = self
+            .game_scores
+            .get(game)
+            .map(|scores| scores.iter().map(|(user, score)| (*user, *score)).collect())
+            .unwrap_or_default();
+        ranked.sort_by_key(|(user, score)| (std::cmp::Reverse(*score), *user));
+        ranked
+    }
+
     /// The next message id in `chat`, one past the highest it holds.
     fn next_message_id(&self, chat: i64) -> i64 {
         self.messages
@@ -2344,6 +2428,7 @@ impl FakeTelegram {
         // A query is answered by the id Telegram issued it.
         let query = Query {
             from: object["from"]["id"].as_i64(),
+            chat: object["message"]["chat"]["id"].as_i64(),
             answer: None,
         };
         match kind {
@@ -2481,6 +2566,55 @@ impl FakeTelegram {
     /// The draft of `draft_id` in `chat`, as the parameters of the last `sendMessageDraft`.
     pub fn draft(&self, chat: i64, draft_id: i64) -> Option<Value> {
         lock(&self.store).drafts.get(&(chat, draft_id)).cloned()
+    }
+
+    /// The `InputRichMessage` the rich message of `id` in `chat` was sent from, as the parameters
+    /// held it (`rich_message` read as JSON).
+    pub fn rich_input(&self, chat: i64, id: i64) -> Option<Value> {
+        lock(&self.store).rich_inputs.get(&(chat, 0, id)).cloned()
+    }
+
+    /// The `InputRichMessage` the ephemeral rich message `id` of `chat`, sent to `receiver`, was
+    /// sent from.
+    pub fn ephemeral_rich_input(&self, chat: i64, receiver: i64, id: i64) -> Option<Value> {
+        lock(&self.store)
+            .rich_inputs
+            .get(&(chat, receiver, id))
+            .cloned()
+    }
+
+    /// The Passport errors the bot set on `user`, as the last `setPassportDataErrors` gave them
+    /// (each a `PassportElementError` read as JSON); empty if it set none.
+    pub fn passport_errors(&self, user: i64) -> Vec<Value> {
+        lock(&self.store)
+            .passport_errors
+            .get(&user)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// A game of `short_name`, which `sendGame` sends as the recorded game message.
+    pub fn seed_game(&self, short_name: &str) {
+        let mut s = lock(&self.store);
+        let game = s.template("sendGame")["game"].clone();
+        s.games.insert(short_name.to_string(), game);
+    }
+
+    /// The scores of the game message `game`, best first (ties by user id): each a user and their
+    /// score.
+    pub fn game_scores(&self, game: &GameMessage) -> Vec<(i64, i64)> {
+        lock(&self.store).ranking(game)
+    }
+
+    /// Give `user`, who becomes known, the score `score` in the game message `game`, as another
+    /// player's.
+    pub fn seed_game_score(&self, game: &GameMessage, user: i64, score: i64) {
+        let mut s = lock(&self.store);
+        s.know_user(user);
+        s.game_scores
+            .entry(game.clone())
+            .or_default()
+            .insert(user, score);
     }
 
     /// The emoji status the bot set on `user`, as the parameters of the last
@@ -2653,6 +2787,7 @@ impl FakeTelegram {
             id.to_string(),
             Query {
                 from: Some(from),
+                chat: None,
                 answer: None,
             },
         );
@@ -3513,6 +3648,12 @@ fn dispatch(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFi
         "sendChecklist" => send_checklist(s, p),
         "sendDice" => send_dice(s, p),
         "sendMessageDraft" => send_message_draft(s, p),
+        "sendRichMessage" => send_rich_message(s, p, files),
+        "sendRichMessageDraft" => send_rich_message_draft(s, p),
+        "setPassportDataErrors" => set_passport_data_errors(s, p),
+        "sendGame" => send_game(s, p),
+        "setGameScore" => set_game_score(s, p),
+        "getGameHighScores" => get_game_high_scores(s, p),
         "sendChatAction" => send_chat_action(s, p),
         "getUserProfilePhotos" => profile(s, method, p, "photos"),
         "getUserProfileAudios" => profile(s, method, p, "audios"),
@@ -4646,6 +4787,264 @@ fn send_message_draft(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     };
     s.drafts.insert((chat, draft), Value::Object(p.clone()));
     Ok(json!(true))
+}
+
+/// The chat a rich message goes to: `chat_id`, or else the chat of the callback query an
+/// ephemeral reply answers.
+fn rich_chat(s: &mut Store, p: &Map<String, Value>) -> Result<i64, Answer> {
+    if let Some(chat) = p.get("chat_id") {
+        return s.chat(chat);
+    }
+    let query = p
+        .get("ephemeral_message_parameters")
+        .map(structured)
+        .and_then(|params| params["callback_query_id"].as_str().map(str::to_string));
+    let Some(query) = query else {
+        return Err(s.malformed(
+            "sendRichMessage",
+            "chat_id is required unless the message is an ephemeral reply to a callback query",
+        ));
+    };
+    match s.callbacks.get(&query).and_then(|q| q.chat) {
+        Some(chat) => Ok(chat),
+        None => Err(s.refusal("query_too_old")),
+    }
+}
+
+/// The `InputRichMessage` in `p`, refused unless it holds exactly one of `html`, `markdown` and
+/// `blocks`, as Telegram refuses it.
+fn rich_input_of(s: &mut Store, method: &str, p: &Map<String, Value>) -> Result<Value, Answer> {
+    let rich = structured(&p["rich_message"]);
+    let Some(fields) = rich.as_object() else {
+        return Err(s.malformed(method, "rich_message is not an object"));
+    };
+    let given = ["html", "markdown", "blocks"]
+        .into_iter()
+        .filter(|field| fields.get(*field).is_some_and(|value| !value.is_null()))
+        .count();
+    if given != 1 {
+        return Err(s.refusal("rich_message_invalid"));
+    }
+    Ok(rich)
+}
+
+/// Send a rich message: its `media` items resolved as files (an `attach://` part, a file id the
+/// fake holds or a URL), the message held as any send is, and the `InputRichMessage` it was made
+/// from kept beside it.
+fn send_rich_message(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let method = "sendRichMessage";
+    let chat = rich_chat(s, p)?;
+    let rich = rich_input_of(s, method, p)?;
+    for item in rich["media"].as_array().into_iter().flatten() {
+        let (Some(_), Some(kind), Some(value)) = (
+            item["id"].as_str(),
+            item["media"]["type"].as_str(),
+            item["media"]["media"].as_str(),
+        ) else {
+            return Err(s.malformed(method, "a media item has no id, type or media"));
+        };
+        resolve(s, method, kind, value, files)?;
+    }
+    let reply = replied(s, method, chat, p)?;
+    let mut m = bot_message(s, method, chat);
+    if let Some(rtl) = rich.get("is_rtl") {
+        m["rich_message"]["is_rtl"] = rtl.clone();
+    }
+    let sent = finish(s, chat, m, reply, p)?;
+    let key = match sent["receiver_user"]["id"].as_i64() {
+        Some(receiver) => (
+            chat,
+            receiver,
+            sent["ephemeral_message_id"].as_i64().unwrap_or_default(),
+        ),
+        None => (chat, 0, sent["message_id"].as_i64().unwrap_or_default()),
+    };
+    s.rich_inputs.insert(key, rich);
+    Ok(sent)
+}
+
+/// Hold the draft of a rich message, as `send_message_draft` holds one; Telegram refuses a
+/// `draft_id` of 0.
+fn send_rich_message_draft(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let Some(draft) = p.get("draft_id").and_then(int) else {
+        return Err(s.malformed("sendRichMessageDraft", "draft_id is not an integer"));
+    };
+    if draft == 0 {
+        return Err(s.refusal("draft_id_invalid"));
+    }
+    s.drafts.insert((chat, draft), Value::Object(p.clone()));
+    Ok(json!(true))
+}
+
+/// The hash fields a Passport error of each `source` must carry beside its `type` and
+/// `message`.
+const PASSPORT_SOURCES: &[(&str, &[&str])] = &[
+    ("data", &["field_name", "data_hash"]),
+    ("front_side", &["file_hash"]),
+    ("reverse_side", &["file_hash"]),
+    ("selfie", &["file_hash"]),
+    ("file", &["file_hash"]),
+    ("files", &["file_hashes"]),
+    ("translation_file", &["file_hash"]),
+    ("translation_files", &["file_hashes"]),
+    ("unspecified", &["element_hash"]),
+];
+
+/// What is wrong with the Passport error `error`, if anything: it needs a known `source`, a
+/// `type` and a `message`, and the hash fields its `source` takes.
+fn passport_error_problem(error: &Value) -> Option<String> {
+    let Some(source) = error["source"].as_str() else {
+        return Some("has no source".into());
+    };
+    let Some((_, hashes)) = PASSPORT_SOURCES.iter().find(|(word, _)| *word == source) else {
+        return Some(format!(
+            "has the source `{source}`, which is none of Telegram's"
+        ));
+    };
+    for field in ["type", "message"].iter().chain(hashes.iter()) {
+        let given = match &error[*field] {
+            Value::String(text) => !text.is_empty(),
+            Value::Array(list) => !list.is_empty() && list.iter().all(Value::is_string),
+            _ => false,
+        };
+        if !given {
+            return Some(format!("of source `{source}` has no `{field}`"));
+        }
+    }
+    None
+}
+
+/// Hold the Passport errors for a user the bot has met, which replace the ones held; one that is
+/// not shaped as its kind says is recorded as invalid.
+fn set_passport_data_errors(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let user = s.user(p.get("user_id"))?;
+    let errors = structured(&p["errors"]);
+    let Some(errors) = errors.as_array() else {
+        return Err(s.malformed("setPassportDataErrors", "errors is not a list"));
+    };
+    for (n, error) in errors.iter().enumerate() {
+        if let Some(why) = passport_error_problem(error) {
+            return Err(s.malformed("setPassportDataErrors", &format!("errors[{n}] {why}")));
+        }
+    }
+    s.passport_errors.insert(user, errors.clone());
+    Ok(json!(true))
+}
+
+/// Send the game a test seeded under `game_short_name`. The first button of a keyboard must
+/// launch it, with `callback_game`.
+fn send_game(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let chat = s.chat(&p["chat_id"])?;
+    let game = p
+        .get("game_short_name")
+        .and_then(text)
+        .and_then(|name| s.games.get(&name).cloned());
+    let Some(game) = game else {
+        return Err(s.refusal("game_short_name_invalid"));
+    };
+    if let Some(markup) = keyboard(p) {
+        if markup["inline_keyboard"][0][0]["callback_game"].is_null() {
+            return Err(s.refusal("button_type_invalid"));
+        }
+    }
+    let reply = replied(s, "sendGame", chat, p)?;
+    let mut m = bot_message(s, "sendGame", chat);
+    m["game"] = game;
+    finish(s, chat, m, reply, p)
+}
+
+/// The game message `p` names as `setGameScore` and `getGameHighScores` take it: one the bot
+/// sent, by `chat_id` and `message_id`, or an inline one.
+fn game_message(
+    s: &mut Store,
+    method: &str,
+    p: &Map<String, Value>,
+) -> Result<GameMessage, Answer> {
+    match edit_target(s, method, p)? {
+        Edited::Inline => Ok(GameMessage::Inline(
+            p.get("inline_message_id")
+                .and_then(text)
+                .unwrap_or_default(),
+        )),
+        Edited::Held(chat, id) => {
+            if editable(s, chat, id)?.get("game").is_none() {
+                return Err(s.refusal("cant_be_edited"));
+            }
+            Ok(GameMessage::Held(chat, id))
+        }
+    }
+}
+
+/// The text a game message shows of its scoreboard: a row to a player, best first.
+fn scoreboard(s: &Store, game: &GameMessage) -> String {
+    s.ranking(game)
+        .iter()
+        .enumerate()
+        .map(|(at, (user, score))| {
+            let name = s.users[user]["first_name"].as_str().unwrap_or_default();
+            format!("{}. {name} - {score}", at + 1)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Set a player's score. Telegram refuses one that is not greater than the player's current
+/// score unless `force`, and a negative one is recorded as invalid. A held message is answered
+/// with the scoreboard in its text, unless `disable_edit_message`; an inline one with `true`.
+fn set_game_score(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "setGameScore";
+    let game = game_message(s, method, p)?;
+    let user = s.user(p.get("user_id"))?;
+    let Some(score) = p.get("score").and_then(int) else {
+        return Err(s.malformed(method, "score is not an integer"));
+    };
+    if score < 0 {
+        return Err(s.malformed(method, "score is negative"));
+    }
+    let current = s
+        .game_scores
+        .get(&game)
+        .and_then(|scores| scores.get(&user))
+        .copied();
+    if !flag(p.get("force")) && current.is_some_and(|current| score <= current) {
+        return Err(s.refusal("score_not_modified"));
+    }
+    s.game_scores
+        .entry(game.clone())
+        .or_default()
+        .insert(user, score);
+    let GameMessage::Held(chat, id) = game else {
+        return Ok(json!(true));
+    };
+    let mut m = s.messages[&(chat, id)].clone();
+    if !flag(p.get("disable_edit_message")) {
+        m["game"]["text"] = json!(scoreboard(s, &GameMessage::Held(chat, id)));
+        m["edit_date"] = json!(now_secs());
+        s.messages.insert((chat, id), m.clone());
+    }
+    Ok(m)
+}
+
+/// A player's score with their two closest neighbours on each side, and the top three, each row
+/// with its 1-based position, as the page says the method currently answers.
+fn get_game_high_scores(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let game = game_message(s, "getGameHighScores", p)?;
+    let user = s.user(p.get("user_id"))?;
+    let ranked = s.ranking(&game);
+    let mut shown: BTreeSet<usize> = (0..ranked.len().min(3)).collect();
+    if let Some(at) = ranked.iter().position(|(who, _)| *who == user) {
+        shown.extend(at.saturating_sub(2)..=(at + 2).min(ranked.len() - 1));
+    }
+    Ok(Value::Array(
+        shown
+            .into_iter()
+            .map(|at| {
+                let (who, score) = ranked[at];
+                json!({"position": at + 1, "user": s.users[&who], "score": score})
+            })
+            .collect(),
+    ))
 }
 
 fn send_chat_action(s: &mut Store, p: &Map<String, Value>) -> Outcome {

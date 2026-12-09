@@ -101,7 +101,7 @@ ops :: service(telegram) {
       }
     }
     match ask helper(
-      "Do what the message asks in #{run.scratch_dir}/task/README.md, and answer it with the telegram skill's reply.py. It replies to: #{quoted}",
+      "Do what the message asks in #{run.scratch_dir}/task/README.md, and answer it with the telegram skill's send_message.py --reply. It replies to: #{quoted}",
     ) {
       Ok(_) => { }
       Err(e) => fail("helper: #{e.message}")
@@ -383,6 +383,75 @@ ops :: service(telegram) {
 }
 ```
 
+A rich message is written in one of `html`, `markdown` or `blocks`, and a game is sent by its
+short name. A button under a game sends a `callback_query` whose `game_short_name` is set, and
+the run then sets the player's score on the game's message, with `force=true` so a second
+press does not fail as `BOT_SCORE_NOT_MODIFIED`, and reads the table back. The
+`chat_id` of `set_game_score` and `get_game_high_scores` is an `int`, as Telegram writes it:
+
+```conf
+import "std:int"
+import "@afkd/telegram"
+
+arcade :: service(telegram) {
+  token           "7712345678:AAHfiqksKZ8WmR2zSjiQ7_v4TMAKdiHm9T0"
+  chats           "-1001234567890"
+  allowed_updates Message, Callback_Query
+  work_dir        "/srv/acme/widgets"
+
+  on_run proc(run, bot, update) {
+    message := update.message
+    if message != nil {
+      chat := "#{int.to_str(message.chat.id)}"
+      match telegram.send_rich_message(
+        bot,
+        chat_id=chat,
+        rich_message=telegram.InputRichMessage{
+          html: "<h1>Release notes</h1><p>The <b>build</b> is green.</p>",
+        },
+      ) {
+        Ok(_) => { }
+        Err(e) => fail("telegram.send_rich_message: #{e.message}")
+      }
+      match telegram.send_game(bot, chat_id=chat, game_short_name="lumberjack") {
+        Ok(_) => { }
+        Err(e) => fail("telegram.send_game: #{e.message}")
+      }
+    }
+    pressed := update.callback_query
+    if pressed != nil {
+      under := pressed.message
+      if under != nil {
+        match telegram.set_game_score(
+          bot,
+          user_id=pressed.from.id,
+          score=120,
+          force=true,
+          chat_id=under.chat.id,
+          message_id=under.message_id,
+        ) {
+          Ok(_) => { }
+          Err(e) => fail("telegram.set_game_score: #{e.message}")
+        }
+        match telegram.get_game_high_scores(
+          bot,
+          user_id=pressed.from.id,
+          chat_id=under.chat.id,
+          message_id=under.message_id,
+        ) {
+          Ok(rows) => {
+            for row in rows {
+              $ echo #{int.to_str(row.position)} #{row.user.first_name} #{int.to_str(row.score)}
+            }
+          }
+          Err(e) => fail("telegram.get_game_high_scores: #{e.message}")
+        }
+      }
+    }
+  }
+}
+```
+
 An action takes plain values, not a `Message?`, so a slot unwraps `update.message` first,
 through a `nil` check, and passes the `chat.id` and the `message_id` it reads off it, as the
 first example does for `telegram.set_message_reaction`.
@@ -515,11 +584,36 @@ every release that completes it:
   `error_code` and `description`, and a 429 is waited out while its `retry_after` fits what is
   left of the call's budget.
 - **Done in full.** A test reads the kept page and fails naming every method, type, field and
-  parameter the manifest does not have by these rules, but those listed in
-  `bot-api-pending.txt` beside the page. Each release removes its methods from that list, and
-  the last one deletes the file.
+  parameter the manifest does not have by these rules. It owes no method: every one of the
+  194 is an action.
 
-**This release, 0.16.0,** makes the seventeen methods for business accounts and stories
+**This release, 0.17.0,** makes the last six methods actions: `send_rich_message`,
+`send_rich_message_draft`, `set_passport_data_errors`, `send_game`, `set_game_score` and
+`get_game_high_scores`, and so completes the Bot API 10.5. `send_rich_message` and `send_game`
+give the `Message`, `get_game_high_scores` a `list[GameHighScore]` and `set_game_score` a
+`Message?`, `nil` for a message edited by its `inline_message_id`; `send_rich_message_draft`
+and `set_passport_data_errors` give nothing. The rules need no new case. The `chat_id` of
+`send_rich_message_draft`, `set_game_score` and `get_game_high_scores` is an `int`, since
+Telegram writes `Integer` there, and that of `send_rich_message` and `send_game` a `str`. The
+`media` of an `InputRichMessageMedia` is an `InputRichMessageMediaMedia`, whose `type`
+(`"photo"`) is a `str`. A `PassportElementError` is one struct for every kind Telegram has,
+told apart by `source`, an enum (`Data`, `Front_Side`, `Selfie` and the rest), and the `type`
+of the element it names (`"passport"`, `"address"`) is a `str`. A path in the `media` of an
+`InputRichMessageMedia` is uploaded as a part and sent as `attach://file<n>`, while a file id
+stays as it is. The release is breaking for the `telegram` skill, since its scripts are now
+named for the Bot API method each calls: `send.py` and `reply.py` become `send_message.py`,
+with `--reply` to answer the run's message; `react.py` becomes `set_message_reaction.py`,
+`send_file.py` `send_document.py`, `edit.py` `edit_message_text.py`, `delete.py`
+`delete_message.py` and `fetch_file.py` `get_file.py`. An agent's prompt or `allowed-tools`
+naming an old script must name its replacement. The new `call.py METHOD [JSON]` calls any
+other Bot API method by its lowerCamel name, takes the parameters as a JSON object and prints
+Telegram's result as JSON. The test fake holds the rich messages and drafts a bot sent, the
+Passport errors per user, the games a test seeded and the score each user holds on a game
+message or an inline message. The page is now
+complete, and `bot-api-pending.txt`, which listed the methods a release left for a later one, is
+deleted.
+
+**0.16.0** made the seventeen methods for business accounts and stories
 actions: `get_business_connection`, `read_business_message`, `delete_business_messages`,
 `set_business_account_name`, `set_business_account_username`, `set_business_account_bio`,
 `set_business_account_profile_photo`, `remove_business_account_profile_photo`,
@@ -539,7 +633,7 @@ is an `AcceptedGiftTypes`, `areas` a `list[StoryArea]` and `message_ids` a `list
 test fake holds a business account under each connection a test seeds: the connection and the
 rights it grants the bot, the name, username and bio, the main and the public profile photo,
 the gift settings, the Stars, the gifts, the messages marked read and the stories posted. The
-remaining methods are still pending.
+remaining methods were still pending.
 
 **0.15.0** made the seventeen methods for payments, Telegram Stars and gifts
 actions: `send_invoice`, `create_invoice_link`, `answer_shipping_query`,
@@ -659,7 +753,7 @@ the edited `Message`, or `nil` for a message edited by its `inline_message_id`. 
 `media` of `edit_message_media` and of `edit_ephemeral_message_media` is uploaded as
 `attach://`, as a media group's is. The test fake keeps the keyboard of a message it holds,
 takes one off or changes it as an edit says, lets a test press a button, and holds each query
-it issued to being answered once. The remaining methods are still pending.
+it issued to being answered once. The remaining methods were still pending.
 
 **0.9.0** made the twenty-two sending and profile methods left in the first
 batch actions: `forward_message`, `forward_messages`, `copy_message`, `copy_messages`,
@@ -668,7 +762,7 @@ batch actions: `forward_message`, `forward_messages`, `copy_message`, `copy_mess
 `send_poll`, `send_checklist`, `send_dice`, `send_message_draft`, `send_chat_action`,
 `get_user_profile_photos`, `get_user_profile_audios` and `set_user_emoji_status`. A path in
 the `media` of a media group, of paid media or of a poll is uploaded now, as `attach://`, and
-`send_poll` takes its `type` as a `PollType` (`Regular`, `Quiz`). The remaining methods are
+`send_poll` takes its `type` as a `PollType` (`Regular`, `Quiz`). The remaining methods were
 still pending.
 
 **0.8.0** widened `service(telegram)` from messages to every kind of update, and
@@ -682,7 +776,7 @@ since `allowed_updates` is the filter of what the service takes.
 below, and dropped what they replaced: the seven hand-written actions (`send`, `send_file`,
 `reply`, `react`, `edit`, `delete`, `fetch_file`, which cut a long text, took a
 `telegram.Message` and read the bot from a settings file) and the plugin's `[config]` token and
-`base_url`. A call is made as the `telegram.Bot` it passes, and the rest of the methods are
+`base_url`. A call is made as the `telegram.Bot` it passes, and the rest of the methods were
 still pending.
 
 ## The types
@@ -735,18 +829,15 @@ own copy of the rules above: it fails naming every type, kind, field, field type
 enum member the manifest lacks or types otherwise. A method is done when the manifest has an
 action named for it in lower_snake (`send_message`) that takes `bot` first, then every
 parameter Telegram's, and gives back what the page's result sentences say (`Message`,
-`list[Update]`, nothing for `True`, `Message?` for a message or `True`); any other method
-must be a line of `@afkd/telegram/bot-api/bot-api-pending.txt`, which holds the methods this
-release leaves for a later one. The test fails on a pending name the page lacks and on one
-the manifest already has, so a
-method is done or owed and never lost. A second test runs the generator's `--check` against
+`list[Update]`, nothing for `True`, `Message?` for a message or `True`); a method with no such
+action fails the test, naming it. A second test runs the generator's `--check` against
 the kept page. The page is a test input and does not ship: `tools/pack-release` packs the
 manifest, the binary, the skill and the licences, and nothing else.
 
 ## The actions
 
 Every action is one call any service makes from any slot, as the `telegram.Bot` it passes
-first. One hundred and eighty-eight are Bot API methods, by
+first. One hundred and ninety-four are Bot API methods, by
 [the rules above](#how-the-bot-api-maps), and one is the plugin's own. After `bot`, a
 parameter is Telegram's, by Telegram's name and named-only (`chat_id="-1001234567890"`,
 `text="klart"`), the ones Telegram requires required; a chat is its id as a string, or
@@ -942,6 +1033,12 @@ parameter is Telegram's, by Telegram's name and named-only (`chat_id="-100123456
 | `repost_story`        | `repostStory`    | `result[Story, Error]`               |
 | `edit_story`          | `editStory`      | `result[Story, Error]`               |
 | `delete_story`        | `deleteStory`    | `result[nil, Error]`                 |
+| `send_rich_message`   | `sendRichMessage` | `result[Message, Error]`            |
+| `send_rich_message_draft` | `sendRichMessageDraft` | `result[nil, Error]`        |
+| `set_passport_data_errors` | `setPassportDataErrors` | `result[nil, Error]`       |
+| `send_game`           | `sendGame`       | `result[Message, Error]`             |
+| `set_game_score`      | `setGameScore`   | `result[Message?, Error]`            |
+| `get_game_high_scores` | `getGameHighScores` | `result[list[GameHighScore], Error]` |
 | `download_file`       | (the file's bytes) | `result[nil, Error]`               |
 
 - **The values are Telegram's.** `parse_mode` and `allowed_updates` are enums, written by
@@ -1220,6 +1317,42 @@ parameter is Telegram's, by Telegram's name and named-only (`chat_id="-100123456
   `active_period`; both accounts must have granted `can_manage_stories`. `edit_story` and
   `repost_story` give the `Story`, and `delete_story` nothing. A story the account does not hold
   is `STORY_ID_INVALID`, and a period Telegram does not take is the error.
+- **Rich messages.** `send_rich_message` sends a `rich_message`, a
+  `telegram.InputRichMessage` with exactly one of `html`, `markdown` and `blocks`; none, or
+  more than one, is Telegram's refusal as the error. `media` lists the files that `html` or
+  `markdown` refers to by `id`, each an `InputRichMessageMedia` whose `media` is a
+  `telegram.InputRichMessageMediaMedia` (a `type` such as `"photo"`, and a `media` that is a
+  path, uploaded as `attach://file0`, or a file id or a URL, sent as it is). `is_rtl` and
+  `skip_entity_detection` are `bool`s. `blocks` is a `list[telegram.InputRichBlock]` of the
+  blocks that hold no text (a divider, a photo by file id): Telegram writes the text of a
+  block as `RichText`, a string, an array or an object, and the plugin reads that as the
+  object's fields only, so a string or an array has no text kept, in `blocks` or in the
+  `rich_message` of a message read back; write the text in `html` or `markdown`. Like
+  `send_message` it takes `business_connection_id`, `message_thread_id`,
+  `ephemeral_message_parameters`, `reply_parameters`, `reply_markup` and the rest, and gives
+  the `Message`. `send_rich_message_draft` streams a draft of one to a private chat: its
+  `chat_id` and `draft_id` are `int`s, a `draft_id` of 0 is Telegram's refusal, and a draft
+  sent again under the same `draft_id` updates the one before. It gives nothing.
+- **Passport.** `set_passport_data_errors` tells a `user_id` which of the Passport elements
+  they gave contain errors, so they can fix them: `errors` is a
+  `list[telegram.PassportElementError]` of one struct for every kind Telegram has, told apart
+  by `source` (`Data`, `Front_Side`, `Reverse_Side`, `Selfie`, `File`, `Files`,
+  `Translation_File`, `Translation_Files`, `Unspecified`) with the `type` of the element as a
+  `str` (`"passport"`, `"address"`), the `message` the user reads and the fields of its kind
+  (`field_name`, `data_hash`, `file_hash`, `file_hashes`, `element_hash`). It gives nothing; an
+  error that lacks a field of its `source` is Telegram's refusal.
+- **Games.** `send_game` sends the game by its `game_short_name`, the one BotFather holds, to
+  a `chat_id` that is a `str`; its `reply_markup` is a `telegram.InlineKeyboardMarkup` whose
+  first button is the game's (left out, Telegram puts a "Play" button there), and it gives
+  the `Message`, with the `game`. A game that is not set up for the bot is
+  `GAME_SHORT_NAME_INVALID`. A player pressing the button is a `callback_query` with
+  `game_short_name` set. `set_game_score` sets a `score` for a `user_id` on the game's
+  message, named by `chat_id` (an `int`) and `message_id` or by `inline_message_id`; Telegram
+  does not lower a score unless `force=true` (`BOT_SCORE_NOT_MODIFIED`), and edits the game's
+  message to show the table unless `disable_edit_message=true`. It gives the edited `Message`,
+  or `nil` for a message named by `inline_message_id`. `get_game_high_scores` gives the
+  `list[GameHighScore]` for a `user_id` on a message named the same way: the player and their
+  neighbours in the table, each with its `position`, `user` and `score`.
 - **`download_file(bot, file_path, to)`** writes the bytes a `File`'s `file_path` names, from
   `get_file`, to the absolute path `to`, whose directory must exist. Telegram hands a bot
   files of up to 20 MB, and refuses a larger one.
@@ -1492,15 +1625,19 @@ another. A `service(telegram)`'s slots are passed its own as `bot`. The plugin k
 
 ## Name the skill
 
-The `telegram` skill gives an agent the calls it needs, one script each: `reply.py`,
-`react.py`, `send.py`, `send_file.py`, `edit.py`, `delete.py` and `fetch_file.py`. Name it in
-the agent's `skills`, as `@afkd/telegram/telegram`. The scripts read the env a
+The `telegram` skill gives an agent the calls it needs, one script each, named for the Bot API
+method it calls: `send_message.py` (with `--reply` to answer the run's message),
+`set_message_reaction.py`, `edit_message_text.py`, `delete_message.py`, `send_document.py` and
+`get_file.py`; and `call.py METHOD [JSON]`, which calls any other method of the Bot API by its
+name, with its parameters as a JSON object, and prints the result as JSON
+(`call.py sendGame '{"chat_id": "-1001234567890", "game_short_name": "lumberjack"}'`). Name it
+in the agent's `skills`, as `@afkd/telegram/telegram`. The scripts read the env a
 `service(telegram)` run carries, so an agent replies to and reacts on the message it was
 handed with no argument but its text; a run of any other service sets the four variables in
 its `env`. An update of a kind that names no message, such as a `poll_answer`, carries no
 `TELEGRAM_MESSAGE_ID`, and a `poll` no `TELEGRAM_CHAT_ID` either. The scripts are the skill's own, and keep their own rules: they split a long
 text, which the actions do not, print the id of every message they send for a later
-`edit.py` or `delete.py`, and wait out a 429 for the time Telegram asks, five tries in all.
+`edit_message_text.py` or `delete_message.py`, and wait out a 429 for the time Telegram asks, five tries in all.
 The skill reads no message: the run's brief holds the one it works.
 
 ## How it is tested
@@ -1629,6 +1766,22 @@ its required parameters and every optional (a photo by path and a video by file 
 photo and the profile photo as the part `file0`, byte for byte), the value given back (nothing,
 the `BusinessConnection`, the `StarAmount`, the `OwnedGifts`, the `Story`) and the state the
 fake holds afterwards, and checks one refusal of each kind.
+
+The fake holds rich messages, Passport errors and games too: the rich messages and drafts a
+bot sent (each held as it was given, with its media parts resolved, and a draft kept per chat
+and `draft_id`), the Passport errors per user, the games a test seeds by short name, and the score each user holds on a game
+message or an inline one, which `set_game_score` raises (or lowers with `force`) and
+`get_game_high_scores` reads back as the player's neighbours and the top of the table. It
+answers as Telegram does where Telegram refuses: a `rich_message` with none or more than one
+of `html`, `markdown` and `blocks`, a `draft_id` of 0, a Passport error that lacks a field of
+its `source`, a game it was not given (`GAME_SHORT_NAME_INVALID`), a game keyboard whose first
+button does not launch it, and a score that does not beat the one held (`BOT_SCORE_NOT_MODIFIED`).
+The wire suite calls each of the six actions with its required parameters and every optional
+(the `html` and its media by path, `blocks` by file id, every kind of Passport error, a score
+by message and by inline message), holds the body the fake got and the value given back
+(nothing, the `Message`, `nil`, the `list[GameHighScore]`) and the state the fake holds
+afterwards, and checks one refusal of each kind. The completeness test holds the manifest to
+all 194 methods, so a method with no action is a failure of its own.
 
 The fake holds a file to Telegram's `attach://` rule as well, for every method: a value
 `attach://file0` needs a part of that name in the form, a part nothing refers to is invalid,

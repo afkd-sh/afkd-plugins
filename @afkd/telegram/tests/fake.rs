@@ -11,7 +11,8 @@ use std::net::TcpStream;
 use serde_json::{json, Value};
 
 use common::fake::{
-    png, recorded_gifts, FakeTelegram, General, BOT_ID, BUSINESS_RIGHTS, GROUP, PRIVATE, TOKEN,
+    png, recorded_gifts, FakeTelegram, GameMessage, General, BOT_ID, BUSINESS_RIGHTS, GROUP,
+    PRIVATE, TOKEN,
 };
 
 /// One part of a multipart body: a field, or a file under a name.
@@ -3133,4 +3134,411 @@ fn business_accounts_are_refused_as_telegram_refuses_them() {
     let stories = fake.business_account("bc-1").unwrap().stories;
     assert_eq!(stories.len(), 1);
     assert_eq!(stories[0].content.kind, "photo");
+}
+
+/// What Telegram answers a `rich_message` that holds none or more than one of `html`, `markdown`
+/// and `blocks`.
+const RICH_INVALID: &str =
+    "Bad Request: rich_message must have exactly one of html, markdown and blocks";
+
+/// A rich message is held with the `InputRichMessage` it was sent from, its `media` part held as
+/// a file, and answered as a `Message` of the chat; an ephemeral one is held apart; one with not
+/// exactly one of `html`, `markdown` and `blocks` is refused, and a draft takes no zero id.
+#[test]
+fn a_rich_message_is_held_and_answered_and_a_draft_takes_no_zero_id() {
+    let fake = FakeTelegram::start();
+    let chat = GROUP.to_string();
+    let rich = json!({"html": "<p>Se <img id=\"a\"></p>", "is_rtl": true,
+                      "media": [{"id": "a",
+                                 "media": {"type": "photo", "media": "attach://file0"}}]});
+    let (content_type, body) = multipart(&[
+        Part::Field("chat_id", &chat),
+        Part::Field("rich_message", &rich.to_string()),
+        Part::File("file0", b"photo"),
+    ]);
+    let (status, sent) = post(&fake, "sendRichMessage", &content_type, &body);
+    assert_eq!(status, 200, "{sent}");
+    let message = &sent["result"];
+    let id = message["message_id"].as_i64().unwrap();
+    assert_eq!(message["chat"]["id"], GROUP);
+    assert_eq!(message["rich_message"]["blocks"][0]["type"], "paragraph");
+    assert_eq!(message["rich_message"]["is_rtl"], true);
+    assert_eq!(fake.message(GROUP, id).as_ref(), Some(message));
+    assert_eq!(fake.rich_input(GROUP, id), Some(rich));
+    assert_eq!(fake.rich_input(GROUP, id + 1), None);
+
+    // By blocks, with a keyboard and the message it replies to.
+    fake.deliver(said(4711, None));
+    let blocks = json!([{"type": "divider"}]);
+    let (status, sent) = call(
+        &fake,
+        "sendRichMessage",
+        json!({"chat_id": GROUP, "rich_message": {"blocks": blocks},
+               "reply_parameters": {"message_id": 4711},
+               "reply_markup": {"inline_keyboard": [[{"text": "Ok", "callback_data": "ok"}]]}}),
+    );
+    assert_eq!(status, 200, "{sent}");
+    let with_keyboard = sent["result"]["message_id"].as_i64().unwrap();
+    assert_eq!(sent["result"]["reply_to_message"]["message_id"], 4711);
+    assert_eq!(
+        sent["result"]["reply_markup"]["inline_keyboard"][0][0]["callback_data"],
+        "ok"
+    );
+    assert_eq!(
+        fake.rich_input(GROUP, with_keyboard),
+        Some(json!({"blocks": blocks}))
+    );
+
+    // An ephemeral reply to a callback query names its chat through the query.
+    let query = fake.press(GROUP, with_keyboard, PRIVATE, "ok");
+    let (status, sent) = call(
+        &fake,
+        "sendRichMessage",
+        json!({"rich_message": {"markdown": "only *Anna*"},
+               "ephemeral_message_parameters": {"callback_query_id": query}}),
+    );
+    assert_eq!(status, 200, "{sent}");
+    assert_eq!(sent["result"]["message_id"], 0);
+    assert_eq!(sent["result"]["receiver_user"]["id"], PRIVATE);
+    let eid = sent["result"]["ephemeral_message_id"].as_i64().unwrap();
+    assert_eq!(
+        fake.ephemeral(GROUP, PRIVATE, eid).as_ref(),
+        Some(&sent["result"])
+    );
+    assert_eq!(
+        fake.ephemeral_rich_input(GROUP, PRIVATE, eid),
+        Some(json!({"markdown": "only *Anna*"}))
+    );
+    assert_eq!(fake.rich_input(GROUP, 0), None);
+    assert!(fake.message(GROUP, 0).is_none());
+
+    // No chat and no query to take it from is invalid; a query the fake never issued is one
+    // Telegram refuses.
+    let (status, _) = call(
+        &fake,
+        "sendRichMessage",
+        json!({"rich_message": {"html": "x"}}),
+    );
+    assert_eq!(status, 400);
+    assert_eq!(fake.invalid_requests().len(), 1);
+    let unknown = json!({"callback_query_id": "nothing"});
+    assert_eq!(
+        refusal(call(
+            &fake,
+            "sendRichMessage",
+            json!({"rich_message": {"html": "x"}, "ephemeral_message_parameters": unknown}),
+        )),
+        TOO_OLD
+    );
+
+    // Exactly one of the three: none and two or more are refused as Telegram refuses them, so
+    // they are no more invalid requests.
+    for rich in [
+        json!({}),
+        json!({"is_rtl": true}),
+        json!({"html": "x", "markdown": "x"}),
+        json!({"html": "x", "markdown": "x", "blocks": blocks}),
+    ] {
+        let body = json!({"chat_id": GROUP, "rich_message": rich});
+        assert_eq!(refusal(call(&fake, "sendRichMessage", body)), RICH_INVALID);
+    }
+    assert_eq!(fake.invalid_requests().len(), 1);
+
+    // The draft is held as the parameters came; a draft of 0 is refused.
+    let draft = json!({"chat_id": GROUP, "draft_id": 7, "rich_message": {"markdown": "par"},
+                       "can_stop": true, "keep_on_stop": true});
+    let (status, sent) = call(&fake, "sendRichMessageDraft", draft.clone());
+    assert_eq!((status, &sent["result"]), (200, &json!(true)), "{sent}");
+    assert_eq!(fake.draft(GROUP, 7), Some(draft));
+    assert_eq!(
+        refusal(call(
+            &fake,
+            "sendRichMessageDraft",
+            json!({"chat_id": GROUP, "draft_id": 0, "rich_message": {"markdown": "par"}}),
+        )),
+        "Bad Request: draft_id must be non-zero"
+    );
+    assert_eq!(fake.draft(GROUP, 0), None);
+    assert_eq!(fake.invalid_requests().len(), 1);
+}
+
+/// Passport errors are held per user the bot has met, the last call replacing the ones before;
+/// an error with no `source`, `type` or `message`, or without its kind's hash fields, is invalid.
+#[test]
+fn passport_errors_are_held_per_user_and_a_malformed_one_is_recorded() {
+    let fake = FakeTelegram::start();
+    let errors = json!([
+        {"source": "data", "type": "passport", "field_name": "birth_date",
+         "data_hash": "Zm9v", "message": "The date looks wrong"},
+        {"source": "front_side", "type": "driver_license", "file_hash": "YmFy",
+         "message": "The scan is blurry"},
+        {"source": "files", "type": "utility_bill", "file_hashes": ["YQ==", "Yg=="],
+         "message": "A page is missing"},
+        {"source": "unspecified", "type": "address", "element_hash": "YmF6",
+         "message": "Check it again"},
+    ]);
+    assert!(fake.passport_errors(PRIVATE).is_empty());
+    let (status, sent) = call(
+        &fake,
+        "setPassportDataErrors",
+        json!({"user_id": PRIVATE, "errors": errors}),
+    );
+    assert_eq!((status, &sent["result"]), (200, &json!(true)), "{sent}");
+    assert_eq!(
+        fake.passport_errors(PRIVATE),
+        errors.as_array().unwrap().clone()
+    );
+    assert!(fake.passport_errors(GROUP).is_empty());
+
+    // A later call replaces them, and an empty list clears them.
+    let one = json!([{"source": "selfie", "type": "passport", "file_hash": "cXV4",
+                      "message": "No face"}]);
+    let set = |errors: &Value| {
+        call(
+            &fake,
+            "setPassportDataErrors",
+            json!({"user_id": PRIVATE, "errors": errors}),
+        )
+    };
+    assert_eq!(set(&one).0, 200);
+    assert_eq!(
+        fake.passport_errors(PRIVATE),
+        one.as_array().unwrap().clone()
+    );
+    assert_eq!(set(&json!([])).0, 200);
+    assert!(fake.passport_errors(PRIVATE).is_empty());
+    assert_eq!(set(&one).0, 200);
+    assert!(fake.invalid_requests().is_empty());
+
+    // A user the bot has not met is refused as Telegram refuses it.
+    assert_eq!(
+        refusal(call(
+            &fake,
+            "setPassportDataErrors",
+            json!({"user_id": 5, "errors": one})
+        )),
+        "Bad Request: user not found"
+    );
+    // Each malformed error is recorded, and changes nothing held.
+    let bad = [
+        (
+            json!({"type": "passport", "file_hash": "x", "message": "m"}),
+            "has no source",
+        ),
+        (
+            json!({"source": "selfie", "file_hash": "x", "message": "m"}),
+            "of source `selfie` has no `type`",
+        ),
+        (
+            json!({"source": "selfie", "type": "passport", "file_hash": "x"}),
+            "of source `selfie` has no `message`",
+        ),
+        (
+            json!({"source": "data", "type": "passport", "field_name": "a", "message": "m"}),
+            "of source `data` has no `data_hash`",
+        ),
+        (
+            json!({"source": "files", "type": "utility_bill", "file_hashes": [], "message": "m"}),
+            "of source `files` has no `file_hashes`",
+        ),
+        (
+            json!({"source": "unspecified", "type": "address", "message": "m"}),
+            "of source `unspecified` has no `element_hash`",
+        ),
+        (
+            json!({"source": "face", "type": "passport", "message": "m"}),
+            "has the source `face`, which is none of Telegram's",
+        ),
+    ];
+    for (n, (error, why)) in bad.iter().enumerate() {
+        let errors = json!([one[0].clone(), error]);
+        assert_eq!(
+            refusal(set(&errors)),
+            format!("Bad Request: errors[1] {why}")
+        );
+        assert_eq!(fake.invalid_requests().len(), n + 1);
+    }
+    assert_eq!(
+        fake.passport_errors(PRIVATE),
+        one.as_array().unwrap().clone()
+    );
+}
+
+/// The rows of a `getGameHighScores` answer: position, user and score.
+fn rows(answer: &(u16, Value)) -> Vec<(i64, i64, i64)> {
+    assert_eq!(answer.0, 200, "{}", answer.1);
+    answer.1["result"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["position"].as_i64().unwrap(),
+                row["user"]["id"].as_i64().unwrap(),
+                row["score"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// A game is sent only when seeded and with a keyboard that launches it; its score is set, beaten
+/// only with `force`, kept per message and per inline message, and read back as the user, two
+/// neighbours on each side and the top three.
+#[test]
+fn a_game_is_sent_scored_beaten_only_with_force_and_read_back_with_its_neighbours() {
+    let fake = FakeTelegram::start();
+    let unseeded = json!({"chat_id": GROUP, "game_short_name": "lumberjack"});
+    assert_eq!(
+        refusal(call(&fake, "sendGame", unseeded)),
+        "Bad Request: GAME_SHORT_NAME_INVALID"
+    );
+    fake.seed_game("lumberjack");
+    let launch = json!({"inline_keyboard": [[{"text": "Play", "callback_game": {}},
+                                              {"text": "Rules", "url": "https://example.com"}]]});
+    let (status, sent) = call(
+        &fake,
+        "sendGame",
+        json!({"chat_id": GROUP, "game_short_name": "lumberjack", "reply_markup": launch}),
+    );
+    assert_eq!(status, 200, "{sent}");
+    let id = sent["result"]["message_id"].as_i64().unwrap();
+    assert_eq!(sent["result"]["game"]["title"], "Lumberjack");
+    assert_eq!(sent["result"]["reply_markup"], launch);
+    assert_eq!(fake.message(GROUP, id).as_ref(), Some(&sent["result"]));
+    let plain = json!({"inline_keyboard": [[{"text": "Rules", "url": "https://example.com"}]]});
+    assert_eq!(
+        refusal(call(
+            &fake,
+            "sendGame",
+            json!({"chat_id": GROUP, "game_short_name": "lumberjack", "reply_markup": plain}),
+        )),
+        "Bad Request: BUTTON_TYPE_INVALID"
+    );
+    assert!(fake.invalid_requests().is_empty());
+
+    // Scored: the held message is answered with the scoreboard in its text.
+    let game = GameMessage::Held(GROUP, id);
+    let score = |score: i64, extra: Value| {
+        let mut body = json!({"user_id": PRIVATE, "score": score, "chat_id": GROUP,
+                              "message_id": id});
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        call(&fake, "setGameScore", body)
+    };
+    let (status, set) = score(50, json!({}));
+    assert_eq!(status, 200, "{set}");
+    assert_eq!(set["result"]["game"]["text"], "1. Anna - 50");
+    assert_eq!(set["result"]["message_id"], id);
+    assert_eq!(fake.message(GROUP, id).as_ref(), Some(&set["result"]));
+    assert_eq!(fake.game_scores(&game), [(PRIVATE, 50)]);
+
+    // Not greater than the current score is refused unless forced; the flag keeps the text.
+    for same_or_less in [50, 40] {
+        assert_eq!(
+            refusal(score(same_or_less, json!({}))),
+            "Bad Request: BOT_SCORE_NOT_MODIFIED"
+        );
+    }
+    assert_eq!(fake.game_scores(&game), [(PRIVATE, 50)]);
+    let (status, forced) = score(40, json!({"force": true}));
+    assert_eq!(status, 200, "{forced}");
+    assert_eq!(fake.game_scores(&game), [(PRIVATE, 40)]);
+    let (status, quiet) = score(60, json!({"disable_edit_message": true}));
+    assert_eq!(status, 200, "{quiet}");
+    assert_eq!(quiet["result"]["game"]["text"], "1. Anna - 40");
+    assert_eq!(fake.game_scores(&game), [(PRIVATE, 60)]);
+    // A negative score is one the plugin must never send.
+    assert_eq!(
+        refusal(score(-1, json!({}))),
+        "Bad Request: score is negative"
+    );
+    assert_eq!(fake.invalid_requests().len(), 1);
+
+    // An inline message is answered `true`, and keeps its own scores.
+    let inline = GameMessage::Inline("inl-1".into());
+    let (status, set) = call(
+        &fake,
+        "setGameScore",
+        json!({"user_id": PRIVATE, "score": 10, "inline_message_id": "inl-1"}),
+    );
+    assert_eq!((status, &set["result"]), (200, &json!(true)), "{set}");
+    assert_eq!(fake.game_scores(&inline), [(PRIVATE, 10)]);
+    assert_eq!(fake.game_scores(&game), [(PRIVATE, 60)]);
+    // A message named neither way is invalid; one that is no game of the bot's is refused.
+    let (status, _) = call(
+        &fake,
+        "setGameScore",
+        json!({"user_id": PRIVATE, "score": 1}),
+    );
+    assert_eq!(status, 400);
+    assert_eq!(fake.invalid_requests().len(), 2);
+    fake.deliver(said(4711, None));
+    assert_eq!(
+        refusal(call(
+            &fake,
+            "setGameScore",
+            json!({"user_id": PRIVATE, "score": 1, "chat_id": GROUP, "message_id": 4711}),
+        )),
+        "Bad Request: message can't be edited"
+    );
+
+    // Eight other players, best first: user 1001 has 800, down to 1008 with 100.
+    fake.seed_game_score(&game, PRIVATE, 5);
+    for (n, user) in (1001..=1008).enumerate() {
+        fake.seed_game_score(&game, user, 800 - 100 * n as i64);
+    }
+    let ranked = fake.game_scores(&game);
+    assert_eq!(ranked.len(), 9);
+    assert_eq!(ranked[0], (1001, 800));
+    assert_eq!(ranked[8], (PRIVATE, 5));
+    let read = |user: i64| {
+        rows(&call(
+            &fake,
+            "getGameHighScores",
+            json!({"user_id": user, "chat_id": GROUP, "message_id": id}),
+        ))
+    };
+    // The middle one: two on each side, and the top three.
+    assert_eq!(
+        read(1005),
+        [
+            (1, 1001, 800),
+            (2, 1002, 700),
+            (3, 1003, 600),
+            (4, 1004, 500),
+            (5, 1005, 400),
+            (6, 1006, 300),
+            (7, 1007, 200)
+        ]
+    );
+    // The last but one: its neighbours, and the top three apart from them.
+    assert_eq!(
+        read(1008),
+        [
+            (1, 1001, 800),
+            (2, 1002, 700),
+            (3, 1003, 600),
+            (6, 1006, 300),
+            (7, 1007, 200),
+            (8, 1008, 100),
+            (9, PRIVATE, 5)
+        ]
+    );
+    // The first: itself and its neighbours below, which the top three cover.
+    assert_eq!(read(1001), [(1, 1001, 800), (2, 1002, 700), (3, 1003, 600)]);
+    // A user with no score in the table has no neighbours: the top three.
+    fake.seed_game_score(&inline, 2000, 3);
+    assert_eq!(read(2000).len(), 3);
+    // The inline message's own table.
+    let inline_rows = rows(&call(
+        &fake,
+        "getGameHighScores",
+        json!({"user_id": PRIVATE, "inline_message_id": "inl-1"}),
+    ));
+    assert_eq!(inline_rows, [(1, PRIVATE, 10), (2, 2000, 3)]);
+    // A message named neither way is invalid.
+    let (status, _) = call(&fake, "getGameHighScores", json!({"user_id": PRIVATE}));
+    assert_eq!(status, 400);
+    assert_eq!(fake.invalid_requests().len(), 3);
 }

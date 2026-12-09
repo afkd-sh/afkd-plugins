@@ -114,7 +114,7 @@ fn stage(dst: &Path) -> PathBuf {
         "LICENSE-APACHE",
         "afkd-telegram",
         "skills/telegram/SKILL.md",
-        "skills/telegram/reply.py",
+        "skills/telegram/send_message.py",
         "skills/telegram/lib/telegram_api.py",
     ] {
         assert!(staged.join(present).exists(), "the release holds {present}");
@@ -560,7 +560,7 @@ fn install_leg_places_the_plugin_and_runs_one_message_through_it() {
         tree_of(&staged),
         "what lands is exactly the release"
     );
-    for exec in ["afkd-telegram", "skills/telegram/reply.py"] {
+    for exec in ["afkd-telegram", "skills/telegram/send_message.py"] {
         let mode = std::fs::metadata(placed.join(exec))
             .unwrap_or_else(|e| panic!("the install placed {exec}: {e}"))
             .permissions()
@@ -3348,6 +3348,187 @@ ops :: service(telegram) {{
         Ok() => {{ }}
         Err(e) => fail("telegram.delete_story: #{{e.message}}")
       }}
+      match telegram.send_rich_message(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        rich_message=telegram.InputRichMessage{{
+          html: "<h1>Release notes</h1><p>The <b>build</b> is green: <img id='shot'></p>",
+          media: [
+            telegram.InputRichMessageMedia{{
+              id: "shot",
+              media: telegram.InputRichMessageMediaMedia{{ type: "photo", media: "/srv/acme/widgets/shot.png" }},
+            }},
+          ],
+          is_rtl: false,
+          skip_entity_detection: true,
+        }},
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(sent) => {{
+          $ echo #{{int.to_str(sent.message_id)}} #{{int.to_str(sent.chat.id)}}
+        }}
+        Err(e) => fail("telegram.send_rich_message: #{{e.message}}")
+      }}
+      match telegram.send_rich_message(
+        BOT,
+        chat_id=chat,
+        rich_message=telegram.InputRichMessage{{
+          blocks: [
+            telegram.InputRichBlock{{ type: Divider }},
+            telegram.InputRichBlock{{
+              type: Photo,
+              photo: telegram.InputMediaPhoto{{ type: Photo, media: "CgACAgQAAxkDAAIrich" }},
+            }},
+          ],
+        }},
+      ) {{
+        Ok(sent) => {{
+          $ echo #{{int.to_str(sent.message_id)}}
+        }}
+        Err(e) => fail("telegram.send_rich_message: #{{e.message}}")
+      }}
+      match telegram.send_rich_message(
+        BOT,
+        chat_id=chat,
+        ephemeral_message_parameters=telegram.EphemeralMessageParameters{{ receiver_user_id: 111111111 }},
+        rich_message=telegram.InputRichMessage{{ markdown: "*only you* see this" }},
+      ) {{
+        Ok(sent) => {{
+          $ echo #{{int.to_str(sent.message_id)}}
+        }}
+        Err(e) => fail("telegram.send_rich_message: #{{e.message}}")
+      }}
+      match telegram.send_rich_message_draft(
+        BOT,
+        chat_id=message.chat.id,
+        message_thread_id=7,
+        draft_id=3,
+        rich_message=telegram.InputRichMessage{{ markdown: "Thinking about **it**" }},
+        can_stop=true,
+        keep_on_stop=true,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.send_rich_message_draft: #{{e.message}}")
+      }}
+      match telegram.set_passport_data_errors(
+        BOT,
+        user_id=111111111,
+        errors=[
+          telegram.PassportElementError{{
+            source: Data,
+            type: "passport",
+            field_name: "birth_date",
+            data_hash: "Zm9v",
+            message: "The date looks wrong",
+          }},
+          telegram.PassportElementError{{
+            source: Front_Side,
+            type: "driver_license",
+            file_hash: "YmFy",
+            message: "The scan is blurry",
+          }},
+          telegram.PassportElementError{{
+            source: Files,
+            type: "utility_bill",
+            file_hashes: [ "YQ==", "Yg==" ],
+            message: "A page is missing",
+          }},
+          telegram.PassportElementError{{
+            source: Unspecified,
+            type: "address",
+            element_hash: "YmF6",
+            message: "Check it again",
+          }},
+        ],
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_passport_data_errors: #{{e.message}}")
+      }}
+      match telegram.send_game(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        game_short_name="lumberjack",
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Play", callback_game: true }} ] ],
+        }},
+      ) {{
+        Ok(game) => {{
+          $ echo #{{int.to_str(game.message_id)}} #{{int.to_str(game.chat.id)}}
+        }}
+        Err(e) => fail("telegram.send_game: #{{e.message}}")
+      }}
+      match telegram.set_game_score(
+        BOT,
+        user_id=111111111,
+        score=120,
+        force=true,
+        disable_edit_message=false,
+        chat_id=message.chat.id,
+        message_id=message.message_id,
+      ) {{
+        Ok(edited) => {{
+          scored := edited
+          if scored != nil {{
+            $ echo #{{int.to_str(scored.message_id)}}
+          }}
+        }}
+        Err(e) => fail("telegram.set_game_score: #{{e.message}}")
+      }}
+      match telegram.set_game_score(
+        BOT,
+        user_id=111111111,
+        score=90,
+        force=false,
+        disable_edit_message=true,
+        inline_message_id="BQAAAAxinline",
+      ) {{
+        Ok(edited) => {{
+          scored := edited
+          if scored != nil {{
+            $ echo #{{int.to_str(scored.message_id)}}
+          }}
+        }}
+        Err(e) => fail("telegram.set_game_score: #{{e.message}}")
+      }}
+      match telegram.get_game_high_scores(
+        BOT,
+        user_id=111111111,
+        chat_id=message.chat.id,
+        message_id=message.message_id,
+      ) {{
+        Ok(rows) => {{
+          for row in rows {{
+            $ echo #{{int.to_str(row.position)}} #{{row.user.first_name}} #{{int.to_str(row.score)}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_game_high_scores: #{{e.message}}")
+      }}
+      match telegram.get_game_high_scores(BOT, user_id=111111111, inline_message_id="BQAAAAxinline") {{
+        Ok(rows) => {{
+          for row in rows {{
+            $ echo #{{int.to_str(row.position)}} #{{int.to_str(row.score)}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_game_high_scores: #{{e.message}}")
+      }}
       match telegram.get_me(BOT) {{
         Ok(me) => {{
           $ echo #{{int.to_str(me.id)}}
@@ -3647,11 +3828,11 @@ fn every_readme_conf_fence_validates() {
     }
 }
 
-/// What the skill leg's run replies through `reply.py`: wide CJK, an emoji, quotes and
-/// several lines.
+/// What the skill leg's run replies through `send_message.py --reply`: wide CJK, an emoji,
+/// quotes and several lines.
 const NOTE: &str = "計画 ✅ — \"staging\" is green:\n\nall 3 checks passed 🚀";
 
-/// The skill leg's service: its run calls the installed skill's `reply.py` by path, with the
+/// The skill leg's service: its run calls the installed skill's `send_message.py` by path, with the
 /// env the run carries and nothing else, the way an agent's Bash tool does.
 fn skill_service(home: &Path, base_url: &str, skill: &Path) -> String {
     format!(
@@ -3675,7 +3856,7 @@ ops :: service(telegram) {{
         $ echo #{{int.to_str(m.chat.id)}} #{{earlier.text ?? ""}} > {UPDATE_TXT}
       }}
     }}
-    $ python3 {skill}/reply.py #{{NOTE}} > replied.txt
+    $ python3 {skill}/send_message.py --reply #{{NOTE}} > replied.txt
   }}
 }}
 "#,
@@ -3727,10 +3908,10 @@ fn skill_leg_a_run_replies_through_the_installed_skill() {
     assert!(sent[0].token_ok, "as the bot the run's env names");
     let replied = read(&home.join("replied.txt"));
     let id: i64 = replied
-        .strip_prefix("reply.py: sent message ")
+        .strip_prefix("send_message.py: sent message ")
         .and_then(|rest| rest.strip_suffix(&format!(" to chat {GROUP}\n")))
         .and_then(|id| id.parse().ok())
-        .unwrap_or_else(|| panic!("reply.py names the message it sent: {replied:?}"));
+        .unwrap_or_else(|| panic!("send_message.py names the message it sent: {replied:?}"));
     assert_eq!(read(&home.join(UPDATE_TXT)), update_txt());
     let reply = fake.message(GROUP, id).expect("the reply");
     assert_eq!(reply["text"], NOTE);
