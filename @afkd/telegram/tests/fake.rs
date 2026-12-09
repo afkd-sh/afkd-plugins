@@ -2716,6 +2716,21 @@ fn business_accounts_are_refused_as_telegram_refuses_them() {
             json!({"owned_gift_id": "og"}),
         ),
         (
+            "convertGiftToStars",
+            "can_convert_gifts_to_stars",
+            json!({"owned_gift_id": "og"}),
+        ),
+        (
+            "upgradeGift",
+            "can_transfer_and_upgrade_gifts",
+            json!({"owned_gift_id": "og"}),
+        ),
+        (
+            "transferGift",
+            "can_transfer_and_upgrade_gifts",
+            json!({"owned_gift_id": "og", "new_owner_chat_id": PRIVATE}),
+        ),
+        (
             "postStory",
             "can_manage_stories",
             json!({"content": content, "active_period": 86400}),
@@ -2852,7 +2867,32 @@ fn business_accounts_are_refused_as_telegram_refuses_them() {
     );
     assert_eq!((fake.business_stars("bc-1"), fake.star_balance()), (50, 0));
     assert!(fake.star_transactions().is_empty());
-    assert_eq!(fake.business_gifts("bc-1").len(), 1);
+    // Only a regular gift that is not limited and was not refunded is deleted.
+    let gifts = recorded_gifts();
+    assert!(gifts[0].get("total_count").is_none() && gifts[1].get("total_count").is_some());
+    let limited = json!({"type": "regular", "gift": gifts[1], "send_date": 1});
+    let refunded =
+        json!({"type": "regular", "gift": gifts[0], "send_date": 1, "was_refunded": true});
+    let pepe = fake.seed_unique_gift("PlushPepe-1", "Plush Pepe", 1);
+    let unique = json!({"type": "unique", "gift": pepe, "send_date": 1});
+    fake.seed_business_gift("bc-1", "og-limited", limited);
+    fake.seed_business_gift("bc-1", "og-refunded", refunded);
+    fake.seed_business_gift("bc-1", "og-unique", unique);
+    for (id, refused) in [
+        ("og-limited", "Bad Request: the gift is limited"),
+        ("og-refunded", "Bad Request: the gift was refunded"),
+        ("og-unique", "Bad Request: the gift is not a regular gift"),
+    ] {
+        assert_eq!(
+            ask(
+                "deleteBusinessAccountGift",
+                on("bc-1", json!({"owned_gift_id": id}))
+            ),
+            refused,
+            "{id}"
+        );
+    }
+    assert_eq!(fake.business_gifts("bc-1").len(), 4);
 
     // Each method refuses a connection it does not hold, and one without the one right it needs,
     // whatever other rights the connection grants; with only that right it is not refused for it.

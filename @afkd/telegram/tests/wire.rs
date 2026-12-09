@@ -9045,6 +9045,12 @@ const NOT_REGULAR: &str = "the gift is not a regular gift";
 /// What transferring a regular gift is refused with.
 const NOT_UNIQUE: &str = "the gift is not a unique gift";
 
+/// What deleting a limited gift is refused with.
+const LIMITED: &str = "the gift is limited";
+
+/// What deleting a gift that was refunded is refused with.
+const REFUNDED: &str = "the gift was refunded";
+
 /// Anna, as a payment query carries her.
 fn payer() -> Value {
     json!({"id": PRIVATE, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist",
@@ -9986,8 +9992,8 @@ fn business_account(fake: &FakeTelegram, connection: &str) {
 }
 
 /// `convert_gift_to_stars` converts a regular gift of a business account to Stars, which the
-/// account then has; a unique gift, one the account does not own, and a connection the fake never
-/// saw are refused.
+/// account then has; a unique gift, one the account does not own, a connection the fake never saw
+/// and one without `can_convert_gifts_to_stars` are refused.
 #[test]
 fn convert_gift_to_stars_converts_a_regular_gift() {
     let fake = FakeTelegram::start();
@@ -10017,12 +10023,18 @@ fn convert_gift_to_stars_converts_a_regular_gift() {
     }
     assert_eq!(fake.business_gifts("bc-1").len(), 2);
     assert_eq!(fake.business_stars("bc-1"), 10);
+    assert_connection_and_right_refused(
+        &mut plugin,
+        &fake,
+        "convert_gift_to_stars",
+        args("bc-1", "regular_two"),
+    );
     end(plugin, &fake);
 }
 
 /// `upgrade_gift` upgrades a regular gift of a business account to a unique one, with
-/// `keep_original_details` and a `star_count`; a unique gift, one the account does not own, and
-/// a connection the fake never saw are refused.
+/// `keep_original_details` and a `star_count`; a unique gift, one the account does not own, a
+/// connection the fake never saw and one without `can_transfer_and_upgrade_gifts` are refused.
 #[test]
 fn upgrade_gift_upgrades_a_regular_gift_to_a_unique_one() {
     let fake = FakeTelegram::start();
@@ -10065,12 +10077,18 @@ fn upgrade_gift_upgrades_a_regular_gift_to_a_unique_one() {
             "{connection} {gift}"
         );
     }
+    assert_connection_and_right_refused(
+        &mut plugin,
+        &fake,
+        "upgrade_gift",
+        json!({"business_connection_id": "bc-1", "owned_gift_id": "regular"}),
+    );
     end(plugin, &fake);
 }
 
 /// `transfer_gift` transfers a unique gift of a business account to a chat, which then owns it,
 /// with a `star_count`; a regular gift, one the account does not own, a connection the fake never
-/// saw and a chat it does not know are refused.
+/// saw, one without `can_transfer_and_upgrade_gifts` and a chat it does not know are refused.
 #[test]
 fn transfer_gift_moves_a_unique_gift_to_a_chat() {
     let fake = FakeTelegram::start();
@@ -10123,6 +10141,13 @@ fn transfer_gift_moves_a_unique_gift_to_a_chat() {
         refused("transfer_gift", NO_CHAT)
     );
     assert_eq!(fake.business_gifts("bc-1").len(), 3);
+    assert_connection_and_right_refused(
+        &mut plugin,
+        &fake,
+        "transfer_gift",
+        json!({"business_connection_id": "bc-1", "owned_gift_id": "unique_two",
+               "new_owner_chat_id": PRIVATE}),
+    );
     end(plugin, &fake);
 }
 
@@ -10738,14 +10763,15 @@ fn get_business_account_gifts_reads_the_gifts_of_the_account() {
     end(plugin, &fake);
 }
 
-/// `delete_business_account_gift` deletes a gift of the account for no Stars; a gift it does not
-/// own, an unknown connection and one without the right are refused.
+/// `delete_business_account_gift` deletes a regular gift of the account that is not limited and
+/// was not refunded, for no Stars; a gift it does not own, a unique one, a limited one, a refunded
+/// one, an unknown connection and one without the right are refused.
 #[test]
 fn delete_business_account_gift_deletes_a_gift_of_the_account() {
     let fake = FakeTelegram::start();
     business_account(&fake, "bc-1");
     let mut plugin = child();
-    let args = json!({"business_connection_id": "bc-1", "owned_gift_id": "regular_two"});
+    let args = json!({"business_connection_id": "bc-1", "owned_gift_id": "regular"});
     let deleted = act(
         &mut plugin,
         &fake,
@@ -10759,20 +10785,30 @@ fn delete_business_account_gift_deletes_a_gift_of_the_account() {
         .iter()
         .map(|g| g["owned_gift_id"].clone())
         .collect();
-    assert_eq!(held, ["regular", "unique"]);
+    assert_eq!(held, ["regular_two", "unique"]);
     assert_eq!(fake.business_stars("bc-1"), 0);
 
-    assert_eq!(
-        act(
-            &mut plugin,
-            &fake,
-            "delete_business_account_gift",
-            args.clone()
-        ),
-        refused("delete_business_account_gift", NO_OWNED_GIFT)
+    let regular = recorded_gifts()[0].clone();
+    fake.seed_business_gift(
+        "bc-1",
+        "refunded",
+        json!({"type": "regular", "gift": regular, "send_date": 1, "was_refunded": true}),
     );
+    for (gift, why) in [
+        ("regular", NO_OWNED_GIFT),
+        ("regular_two", LIMITED),
+        ("unique", NOT_REGULAR),
+        ("refunded", REFUNDED),
+    ] {
+        let args = json!({"business_connection_id": "bc-1", "owned_gift_id": gift});
+        assert_eq!(
+            act(&mut plugin, &fake, "delete_business_account_gift", args),
+            refused("delete_business_account_gift", why),
+            "{gift}"
+        );
+    }
     assert_connection_and_right_refused(&mut plugin, &fake, "delete_business_account_gift", args);
-    assert_eq!(fake.business_gifts("bc-1").len(), 2);
+    assert_eq!(fake.business_gifts("bc-1").len(), 3);
     end(plugin, &fake);
 }
 

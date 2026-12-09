@@ -1191,9 +1191,10 @@ parameter is Telegram's, by Telegram's name and named-only (`chat_id="-100123456
   deletes the `message_ids`, a `list[int]` of one to a hundred messages of one chat.
   `set_business_account_name` takes a `first_name` and a `last_name`,
   `set_business_account_username` a `username` and `set_business_account_bio` a `bio`; a
-  `last_name`, `username` or `bio` that is left out or empty is cleared. `set_business_account_profile_photo` takes an `InputProfilePhoto` as the bot's own is
-  taken, a path uploaded and anything else sent as it is, and `is_public=true` makes it the
-  public photo, which stays visible when the account hides its main one;
+  `last_name`, `username` or `bio` that is left out or empty is cleared.
+  `set_business_account_profile_photo` takes an `InputProfilePhoto` as the bot's own is taken,
+  a path uploaded and anything else sent as it is, and `is_public=true` makes it the public
+  photo, which stays visible when the account hides its main one;
   `remove_business_account_profile_photo` takes the main photo off, or the public one with
   `is_public=true`. `set_business_account_gift_settings` takes `show_gift_button` and the
   `accepted_gift_types`, a `telegram.AcceptedGiftTypes` with its five flags. All of these give
@@ -1201,8 +1202,9 @@ parameter is Telegram's, by Telegram's name and named-only (`chat_id="-100123456
   `transfer_business_account_stars` moves a `star_count` of 1 to 10000 of them to the bot's own
   balance (more than the account has is `BALANCE_TOO_LOW`) and gives nothing,
   `get_business_account_gifts` gives the `OwnedGifts` of the account, filtered, sorted and
-  paged as `get_chat_gifts`' are, and `delete_business_account_gift` deletes a regular gift by
-  its `owned_gift_id` for no Stars and gives nothing.
+  paged as `get_chat_gifts`' are, and `delete_business_account_gift` deletes a regular gift
+  that isn't limited and wasn't refunded by its `owned_gift_id` for no Stars and gives
+  nothing.
 - **Stories.** `post_story` posts a story on an account, with its `content`, a
   `telegram.InputStoryContent` (`type: Photo` with a `photo`, or `type: Video` with a `video`,
   its `duration`, `cover_frame_timestamp` and `is_animation`; a path in either is uploaded as
@@ -1214,9 +1216,10 @@ parameter is Telegram's, by Telegram's name and named-only (`chat_id="-100123456
   `Weather`, `Unique_Gift` with theirs), and `post_to_chat_page` and `protect_content`. It gives
   the `Story`, whose `id` the other three name it by. `edit_story` takes a new `content`,
   `caption` and `areas` for a story the bot posted, and a caption or areas it is not given
-  are cleared; `delete_story` deletes one, and `repost_story` posts one the bot posted on the account of the
-  chat `from_chat_id`, an `int`, as `from_story_id` on this one, for its own `active_period`;
-  both accounts must have granted `can_manage_stories`. `edit_story` and `repost_story` give
+  are cleared; `delete_story` deletes one, and `repost_story` posts one the bot posted on the
+  account of the chat `from_chat_id`, an `int`, as `from_story_id` on this one, for its own
+  `active_period`; both accounts must have granted `can_manage_stories`. `edit_story` and
+  `repost_story` give
   the `Story`, and `delete_story` nothing. A story the account does not hold is
   `STORY_ID_INVALID`, and a period Telegram does not take is the error.
 - **`download_file(bot, file_path, to)`** writes the bytes a `File`'s `file_path` names, from
@@ -1620,14 +1623,15 @@ its content, caption, areas and period. It answers as Telegram does where Telegr
 connection it does not hold (`BUSINESS_CONNECTION_INVALID`), a call whose business bot right
 the connection lacks (`can_manage_stories` on both accounts for a repost, and for deleting a
 message the right to delete the bot's own or any), a message the connection does not hold, a
-balance too low (`BALANCE_TOO_LOW`), a gift the account does not own, a story it does not hold
-(`STORY_ID_INVALID`) and an `active_period` of none of the four. The wire suite calls each of
-the seventeen actions with its required parameters and every optional (a photo by path and a
-video by file id, an `AcceptedGiftTypes`, an `InputStoryContent`, an `AreaPosition` in a
-`StoryArea`, the `message_ids`, `caption_entities` and `areas` lists), holds the body the fake
-got (the story's photo and the profile photo as the part `file0`, byte for byte), the value
-given back (nothing, the `BusinessConnection`, the `StarAmount`, the `OwnedGifts`, the `Story`)
-and the state the fake holds afterwards, and checks one refusal of each kind.
+balance too low (`BALANCE_TOO_LOW`), a gift the account does not own, deleting a gift that is
+unique, limited or refunded, a story it does not hold (`STORY_ID_INVALID`) and an
+`active_period` of none of the four. The wire suite calls each of the seventeen actions with
+its required parameters and every optional (a photo by path and a video by file id, an
+`AcceptedGiftTypes`, an `InputStoryContent`, an `AreaPosition` in a `StoryArea`, the
+`message_ids`, `caption_entities` and `areas` lists), holds the body the fake got (the story's
+photo and the profile photo as the part `file0`, byte for byte), the value given back (nothing,
+the `BusinessConnection`, the `StarAmount`, the `OwnedGifts`, the `Story`) and the state the
+fake holds afterwards, and checks one refusal of each kind.
 
 The fake holds a file to Telegram's `attach://` rule as well, for every method: a value
 `attach://file0` needs a part of that name in the form, a part nothing refers to is invalid,

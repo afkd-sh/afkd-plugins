@@ -172,7 +172,10 @@
 //! the account ([`FakeTelegram::seed_business_gift`], see the next paragraph), and
 //! `convertGiftToStars` (a regular gift, which leaves the account for its Stars), `upgradeGift` (a
 //! regular gift, which becomes a unique one) and `transferGift` (a unique gift, which goes to a
-//! chat) change them. Telegram refuses an invoice in Stars with more than one price or a
+//! chat) change them, each needing `can_convert_gifts_to_stars` (`convertGiftToStars`) or
+//! `can_transfer_and_upgrade_gifts` (`upgradeGift`, `transferGift`) on the connection, so the
+//! refusal of a method whose business bot right the connection lacks, below, holds for them too.
+//! Telegram refuses an invoice in Stars with more than one price or a
 //! `provider_token` that is not empty, a `subscription_period` other than 2592000 or without
 //! Stars, a query not issued or answered already (`query_too_old`), a shipping query answered
 //! `ok` without `shipping_options` or not `ok` without an `error_message` (as is a pre-checkout
@@ -194,8 +197,9 @@
 //! `attach://` part, file id or URL of its `InputProfilePhoto`), the gift settings, the Stars
 //! (`getBusinessAccountStarBalance` reads them, `transferBusinessAccountStars` moves some to the
 //! bot's balance and records the `StarTransaction`), the gifts (`getBusinessAccountGifts` pages
-//! them as `getUserGifts` does, `deleteBusinessAccountGift` removes one, a connection nobody seeded
-//! that is given a gift is given every right), the messages `readBusinessMessage` marked read and
+//! them as `getUserGifts` does, `deleteBusinessAccountGift` removes a regular one that is not
+//! limited and was not refunded, a connection nobody seeded that is given a gift is given every
+//! right), the messages `readBusinessMessage` marked read and
 //! the stories. A story is held under a minted id as a `Story` of the account's private chat with
 //! its content (an `attach://` part, a file id the fake holds or a URL, a photo or a video), caption,
 //! `parse_mode`, entities, areas, `active_period`, `post_to_chat_page` and `protect_content`:
@@ -207,7 +211,8 @@
 //! lacks (`can_manage_stories` on both accounts for a repost; a message the bot sent takes
 //! `can_delete_sent_messages` or `can_delete_all_messages` to delete, any other the second), a
 //! message that is not held for the connection (`readBusinessMessage`) or to delete, a balance
-//! too low (`BALANCE_TOO_LOW`), a gift the account does not own, a story it does not hold
+//! too low (`BALANCE_TOO_LOW`), a gift the account does not own, deleting a unique, a limited or a
+//! refunded gift, a story it does not hold
 //! (`STORY_ID_INVALID`) and an `active_period` other than 21600, 43200, 86400 or 172800 seconds.
 //! The fake records as invalid ids to delete not 1 to 100 or not of one chat, a `first_name` not
 //! of 1 to 64 characters, a `last_name` over 64, a `username` over 32, a `bio` over 140, an
@@ -7375,13 +7380,17 @@ fn unique_of(s: &Store, name: &str, base_name: &str, number: i64, gift_id: &str)
     gift
 }
 
-/// The gift of a business account `p` names: the account's connection, and where in its gifts the
-/// gift is. A connection nobody seeded is refused, and a gift the account does not hold.
-fn business_gift(s: &Store, p: &Map<String, Value>) -> Result<(String, usize), Answer> {
-    let connection = text(&p["business_connection_id"]).unwrap_or_default();
-    let Some(account) = s.business.get(&connection) else {
-        return Err(s.refusal("business_connection_invalid"));
-    };
+/// The gift of a business account `p` names: the account's connection, which grants the business
+/// bot right `right`, and where in its gifts the gift is. A connection nobody seeded is refused,
+/// and one that lacks the right, both before the gift is looked for, and a gift the account does
+/// not hold.
+fn business_gift(
+    s: &Store,
+    p: &Map<String, Value>,
+    right: &str,
+) -> Result<(String, usize), Answer> {
+    let connection = connection_with(s, p, right)?;
+    let account = &s.business[&connection];
     let id = p.get("owned_gift_id").and_then(Value::as_str);
     match account
         .gifts
@@ -7394,9 +7403,10 @@ fn business_gift(s: &Store, p: &Map<String, Value>) -> Result<(String, usize), A
 }
 
 /// Convert a regular gift of a business account to Stars: the account no longer holds it, and
-/// has the Stars the gift says it converts to. A unique gift is refused.
+/// has the Stars the gift says it converts to. A connection without `can_convert_gifts_to_stars`
+/// is refused, and a unique gift.
 fn convert_gift_to_stars(s: &mut Store, p: &Map<String, Value>) -> Outcome {
-    let (connection, at) = business_gift(s, p)?;
+    let (connection, at) = business_gift(s, p, "can_convert_gifts_to_stars")?;
     let gift = s.business[&connection].gifts[at].clone();
     if gift["type"] != "regular" {
         return Err(s.refusal("gift_not_regular"));
@@ -7409,10 +7419,11 @@ fn convert_gift_to_stars(s: &mut Store, p: &Map<String, Value>) -> Outcome {
 
 /// Upgrade a regular gift of a business account to a unique one, which keeps its id and its
 /// place, is numbered and named by the fake, and is held for `getUniqueGift`; with
-/// `keep_original_details` it keeps its sender. A unique gift is refused. The Stars of a paid
-/// upgrade are not taken from the account's balance.
+/// `keep_original_details` it keeps its sender. A connection without
+/// `can_transfer_and_upgrade_gifts` is refused, and a unique gift. The Stars of a paid upgrade are
+/// not taken from the account's balance.
 fn upgrade_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
-    let (connection, at) = business_gift(s, p)?;
+    let (connection, at) = business_gift(s, p, "can_transfer_and_upgrade_gifts")?;
     let regular = s.business[&connection].gifts[at].clone();
     if regular["type"] != "regular" {
         return Err(s.refusal("gift_not_regular"));
@@ -7440,10 +7451,11 @@ fn upgrade_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
 }
 
 /// Transfer a unique gift of a business account to a chat the bot knows: the account no longer
-/// holds it, and the chat owns it. A regular gift is refused. The Stars of a paid transfer are not
-/// taken from the account's balance.
+/// holds it, and the chat owns it. A connection without `can_transfer_and_upgrade_gifts` is
+/// refused, and a regular gift. The Stars of a paid transfer are not taken from the account's
+/// balance.
 fn transfer_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
-    let (connection, at) = business_gift(s, p)?;
+    let (connection, at) = business_gift(s, p, "can_transfer_and_upgrade_gifts")?;
     if s.business[&connection].gifts[at]["type"] != "unique" {
         return Err(s.refusal("gift_not_unique"));
     }
@@ -7705,10 +7717,21 @@ fn get_business_account_gifts(s: &mut Store, p: &Map<String, Value>) -> Outcome 
     gift_page(s, "getBusinessAccountGifts", p, held)
 }
 
-/// Delete a gift of the account without Stars for it.
+/// Delete a regular gift of the account that is not limited and was not refunded, without Stars
+/// for it. A connection without `can_convert_gifts_to_stars` is refused, and a unique gift, a
+/// limited one and a refunded one.
 fn delete_business_account_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
-    connection_with(s, p, "can_convert_gifts_to_stars")?;
-    let (connection, at) = business_gift(s, p)?;
+    let (connection, at) = business_gift(s, p, "can_convert_gifts_to_stars")?;
+    let gift = &s.business[&connection].gifts[at];
+    if gift["type"] != "regular" {
+        return Err(s.refusal("gift_not_regular"));
+    }
+    if gift["gift"].get("total_count").is_some() {
+        return Err(s.refusal("gift_limited"));
+    }
+    if gift["was_refunded"] == true {
+        return Err(s.refusal("gift_refunded"));
+    }
     account_mut(s, &connection).gifts.remove(at);
     Ok(s.template("deleteBusinessAccountGift"))
 }
