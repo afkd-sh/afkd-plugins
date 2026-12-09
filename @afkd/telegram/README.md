@@ -534,7 +534,7 @@ actions: `send_invoice`, `create_invoice_link`, `answer_shipping_query`,
 `get_star_transactions` the `StarTransactions`, `get_available_gifts` the `Gifts`,
 `get_user_gifts` and `get_chat_gifts` the `OwnedGifts` and `get_unique_gift` the `UniqueGift`;
 the other nine give nothing. The rules need no new case. The `text_parse_mode` of `send_gift`
-is a `ParseMode`, and the `photo_url` of `send_invoice` and `create_invoice_link` is a plain
+and `gift_premium_subscription` is a `ParseMode`, and the `photo_url` of `send_invoice` and `create_invoice_link` is a plain
 `str`, a URL Telegram fetches and never a file, so a path there is not uploaded. The test
 fake holds the invoices a bot sent and the links it made, the shipping and pre-checkout
 queries it delivered, each answered once, the Stars the bot holds with the transactions and
@@ -1476,14 +1476,14 @@ The fake holds payments, Telegram Stars and gifts too: the invoices a bot sent a
 made; the shipping and pre-checkout queries a test delivers, each answered once; the Stars the
 bot holds, with the transactions that moved them and the payments behind them (the charge each
 refund names, and whether a subscription is canceled); the gifts a user or a chat owns, which
-share one list for a user and its private chat; and the gifts and Stars of a business account,
-which a test seeds, and the unique gifts a name stands for. It answers as Telegram does where
+share one list for a user and its private chat; the gifts of a business account, which a test
+seeds, and the Stars a conversion gives it; and the unique gifts a name stands for. It answers as Telegram does where
 Telegram refuses: an invoice in Stars with more than one price or a `provider_token` that is not
 empty, a `subscription_period` without Stars or other than 30 days, a shipping query answered
 `ok` with no options or not `ok` with no message, a charge it does not hold
 (`CHARGE_ID_INVALID`) or has refunded (`CHARGE_ALREADY_REFUNDED`), a gift of none of the
 catalogue, a gift to a user and a chat at once, a Premium subscription of none of the three
-pairs, a Star balance too low to pay a gift or a refund, a gift converted that is not regular
+pairs, a Star balance too low to pay a gift or a subscription, a gift converted that is not regular
 or transferred that is not unique, a gift of a business account it does not hold, and a query
 answered already or too old. The wire suite calls each of the seventeen actions with its
 required parameters and every optional, holds the body the fake got and the value given back
