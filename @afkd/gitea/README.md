@@ -52,14 +52,13 @@ each action a slot calls on one as a `call`. afkd 0.2.197 to 0.2.240 install and
 but there a slot reading any field beyond `id` and `key` fails; an older afkd refuses the
 manifest when it is installed.
 
-The configs below are written in the afk language of **afkd 0.2.704 or newer**, the
-first that writes a top-level agent as a block, `agent(claude) { … }`; an older afkd still
-runs the plugin, but refuses the examples when they load.
+The configs below are written in the afk language of **afkd 0.2.875 or newer**, which lets a
+slot head leave its parameters' types to its kind, `on_done proc(run, issue, outcome)`; an
+older afkd still runs the plugin, but refuses the examples when they load.
 
 A config file uses the plugin by importing it, and then names it by its leaf, `gitea`:
 
 ```conf
-import "afkd"
 import "std:duration"
 import "std:env"
 import "@afkd/gitea"
@@ -77,25 +76,25 @@ develop :: service(gitea) {
   token    GITEA_TOKEN
   every    1m~3m
 
-  on_claim proc(issue: gitea.Issue) {
+  on_claim proc(issue) {
     _ = gitea.assign_me(issue)
     _ = gitea.add_label(issue, "afkd/working")
   }
-  on_done proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
+  on_done proc(run, issue, outcome) {
     _ = gitea.remove_label(issue, "afkd/working")
     _ = gitea.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} by #{BOT}.")
     _ = gitea.close(issue)
   }
-  on_park proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
+  on_park proc(run, issue, outcome) {
     _ = gitea.comment(issue, "parked after #{duration.to_str(outcome.duration)}: waiting for a reply.")
   }
-  on_fail proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
+  on_fail proc(run, issue, outcome) {
     _ = gitea.remove_label(issue, "afkd/working")
     _ = gitea.unassign(issue)
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, issue: gitea.Issue) { task() }
+  on_run proc(run, issue) { task() }
 }
 
 reviews :: service(gitea.pr) {
@@ -105,15 +104,15 @@ reviews :: service(gitea.pr) {
   author_me true
   every     2m~4m
 
-  on_claim proc(pr: gitea.Pull_Request) { _ = gitea.pr_add_label(pr, "afkd/working") }
-  on_done proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) {
+  on_claim proc(pr) { _ = gitea.pr_add_label(pr, "afkd/working") }
+  on_done proc(run, pr, outcome) {
     _ = gitea.pr_remove_label(pr, "afkd/working")
     _ = gitea.pr_comment(pr, "Round done in #{duration.to_str(outcome.duration)}.")
   }
-  on_fail proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) { _ = gitea.pr_remove_label(pr, "afkd/working") }
+  on_fail proc(run, pr, outcome) { _ = gitea.pr_remove_label(pr, "afkd/working") }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, pr: gitea.Pull_Request) { task() }
+  on_run proc(run, pr) { task() }
 }
 ```
 
@@ -192,7 +191,6 @@ failed; an issue run to a finish is followed by the next check at once. A servic
 **one issue at a time, to completion**, and `max_attempts` bounds the per-issue retries.
 
 ```conf
-import "afkd"
 import "@afkd/gitea"
 
 widgets :: service(gitea) {
@@ -200,12 +198,12 @@ widgets :: service(gitea) {
   org      "acme"
   token    "REPLACE_ME"
 
-  on_claim proc(issue: gitea.Issue) { _ = gitea.assign_me(issue) }
-  on_done proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) { _ = gitea.close(issue) }
-  on_fail proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) { _ = gitea.unassign(issue) }
+  on_claim proc(issue) { _ = gitea.assign_me(issue) }
+  on_done proc(run, issue, outcome) { _ = gitea.close(issue) }
+  on_fail proc(run, issue, outcome) { _ = gitea.unassign(issue) }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, issue: gitea.Issue) {
+  on_run proc(run, issue) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -233,7 +231,6 @@ requirement remains:
   so nothing runs after the ask:
 
   ```conf
-  import "afkd"
   import "ai:claude"
   import "std:duration"
   import "std:fs"
@@ -250,13 +247,13 @@ requirement remains:
     repo     "acme/widgets"
     token    "REPLACE_ME"
 
-    on_park proc(run: afkd.Run, issue: gitea.Issue, outcome: afkd.Outcome) {
+    on_park proc(run, issue, outcome) {
       _ = gitea.comment(issue, "parked after #{duration.to_str(outcome.duration)} — waiting on you")
     }
 
     jail     unconfined
     work_dir "/srv/acme/widgets"
-    on_run proc(run: afkd.Run, issue: gitea.Issue) {
+    on_run proc(run, issue) {
       match ask fixer("fix the issue; run the gitea skill's ask action if unclear") {
         Ok(_) => { }
         Err(e) => fail(e.message)
@@ -294,7 +291,6 @@ unchanged — no comments are read at all outside the `afkd/awaiting-reply` re-a
 `[ "anyone" ]` is an explicit value, not the same as omitting it.
 
 ```conf
-import "afkd"
 import "@afkd/gitea"
 
 groom :: service(gitea) {
@@ -304,7 +300,7 @@ groom :: service(gitea) {
   discuss_with [ "alice", "bob" ]
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, issue: gitea.Issue) {
+  on_run proc(run, issue) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -319,7 +315,6 @@ last agent stops, and hands any new one to the agent **that is already working**
 turn in the same conversation. Nothing in the block asks for it:
 
 ```conf
-import "afkd"
 import "@afkd/gitea"
 
 widgets :: service(gitea) {
@@ -329,7 +324,7 @@ widgets :: service(gitea) {
   every    4m~6m
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, issue: gitea.Issue) {
+  on_run proc(run, issue) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -420,7 +415,6 @@ The comment watch works as for `service(gitea)`: afkd asks the plugin for the PR
 while a round runs, and the comments the brief was built from are never delivered again.
 
 ```conf
-import "afkd"
 import "@afkd/gitea"
 
 reviews :: service(gitea.pr) {
@@ -429,11 +423,11 @@ reviews :: service(gitea.pr) {
   token     "REPLACE_ME"
   author_me true
 
-  on_claim proc(pr: gitea.Pull_Request) { _ = gitea.pr_assign_me(pr) }
-  on_done proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome) { _ = gitea.pr_unassign(pr) }
+  on_claim proc(pr) { _ = gitea.pr_assign_me(pr) }
+  on_done proc(run, pr, outcome) { _ = gitea.pr_unassign(pr) }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, pr: gitea.Pull_Request) {
+  on_run proc(run, pr) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -443,10 +437,10 @@ reviews :: service(gitea.pr) {
 
 Both kinds' slots are code ([reference §10.3](https://afkd.sh/docs/reference/#103-slots)), each passed
 the run (all but `on_claim`, which runs before one exists), the claimed item, and after the
-run its outcome — by position, and a slot writes every one of them, in order, each with its
-type:
-`on_claim proc(issue: gitea.Issue)` on `service(gitea)`, and
-`on_done proc(run: afkd.Run, pr: gitea.Pull_Request, outcome: afkd.Outcome)` on `service(gitea.pr)`.
+run its outcome — by position, and a slot names every one of them, in order, and leaves its
+type to the kind:
+`on_claim proc(issue)` on `service(gitea)`, and
+`on_done proc(run, pr, outcome)` on `service(gitea.pr)`.
 
 | Slot       | Passed               | `service(gitea)`                   | `service(gitea.pr)`             |
 |------------|----------------------|------------------------------------|---------------------------------|

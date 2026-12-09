@@ -46,9 +46,10 @@ $ tools/pack-release board /tmp/afkd-release @afkd_cloud/board/target/release/af
 $ afk install /tmp/afkd-release/afkd_cloud-board
 ```
 
-The configs below are written in the afk language of **afkd 0.2.714 or newer**, which reads
-`env.get(…) ?? fail(…)` in a constant at load (0.2.694 was the first) and passes `run=run` to an
-action; an older afkd refuses the examples when they load.
+The configs below are written in the afk language of **afkd 0.2.875 or newer**, which lets a
+slot head leave its parameters' types to its kind, `on_done proc(run, b, card, outcome)`, and
+also reads `env.get(…) ?? fail(…)` in a constant at load and passes `run=run` to an action; an
+older afkd refuses the examples when they load.
 
 ## `service(afkd_board)`
 
@@ -59,7 +60,6 @@ journal. Its slots are passed the claimed card and the `afkd_board.Board` the se
 as a config does anywhere else:
 
 ```conf
-import "afkd"
 import "std:env"
 import "@afkd_cloud/board" as afkd_board
 
@@ -71,7 +71,7 @@ develop :: service(afkd_board) {
   every         1m
   max_attempts  2
 
-  on_claim proc(b: afkd_board.Board, card: afkd_board.Card) {
+  on_claim proc(b, card) {
     match afkd_board.card(b, card.number) {
       Ok(read) => {
         if read != card {
@@ -83,7 +83,7 @@ develop :: service(afkd_board) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, b: afkd_board.Board, card: afkd_board.Card) {
+  on_run proc(run, b, card) {
     match afkd_board.move_card(b, card, "In progress", at=Top, run=run) {
       Ok(_) => { }
       Err(e) => fail("afkd_board.move_card: #{e.message}")
@@ -91,21 +91,21 @@ develop :: service(afkd_board) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 
-  on_done proc(run: afkd.Run, b: afkd_board.Board, card: afkd_board.Card, outcome: afkd.Outcome) {
+  on_done proc(run, b, card, outcome) {
     match afkd_board.move_card(b, card, "In review", run=run) {
       Ok(_) => { }
       Err(e) => fail("afkd_board.move_card: #{e.message}")
     }
   }
 
-  on_park proc(run: afkd.Run, b: afkd_board.Board, card: afkd_board.Card, outcome: afkd.Outcome) {
+  on_park proc(run, b, card, outcome) {
     match afkd_board.create_comment(b, card, "parked: waiting for a reply", run=run) {
       Ok(_) => { }
       Err(e) => fail("afkd_board.create_comment: #{e.message}")
     }
   }
 
-  on_fail proc(run: afkd.Run, b: afkd_board.Board, card: afkd_board.Card, outcome: afkd.Outcome) {
+  on_fail proc(run, b, card, outcome) {
     match afkd_board.add_label(b, card, "blocked", run=run) {
       Ok(_) => { }
       Err(e) => fail("afkd_board.add_label: #{e.message}")
@@ -137,9 +137,14 @@ run's `outcome` last:
 
 | Slot | Passed |
 |------|--------|
-| `on_claim proc(b: afkd_board.Board, card: afkd_board.Card)` | once the card is claimed, before the run |
-| `on_run proc(run: afkd.Run, b: afkd_board.Board, card: afkd_board.Card)` | the run itself |
-| `on_done`, `on_park`, `on_fail` `proc(run: afkd.Run, b: afkd_board.Board, card: afkd_board.Card, outcome: afkd.Outcome)` | after a run that finished, parked or failed |
+| `on_claim proc(b, card)` | once the card is claimed, before the run |
+| `on_run proc(run, b, card)` | the run itself |
+| `on_done proc(run, b, card, outcome)` | after a run that finished |
+| `on_park proc(run, b, card, outcome)` | after a run that ended waiting on a human reply |
+| `on_fail proc(run, b, card, outcome)` | after a run that failed |
+
+`run` is an `afkd.Run`, `b` the `afkd_board.Board` the service's settings build, `card` an
+`afkd_board.Card` and `outcome` an `afkd.Outcome`.
 
 The claimed card is `==` the card `afkd_board.card` reads of the same number, since `==` compares the
 handle's key, `afkd_board:<board uuid>/<card uuid>`; the unit's `id` is the card's number. The
@@ -232,7 +237,6 @@ what it read, or `.err` with the reason it was refused. Nothing else is read: no
 service's settings, so it reads the same from any service's run.
 
 ```conf
-import "afkd"
 import "std:env"
 import "std:int"
 import "svc:interval"
@@ -244,7 +248,7 @@ standup :: service(interval) {
   every    1h
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     match afkd_board.cards(
       TRAIN,
       list=[ "Todo", "In progress" ],
@@ -388,7 +392,6 @@ its problem. A write left without a run, or given `nil`, sends none, and the boa
 change under the key's name. A write of a list takes no run.
 
 ```conf
-import "afkd"
 import "std:env"
 import "std:int"
 import "svc:interval"
@@ -400,7 +403,7 @@ triage :: service(interval) {
   every    1h
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     made := match afkd_board.create_card(
       TRAIN,
       "Todo",
@@ -472,7 +475,6 @@ a handle like a read's, so the same card written and read is `==` itself.
 Lists are written by name, and a list write takes no run:
 
 ```conf
-import "afkd"
 import "std:env"
 import "svc:interval"
 import "@afkd_cloud/board" as afkd_board
@@ -483,7 +485,7 @@ tidy :: service(interval) {
   every    1d
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     match afkd_board.create_list(TRAIN, "Review") {
       Ok(list) => {
         $ echo "made #{list.name} (#{list.id})"
@@ -508,7 +510,6 @@ Two keys are two boards, each an `afkd_board.Board` of its own. A card of one pa
 is refused, naming both. Each card's comments and its checklist's done items are read:
 
 ```conf
-import "afkd"
 import "std:env"
 import "svc:interval"
 import "@afkd_cloud/board" as afkd_board
@@ -520,7 +521,7 @@ digest :: service(interval) {
   every    1d
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     for b in [ TRAIN, OPS ] {
       match afkd_board.lists(b) {
         Ok(lists) => {
@@ -565,7 +566,6 @@ digest :: service(interval) {
 A handle read by two calls is `==` itself, since `==` compares the key:
 
 ```conf
-import "afkd"
 import "std:env"
 import "svc:interval"
 import "@afkd_cloud/board" as afkd_board
@@ -576,7 +576,7 @@ watch :: service(interval) {
   every    10m
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     lead := match afkd_board.card(TRAIN, 17) {
       Ok(card) => card
       Err(e) => fail("afkd_board.card: #{e.message}")
