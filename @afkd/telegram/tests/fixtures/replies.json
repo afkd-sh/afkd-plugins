@@ -815,5 +815,56 @@
   },
   "convertGiftToStars": {"ok": true, "result": true},
   "upgradeGift": {"ok": true, "result": true},
-  "transferGift": {"ok": true, "result": true}
+  "transferGift": {"ok": true, "result": true},
+  "getBusinessConnection": {
+    "ok": true,
+    "result": {
+      "id": "bc-1",
+      "user": {"id": 111111111, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "language_code": "sv"},
+      "user_chat_id": 111111111,
+      "date": 1794219000,
+      "rights": {
+        "can_reply": true,
+        "can_read_messages": true,
+        "can_delete_sent_messages": true,
+        "can_delete_all_messages": true,
+        "can_edit_name": true,
+        "can_edit_bio": true,
+        "can_edit_profile_photo": true,
+        "can_edit_username": true,
+        "can_change_gift_settings": true,
+        "can_view_gifts_and_stars": true,
+        "can_convert_gifts_to_stars": true,
+        "can_transfer_and_upgrade_gifts": true,
+        "can_transfer_stars": true,
+        "can_manage_stories": true
+      },
+      "is_enabled": true
+    }
+  },
+  "readBusinessMessage": {"ok": true, "result": true},
+  "deleteBusinessMessages": {"ok": true, "result": true},
+  "setBusinessAccountName": {"ok": true, "result": true},
+  "setBusinessAccountUsername": {"ok": true, "result": true},
+  "setBusinessAccountBio": {"ok": true, "result": true},
+  "setBusinessAccountProfilePhoto": {"ok": true, "result": true},
+  "removeBusinessAccountProfilePhoto": {"ok": true, "result": true},
+  "setBusinessAccountGiftSettings": {"ok": true, "result": true},
+  "getBusinessAccountStarBalance": {"ok": true, "result": {"amount": 1500, "nanostar_amount": 250000000}},
+  "transferBusinessAccountStars": {"ok": true, "result": true},
+  "getBusinessAccountGifts": {"ok": true, "result": {"total_count": 0, "gifts": []}},
+  "deleteBusinessAccountGift": {"ok": true, "result": true},
+  "postStory": {
+    "ok": true,
+    "result": {"chat": {"id": 111111111, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "type": "private"}, "id": 7}
+  },
+  "repostStory": {
+    "ok": true,
+    "result": {"chat": {"id": 111111111, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "type": "private"}, "id": 8}
+  },
+  "editStory": {
+    "ok": true,
+    "result": {"chat": {"id": 111111111, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "type": "private"}, "id": 7}
+  },
+  "deleteStory": {"ok": true, "result": true}
 }
