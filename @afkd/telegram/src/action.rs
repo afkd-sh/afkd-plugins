@@ -10,7 +10,9 @@
 //!   and its `base_url`.
 //! - **Each argument present** is turned back into the JSON Telegram takes
 //!   ([`crate::shape::unshape`]): an enum's member is Telegram's word, a struct is its fields
-//!   that are set, a list goes item by item. A parameter left out, or `nil`, is not sent.
+//!   that are set, a list goes item by item. A parameter left out, or `nil`, is not sent. It is
+//!   sent under Telegram's name for it, which is its own but for `ok`, which an action takes as
+//!   `is_ok` because afkd reserves the word.
 //! - **A file** goes as an upload when the parameter is a plain `InputFile`, always, and when it
 //!   is an `InputFile or String` and the argument is an absolute path; any other argument of
 //!   the latter is a file id or a URL and goes as the plain string it is. An upload is read
@@ -134,7 +136,7 @@ fn encode(action: &str, def: &Method, args: &Map<String, Value>) -> Result<Body,
                 ));
             };
             if kind == FileParam::Path || Path::new(path).is_absolute() {
-                files.push(upload(&param.name, path).map_err(refuse)?);
+                files.push(upload(&param.wire, path).map_err(refuse)?);
                 continue;
             }
         }
@@ -145,7 +147,7 @@ fn encode(action: &str, def: &Method, args: &Map<String, Value>) -> Result<Body,
             Ok(part)
         };
         let sent = unshape(&param.ty, value, &mut attach).map_err(refuse)?;
-        params.push((param.name.clone(), sent));
+        params.push((param.wire.clone(), sent));
     }
     if files.is_empty() {
         return Ok(Body::Json(Value::Object(params.into_iter().collect())));
@@ -526,6 +528,23 @@ mod tests {
             ("verify_chat", "verifyChat"),
             ("remove_user_verification", "removeUserVerification"),
             ("remove_chat_verification", "removeChatVerification"),
+            ("send_invoice", "sendInvoice"),
+            ("create_invoice_link", "createInvoiceLink"),
+            ("answer_shipping_query", "answerShippingQuery"),
+            ("answer_pre_checkout_query", "answerPreCheckoutQuery"),
+            ("get_my_star_balance", "getMyStarBalance"),
+            ("get_star_transactions", "getStarTransactions"),
+            ("refund_star_payment", "refundStarPayment"),
+            ("edit_user_star_subscription", "editUserStarSubscription"),
+            ("get_available_gifts", "getAvailableGifts"),
+            ("send_gift", "sendGift"),
+            ("gift_premium_subscription", "giftPremiumSubscription"),
+            ("get_user_gifts", "getUserGifts"),
+            ("get_chat_gifts", "getChatGifts"),
+            ("get_unique_gift", "getUniqueGift"),
+            ("convert_gift_to_stars", "convertGiftToStars"),
+            ("upgrade_gift", "upgradeGift"),
+            ("transfer_gift", "transferGift"),
             ("send_sticker", "sendSticker"),
             ("get_sticker_set", "getStickerSet"),
             ("get_custom_emoji_stickers", "getCustomEmojiStickers"),

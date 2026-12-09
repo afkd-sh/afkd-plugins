@@ -1,7 +1,4 @@
 getBusinessConnection
-getAvailableGifts
-sendGift
-giftPremiumSubscription
 readBusinessMessage
 deleteBusinessMessages
 setBusinessAccountName
@@ -13,12 +10,6 @@ setBusinessAccountGiftSettings
 getBusinessAccountStarBalance
 transferBusinessAccountStars
 getBusinessAccountGifts
-getUserGifts
-getChatGifts
-getUniqueGift
-convertGiftToStars
-upgradeGift
-transferGift
 deleteBusinessAccountGift
 postStory
 repostStory
@@ -26,14 +17,6 @@ editStory
 deleteStory
 sendRichMessage
 sendRichMessageDraft
-sendInvoice
-createInvoiceLink
-answerShippingQuery
-answerPreCheckoutQuery
-getMyStarBalance
-getStarTransactions
-refundStarPayment
-editUserStarSubscription
 setPassportDataErrors
 sendGame
 setGameScore

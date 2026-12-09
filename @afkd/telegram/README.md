@@ -519,7 +519,27 @@ every release that completes it:
   `bot-api-pending.txt` beside the page. Each release removes its methods from that list, and
   the last one deletes the file.
 
-**This release, 0.14.0,** makes the twenty methods for stickers, inline mode and web apps
+**This release, 0.15.0,** makes the seventeen methods for payments, Telegram Stars and gifts
+actions: `send_invoice`, `create_invoice_link`, `answer_shipping_query`,
+`answer_pre_checkout_query`, `get_my_star_balance`, `get_star_transactions`,
+`refund_star_payment`, `edit_user_star_subscription`, `get_available_gifts`, `send_gift`,
+`gift_premium_subscription`, `get_user_gifts`, `get_chat_gifts`, `get_unique_gift`,
+`convert_gift_to_stars`, `upgrade_gift` and `transfer_gift`. `send_invoice` gives the
+`Message`, `create_invoice_link` a `str`, `get_my_star_balance` the `StarAmount`,
+`get_star_transactions` the `StarTransactions`, `get_available_gifts` the `Gifts`,
+`get_user_gifts` and `get_chat_gifts` the `OwnedGifts` and `get_unique_gift` the `UniqueGift`;
+the other nine give nothing. So the rules gained one case, a parameter named for a word afkd
+reserves is taken under another name and sent under Telegram's: the `ok` of
+`answer_shipping_query` and `answer_pre_checkout_query` is `is_ok`. The `text_parse_mode` of
+`send_gift` and `gift_premium_subscription` is a `ParseMode`, and the `photo_url` of
+`send_invoice` and `create_invoice_link` is a plain `str`, a URL Telegram fetches and never a
+file, so a path there is not uploaded. The test fake holds the invoices a bot sent and the
+links it made, the shipping and pre-checkout queries it delivered, each answered once, the
+Stars the bot holds with the transactions and the payments behind them, the gifts a user, a
+chat or a business account owns, and the unique gifts a name stands for. The remaining
+methods are still pending.
+
+**0.14.0** made the twenty methods for stickers, inline mode and web apps
 actions: `send_sticker`, `get_sticker_set`, `get_custom_emoji_stickers`, `upload_sticker_file`,
 `create_new_sticker_set`, `add_sticker_to_set`, `set_sticker_position_in_set`,
 `delete_sticker_from_set`, `replace_sticker_in_set`, `set_sticker_emoji_list`,
@@ -544,7 +564,7 @@ id, such as the one `upload_sticker_file` gave, stays as it is. `sticker_type` o
 sticker sets the bot made (their owner, title, kind, thumbnail and stickers, each with its
 format, emoji, keywords and mask position), the files uploaded for them, the inline queries it
 delivered and the web app queries a test seeded, each answered once, and the messages and
-buttons prepared for a user. The remaining methods are still pending.
+buttons prepared for a user. The remaining methods were still pending.
 
 **0.13.0** made the twenty-four methods for the bot's own settings actions:
 `get_managed_bot_token`, `replace_managed_bot_token`, `get_managed_bot_access_settings`,
@@ -659,8 +679,10 @@ $ python3 -I tools/@afkd/telegram/gen-bot-api.py [--check | --methods]
 The rules, which the generator holds to:
 
 - **Names are Telegram's.** A struct is the type's name and a field the field's, as the
-  Bot API writes them. A field named for one of afkd's keywords, or not lower_snake, fails the
-  generator, naming it.
+  Bot API writes them. A field named for one of afkd's reserved words, or not lower_snake,
+  fails the generator, naming it. So does a method's parameter, but for `ok` of
+  `answer_shipping_query` and `answer_pre_checkout_query`, which an action takes as `is_ok`
+  and sends as Telegram's `ok` (`"wire": "ok"` in `src/bot_api.json`).
 - **Scalars.** `Integer` is `int`, `Float` `float`, `Boolean` and `True` `bool`, `String`
   `str`. `Integer or String` and `InputFile or String` are `str`, and so is a plain
   `InputFile`, which is no struct. `Array of X` is `list[X]`.
@@ -702,10 +724,11 @@ manifest, the binary, the skill and the licences, and nothing else.
 ## The actions
 
 Every action is one call any service makes from any slot, as the `telegram.Bot` it passes
-first. One hundred and fifty-four are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
-the plugin's own. After `bot`, a parameter is Telegram's, by Telegram's name and named-only
-(`chat_id="-1001234567890"`, `text="klart"`), the ones Telegram requires required; a chat is
-its id as a string, or `@channel` for a public channel.
+first. One hundred and seventy-one are Bot API methods, by
+[the rules above](#how-the-bot-api-maps), and one is the plugin's own. After `bot`, a
+parameter is Telegram's, by Telegram's name and named-only (`chat_id="-1001234567890"`,
+`text="klart"`), the ones Telegram requires required; a chat is its id as a string, or
+`@channel` for a public channel.
 
 | Action                | Method           | Gives back                           |
 |-----------------------|------------------|--------------------------------------|
@@ -863,6 +886,23 @@ its id as a string, or `@channel` for a public channel.
 | `answer_web_app_query` | `answerWebAppQuery` | `result[SentWebAppMessage, Error]` |
 | `save_prepared_inline_message` | `savePreparedInlineMessage` | `result[PreparedInlineMessage, Error]` |
 | `save_prepared_keyboard_button` | `savePreparedKeyboardButton` | `result[PreparedKeyboardButton, Error]` |
+| `send_invoice`        | `sendInvoice`    | `result[Message, Error]`             |
+| `create_invoice_link` | `createInvoiceLink` | `result[str, Error]`              |
+| `answer_shipping_query` | `answerShippingQuery` | `result[nil, Error]`          |
+| `answer_pre_checkout_query` | `answerPreCheckoutQuery` | `result[nil, Error]` |
+| `get_my_star_balance` | `getMyStarBalance` | `result[StarAmount, Error]`        |
+| `get_star_transactions` | `getStarTransactions` | `result[StarTransactions, Error]` |
+| `refund_star_payment` | `refundStarPayment` | `result[nil, Error]`              |
+| `edit_user_star_subscription` | `editUserStarSubscription` | `result[nil, Error]` |
+| `get_available_gifts` | `getAvailableGifts` | `result[Gifts, Error]`            |
+| `send_gift`           | `sendGift`       | `result[nil, Error]`                 |
+| `gift_premium_subscription` | `giftPremiumSubscription` | `result[nil, Error]`  |
+| `get_user_gifts`      | `getUserGifts`   | `result[OwnedGifts, Error]`          |
+| `get_chat_gifts`      | `getChatGifts`   | `result[OwnedGifts, Error]`          |
+| `get_unique_gift`     | `getUniqueGift`  | `result[UniqueGift, Error]`          |
+| `convert_gift_to_stars` | `convertGiftToStars` | `result[nil, Error]`           |
+| `upgrade_gift`        | `upgradeGift`    | `result[nil, Error]`                 |
+| `transfer_gift`       | `transferGift`   | `result[nil, Error]`                 |
 | `download_file`       | (the file's bytes) | `result[nil, Error]`               |
 
 - **The values are Telegram's.** `parse_mode` and `allowed_updates` are enums, written by
@@ -1061,6 +1101,46 @@ its id as a string, or `@channel` for a public channel.
   stores a `telegram.KeyboardButton` that has `request_users`, `request_chat` or
   `request_managed_bot` (any other is `BUTTON_TYPE_INVALID`) and gives the
   `PreparedKeyboardButton` with its `id`.
+- **Invoices and their queries.** `send_invoice` sends an invoice into a chat with its `title`,
+  `description`, `payload`, `currency` and `prices`, a `list[telegram.LabeledPrice]`, and gives
+  the `Message`; `create_invoice_link` takes the same and gives the link as a `str`. Their
+  optional parameters are Telegram's (`provider_token`, `max_tip_amount`,
+  `suggested_tip_amounts`, `provider_data`, `photo_url`, the `need_*` and `send_*_to_provider`
+  flags, `is_flexible`, a `reply_markup` whose first button is a `pay` button). The `photo_url`
+  is a URL, a `str` Telegram fetches, and never a file. An invoice in `XTR` (Telegram Stars)
+  takes a `provider_token` that is empty or left out and exactly one price, and the
+  `subscription_period` of a link, 2592000 seconds (30 days), makes it a subscription, for
+  Stars only. A service that lists `Shipping_Query` or `Pre_Checkout_Query` in
+  `allowed_updates` gets each as `update.shipping_query` or `update.pre_checkout_query`, and
+  answers it once, by its `id`:
+  `answer_shipping_query` with `is_ok=true` and its `shipping_options`, a
+  `list[telegram.ShippingOption]`, or `is_ok=false` and an `error_message`, and
+  `answer_pre_checkout_query` with `is_ok=true`, or `is_ok=false` and an `error_message`
+  (`is_ok` is Telegram's `ok`, which afkd reserves as a name, and is sent as `ok`). Both give
+  nothing; a second answer, or one too late, is Telegram's refusal as the error.
+- **Telegram Stars.** `get_my_star_balance` gives the `StarAmount` the bot holds, and
+  `get_star_transactions` the `StarTransactions`, from an `offset` and up to a `limit` of 100.
+  `refund_star_payment` refunds the payment of a `user_id` by its `telegram_payment_charge_id`
+  and gives nothing; a charge Telegram does not know is `CHARGE_ID_INVALID`, and one refunded
+  already `CHARGE_ALREADY_REFUNDED`. `edit_user_star_subscription` cancels, with
+  `is_canceled=true`, or re-enables a subscription of a user by its charge id, and gives
+  nothing.
+- **Gifts.** `get_available_gifts` gives the `Gifts` a bot may send. `send_gift` sends one by
+  its `gift_id` to a `user_id` or a `chat_id` (one of the two), paid in Stars from the bot's
+  balance, with a `text` of up to 128 characters in a `text_parse_mode` (a `ParseMode`) or
+  `text_entities`, and `pay_for_upgrade`; `gift_premium_subscription` gives a user Telegram
+  Premium for a `month_count` of 3, 6 or 12 at the `star_count` of that pair (1000, 1500 or
+  2500), with a `text` the same way. Both give nothing. `get_user_gifts` and
+  `get_chat_gifts` give the `OwnedGifts` of a user or a chat, filtered by `exclude_unlimited`,
+  `exclude_limited_upgradable`, `exclude_limited_non_upgradable`, `exclude_from_blockchain`
+  and `exclude_unique` (and, for a chat, `exclude_unsaved` and `exclude_saved`), sorted by
+  `sort_by_price` and read a page at a time by `offset`, a `str` the last page gave as its
+  `next_offset`, and a `limit` of up to 100; `get_unique_gift` gives the `UniqueGift` a `name`
+  stands for. A gift of a business account, named by its `business_connection_id` and
+  `owned_gift_id`, is turned into Stars by `convert_gift_to_stars` (a regular gift only),
+  upgraded to a unique one by `upgrade_gift` (with `keep_original_details` and the
+  `star_count` the upgrade costs) and moved to the chat `new_owner_chat_id` by `transfer_gift`
+  (a unique gift only, with its `star_count`); all three give nothing.
 - **`download_file(bot, file_path, to)`** writes the bytes a `File`'s `file_path` names, from
   `get_file`, to the absolute path `to`, whose directory must exist. Telegram hands a bot
   files of up to 20 MB, and refuses a larger one.
@@ -1238,6 +1318,49 @@ inline :: service(telegram) {
 }
 ```
 
+A service that answers each pre-checkout query of a purchase, and invoices the user who asked
+for it in Telegram Stars:
+
+```conf
+import "afkd"
+import "std:int"
+import "@afkd/telegram"
+
+shop :: service(telegram) {
+  token           "7712345678:AAHfiqksKZ8WmR2zSjiQ7_v4TMAKdiHm9T0"
+  chats           "111111111"
+  allowed_updates Message, Pre_Checkout_Query
+  work_dir        "/srv/acme/widgets"
+
+  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+    query := update.pre_checkout_query
+    if query != nil {
+      match telegram.answer_pre_checkout_query(bot, pre_checkout_query_id=query.id, is_ok=true) {
+        Ok() => { }
+        Err(e) => fail("telegram.answer_pre_checkout_query: #{e.message}")
+      }
+    }
+    message := update.message
+    if message != nil {
+      match telegram.send_invoice(
+        bot,
+        chat_id="#{int.to_str(message.chat.id)}",
+        title="Poster",
+        description="A poster of a drift",
+        payload="poster-1",
+        currency="XTR",
+        prices=[ telegram.LabeledPrice{ label: "Poster", amount: 50 } ],
+      ) {
+        Ok(invoice) => {
+          $ echo #{int.to_str(invoice.message_id)}
+        }
+        Err(e) => fail("telegram.send_invoice: #{e.message}")
+      }
+    }
+  }
+}
+```
+
 **Nothing is queued.** Every action is done at once or refused, and a Telegram out of reach
 is an error. A call Telegram refuses is an error that says `Telegram refused it (error_code
 400): Bad Request: chat not found`, its code and its description. A 429 is waited out while
@@ -1346,6 +1469,25 @@ the body the fake got (an `InputSticker`'s path as the part `file0`) and the val
 (nothing, the `Message`, the `StickerSet`, the `File`, the `SentWebAppMessage`, the
 `PreparedInlineMessage`, the `PreparedKeyboardButton`) and the state the fake holds
 afterwards, and checks one refusal of each kind.
+
+The fake holds payments, Telegram Stars and gifts too: the invoices a bot sent and the links
+it made; the shipping and pre-checkout queries a test delivers, each answered once; the Stars
+the bot holds, with the transactions that moved them and the payments behind them (the charge
+each refund names, and whether a subscription is canceled); the gifts a user or a chat owns,
+which share one list for a user and its private chat; the gifts of a business account, which
+a test seeds, and the Stars a conversion gives it; and the unique gifts a name stands for. It
+answers as Telegram does where Telegram refuses: an invoice in Stars with more than one price
+or a `provider_token` that is not empty, a `subscription_period` without Stars or other than
+30 days, a shipping query answered `ok` with no options or not `ok` with no message, a charge
+it does not hold (`CHARGE_ID_INVALID`) or has refunded (`CHARGE_ALREADY_REFUNDED`), a gift of
+none of the catalogue, a gift to a user and a chat at once, a Premium subscription of none of
+the three pairs, a Star balance too low to pay a gift or a subscription, a gift converted that
+is not regular or transferred that is not unique, a gift of a business account it does not
+hold, and a query answered already or too old. The wire suite calls each of the seventeen
+actions with its required parameters and every optional, holds the body the fake got and the
+value given back (nothing, the `Message`, the `str` link, the `StarAmount`, the
+`StarTransactions`, the `Gifts`, the `OwnedGifts`, the `UniqueGift`) and the state the fake
+holds afterwards, and checks one refusal of each kind.
 
 The fake holds a file to Telegram's `attach://` rule as well, for every method: a value
 `attach://file0` needs a part of that name in the form, a part nothing refers to is invalid,

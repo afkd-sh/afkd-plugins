@@ -1273,7 +1273,7 @@ BOT :: telegram.Bot{{ token: "{TOKEN}", base_url: "https://api.telegram.org" }}
 ops :: service(telegram) {{
   token        "{TOKEN}"
   chats        "-1001234567890", "111111111", "@ops_channel"
-  allowed_updates Message, Edited_Message, Channel_Post, Callback_Query, Message_Reaction, Poll_Answer, Chat_Member, Chat_Join_Request, Inline_Query
+  allowed_updates Message, Edited_Message, Channel_Post, Callback_Query, Message_Reaction, Poll_Answer, Chat_Member, Chat_Join_Request, Inline_Query, Shipping_Query, Pre_Checkout_Query
   base_url     "https://api.telegram.org"
   every        5s
   max_attempts 2
@@ -2920,6 +2920,231 @@ ops :: service(telegram) {{
           $ echo #{{prepared.id}}
         }}
         Err(e) => fail("telegram.save_prepared_keyboard_button: #{{e.message}}")
+      }}
+      match telegram.send_invoice(
+        BOT,
+        chat_id=chat,
+        title="Poster",
+        description="A poster of a drift",
+        payload="poster-1",
+        currency="EUR",
+        prices=[ telegram.LabeledPrice{{ label: "Poster", amount: 500 }}, telegram.LabeledPrice{{ label: "Tax", amount: 125 }} ],
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        provider_token="381764678:TEST:1234",
+        max_tip_amount=500,
+        suggested_tip_amounts=[ 100, 300, 500 ],
+        start_parameter="poster",
+        provider_data="{{\"receipt\":1}}",
+        photo_url="https://example.com/poster.jpg",
+        photo_size=20480,
+        photo_width=640,
+        photo_height=480,
+        need_name=true,
+        need_phone_number=true,
+        need_email=true,
+        need_shipping_address=true,
+        send_phone_number_to_provider=false,
+        send_email_to_provider=true,
+        is_flexible=true,
+        disable_notification=true,
+        protect_content=true,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Pay", pay: true }} ] ],
+        }},
+      ) {{
+        Ok(invoiced) => {{
+          $ echo #{{int.to_str(invoiced.message_id)}}
+        }}
+        Err(e) => fail("telegram.send_invoice: #{{e.message}}")
+      }}
+      match telegram.create_invoice_link(
+        BOT,
+        business_connection_id="bc-1",
+        title="Pass",
+        description="A month of drifting",
+        payload="pass-1",
+        currency="XTR",
+        prices=[ telegram.LabeledPrice{{ label: "Pass", amount: 100 }} ],
+        subscription_period=2592000,
+        provider_token="",
+        max_tip_amount=0,
+        suggested_tip_amounts=[],
+        provider_data="{{}}",
+        photo_url="https://example.com/pass.jpg",
+        photo_size=4096,
+        photo_width=320,
+        photo_height=240,
+        need_name=true,
+        need_phone_number=false,
+        need_email=true,
+        need_shipping_address=false,
+        send_phone_number_to_provider=false,
+        send_email_to_provider=false,
+        is_flexible=false,
+      ) {{
+        Ok(link) => {{
+          $ echo #{{link}}
+        }}
+        Err(e) => fail("telegram.create_invoice_link: #{{e.message}}")
+      }}
+      match telegram.answer_shipping_query(
+        BOT,
+        shipping_query_id="2260918473510284761",
+        is_ok=true,
+        shipping_options=[
+          telegram.ShippingOption{{
+            id: "post",
+            title: "Post",
+            prices: [ telegram.LabeledPrice{{ label: "Postage", amount: 500 }} ],
+          }},
+        ],
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.answer_shipping_query: #{{e.message}}")
+      }}
+      match telegram.answer_shipping_query(BOT, shipping_query_id="2260918473510284762", is_ok=false, error_message="We do not ship there") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.answer_shipping_query: #{{e.message}}")
+      }}
+      match telegram.answer_pre_checkout_query(BOT, pre_checkout_query_id="pq-1", is_ok=true) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.answer_pre_checkout_query: #{{e.message}}")
+      }}
+      match telegram.answer_pre_checkout_query(BOT, pre_checkout_query_id="pq-2", is_ok=false, error_message="Sold out") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.answer_pre_checkout_query: #{{e.message}}")
+      }}
+      match telegram.get_my_star_balance(BOT) {{
+        Ok(balance) => {{
+          $ echo #{{int.to_str(balance.amount)}}
+        }}
+        Err(e) => fail("telegram.get_my_star_balance: #{{e.message}}")
+      }}
+      match telegram.get_star_transactions(BOT, offset=0, limit=10) {{
+        Ok(history) => {{
+          for transaction in history.transactions {{
+            $ echo #{{transaction.id}} #{{int.to_str(transaction.amount)}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_star_transactions: #{{e.message}}")
+      }}
+      match telegram.refund_star_payment(BOT, user_id=111111111, telegram_payment_charge_id="ch-1") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.refund_star_payment: #{{e.message}}")
+      }}
+      match telegram.edit_user_star_subscription(BOT, user_id=111111111, telegram_payment_charge_id="sub-1", is_canceled=true) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.edit_user_star_subscription: #{{e.message}}")
+      }}
+      match telegram.get_available_gifts(BOT) {{
+        Ok(available) => {{
+          for gift in available.gifts {{
+            $ echo #{{gift.id}} #{{int.to_str(gift.star_count)}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_available_gifts: #{{e.message}}")
+      }}
+      match telegram.send_gift(
+        BOT,
+        user_id=111111111,
+        gift_id="5170145012310081615",
+        pay_for_upgrade=true,
+        text="<b>Thanks</b>!",
+        text_parse_mode=Html,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.send_gift: #{{e.message}}")
+      }}
+      match telegram.send_gift(
+        BOT,
+        chat_id=chat,
+        gift_id="5168103777563050263",
+        text="Bold!",
+        text_entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 4 }} ],
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.send_gift: #{{e.message}}")
+      }}
+      match telegram.gift_premium_subscription(
+        BOT,
+        user_id=111111111,
+        month_count=3,
+        star_count=1000,
+        text="<i>Enjoy</i>",
+        text_parse_mode=Html,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.gift_premium_subscription: #{{e.message}}")
+      }}
+      match telegram.gift_premium_subscription(
+        BOT,
+        user_id=111111111,
+        month_count=12,
+        star_count=2500,
+        text="Enjoy",
+        text_entities=[ telegram.MessageEntity{{ type: Italic, offset: 0, length: 5 }} ],
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.gift_premium_subscription: #{{e.message}}")
+      }}
+      match telegram.get_user_gifts(
+        BOT,
+        user_id=111111111,
+        exclude_unlimited=true,
+        exclude_limited_upgradable=false,
+        exclude_limited_non_upgradable=false,
+        exclude_from_blockchain=true,
+        exclude_unique=true,
+        sort_by_price=true,
+        offset="0",
+        limit=10,
+      ) {{
+        Ok(owned) => {{
+          $ echo #{{int.to_str(owned.total_count)}} #{{owned.next_offset ?? ""}}
+        }}
+        Err(e) => fail("telegram.get_user_gifts: #{{e.message}}")
+      }}
+      match telegram.get_chat_gifts(
+        BOT,
+        chat_id=chat,
+        exclude_unsaved=false,
+        exclude_saved=false,
+        exclude_unlimited=true,
+        exclude_limited_upgradable=false,
+        exclude_limited_non_upgradable=true,
+        exclude_from_blockchain=true,
+        exclude_unique=true,
+        sort_by_price=true,
+        offset="",
+        limit=5,
+      ) {{
+        Ok(owned) => {{
+          $ echo #{{int.to_str(owned.total_count)}} #{{owned.next_offset ?? ""}}
+        }}
+        Err(e) => fail("telegram.get_chat_gifts: #{{e.message}}")
+      }}
+      match telegram.get_unique_gift(BOT, name="PlushPepe-1") {{
+        Ok(unique) => {{
+          $ echo #{{unique.name}} #{{unique.base_name}} #{{int.to_str(unique.number)}}
+        }}
+        Err(e) => fail("telegram.get_unique_gift: #{{e.message}}")
+      }}
+      match telegram.convert_gift_to_stars(BOT, business_connection_id="bc-1", owned_gift_id="regular") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.convert_gift_to_stars: #{{e.message}}")
+      }}
+      match telegram.upgrade_gift(BOT, business_connection_id="bc-1", owned_gift_id="regular_two", keep_original_details=true, star_count=100) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.upgrade_gift: #{{e.message}}")
+      }}
+      match telegram.transfer_gift(BOT, business_connection_id="bc-1", owned_gift_id="unique", new_owner_chat_id=111111111, star_count=25) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.transfer_gift: #{{e.message}}")
       }}
       match telegram.get_me(BOT) {{
         Ok(me) => {{
