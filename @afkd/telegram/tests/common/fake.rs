@@ -150,6 +150,43 @@
 //! the bot has met and hold what they were given ([`FakeTelegram::prepared_message`],
 //! [`FakeTelegram::prepared_button`]).
 //!
+//! **Payments, Telegram Stars and gifts are held.** `sendInvoice` sends a message holding its
+//! `Invoice` (the sum of its prices as `total_amount`), kept and answered as any send is, with its
+//! `reply_parameters` and `reply_markup`; `createInvoiceLink` mints a link and holds what it was
+//! made with ([`FakeTelegram::invoice_link`]). The fake issues the id of every `shipping_query`
+//! and `pre_checkout_query` it delivers, and `answerShippingQuery` and `answerPreCheckoutQuery`
+//! answer each once and record it ([`FakeTelegram::shipping_answer`],
+//! [`pre_checkout_answer`](FakeTelegram::pre_checkout_answer)). The bot's Stars are a balance and a
+//! list of transactions ([`FakeTelegram::star_balance`], [`FakeTelegram::star_transactions`]) that
+//! [`FakeTelegram::seed_star_payment`] grows with a payment of a user, which `getMyStarBalance` and
+//! `getStarTransactions` (`offset`, `limit`) read, `refundStarPayment` refunds once and
+//! `editUserStarSubscription` cancels or re-enables on a subscription
+//! ([`FakeTelegram::star_payment`]). The gifts `getAvailableGifts` lists are the recorded
+//! catalogue; `sendGift` takes exactly one of `user_id` and `chat_id` and a gift of it, pays its
+//! `star_count` (and its `upgrade_star_count` with `pay_for_upgrade`) from the balance and gives
+//! the receiver the gift ([`FakeTelegram::gifts`]), `giftPremiumSubscription` pays one of the three
+//! months and Stars pairs and records it ([`FakeTelegram::premium_gifts`]), and `getUserGifts` and
+//! `getChatGifts` read what a user or a chat owns, newest first, by the `exclude_*` filters,
+//! `sort_by_price`, `offset` and `limit`. Unique gifts are seeded by name
+//! ([`FakeTelegram::seed_unique_gift`]) for `getUniqueGift`; a business account's gifts are seeded
+//! under its connection ([`FakeTelegram::seed_business_gift`]), and `convertGiftToStars` (a regular
+//! gift, which leaves the account for its Stars), `upgradeGift` (a regular gift, which becomes a
+//! unique one) and `transferGift` (a unique gift, which goes to a chat) change them. Telegram
+//! refuses an invoice in Stars with more than one price or a `provider_token` that is not empty, a
+//! `subscription_period` other than 2592000 or without Stars, a query not issued or answered
+//! already (`query_too_old`), a shipping query answered `ok` without `shipping_options` or not
+//! `ok` without an `error_message` (as is a pre-checkout query), a charge the bot does not hold
+//! (`CHARGE_ID_INVALID`) or has refunded (`CHARGE_ALREADY_REFUNDED`), a gift not of the catalogue,
+//! a balance too low (`BALANCE_TOO_LOW`), neither or both of `user_id` and `chat_id`, a months and
+//! Stars pair that is not one of the three, a unique gift of a name it does not hold, a gift the
+//! business account does not own, converting or upgrading a unique gift and transferring a
+//! regular one. The page gives no error text, so these sentences are the fake's own reading of
+//! Telegram's. The fake records as invalid an invoice not held to the page's sizes and shapes (a
+//! title over 32 characters, prices that are no `LabeledPrice`s, more than 4 suggested tips, or
+//! one over `max_tip_amount`), a gift text over 128 characters, and a `limit` outside 1 to 100.
+//! The Stars of a business account are not held beyond what conversions give it, so a paid upgrade
+//! or transfer takes none.
+//!
 //! **`attach://` is general, for every method.** A file Telegram takes inside a JSON
 //! parameter (an item of a media group, an option of a poll) is a multipart part the JSON
 //! refers to as `attach://<name>`. The fake reads every parameter, a form field's JSON text
@@ -882,7 +919,143 @@ const METHODS: &[Method] = &[
         ]],
     ),
     ("savePreparedKeyboardButton", &["user_id", "button"], &[]),
+    (
+        "sendInvoice",
+        &[
+            "chat_id",
+            "title",
+            "description",
+            "payload",
+            "currency",
+            "prices",
+        ],
+        &[
+            &["message_thread_id", "direct_messages_topic_id"],
+            INVOICE,
+            SEND_TAIL,
+        ],
+    ),
+    (
+        "createInvoiceLink",
+        &["title", "description", "payload", "currency", "prices"],
+        &[&["business_connection_id", "subscription_period"], INVOICE],
+    ),
+    (
+        "answerShippingQuery",
+        &["shipping_query_id", "ok"],
+        &[&["shipping_options", "error_message"]],
+    ),
+    (
+        "answerPreCheckoutQuery",
+        &["pre_checkout_query_id", "ok"],
+        &[&["error_message"]],
+    ),
+    ("getMyStarBalance", &[], &[]),
+    ("getStarTransactions", &[], &[&["offset", "limit"]]),
+    (
+        "refundStarPayment",
+        &["user_id", "telegram_payment_charge_id"],
+        &[],
+    ),
+    (
+        "editUserStarSubscription",
+        &["user_id", "telegram_payment_charge_id", "is_canceled"],
+        &[],
+    ),
+    ("getAvailableGifts", &[], &[]),
+    (
+        "sendGift",
+        &["gift_id"],
+        &[&[
+            "user_id",
+            "chat_id",
+            "pay_for_upgrade",
+            "text",
+            "text_parse_mode",
+            "text_entities",
+        ]],
+    ),
+    (
+        "giftPremiumSubscription",
+        &["user_id", "month_count", "star_count"],
+        &[&["text", "text_parse_mode", "text_entities"]],
+    ),
+    ("getUserGifts", &["user_id"], &[GIFT_FILTERS]),
+    (
+        "getChatGifts",
+        &["chat_id"],
+        &[&["exclude_unsaved", "exclude_saved"], GIFT_FILTERS],
+    ),
+    ("getUniqueGift", &["name"], &[]),
+    (
+        "convertGiftToStars",
+        &["business_connection_id", "owned_gift_id"],
+        &[],
+    ),
+    (
+        "upgradeGift",
+        &["business_connection_id", "owned_gift_id"],
+        &[&["keep_original_details", "star_count"]],
+    ),
+    (
+        "transferGift",
+        &[
+            "business_connection_id",
+            "owned_gift_id",
+            "new_owner_chat_id",
+        ],
+        &[&["star_count"]],
+    ),
 ];
+
+/// What `sendInvoice` and `createInvoiceLink` both take besides what they require, in the order
+/// the page lists it.
+const INVOICE: &[&str] = &[
+    "provider_token",
+    "max_tip_amount",
+    "suggested_tip_amounts",
+    "start_parameter",
+    "provider_data",
+    "photo_url",
+    "photo_size",
+    "photo_width",
+    "photo_height",
+    "need_name",
+    "need_phone_number",
+    "need_email",
+    "need_shipping_address",
+    "send_phone_number_to_provider",
+    "send_email_to_provider",
+    "is_flexible",
+];
+
+/// What `getUserGifts` and `getChatGifts` both filter and page by.
+const GIFT_FILTERS: &[&str] = &[
+    "exclude_unlimited",
+    "exclude_limited_upgradable",
+    "exclude_limited_non_upgradable",
+    "exclude_from_blockchain",
+    "exclude_unique",
+    "sort_by_price",
+    "offset",
+    "limit",
+];
+
+/// The currency of Telegram Stars, the one an invoice in Stars is written in.
+const STARS: &str = "XTR";
+
+/// The Telegram Premium subscriptions a bot may gift, as (months, Stars).
+const PREMIUM_PAIRS: &[(i64, i64)] = &[(3, 1000), (6, 1500), (12, 2500)];
+
+/// The most a gift or a Star transaction list takes in one request.
+const MAX_PAGE: i64 = 100;
+
+/// The longest a text shown with a gift is, in characters, and the longest an invoice's title,
+/// its description and its payload are.
+const MAX_GIFT_TEXT: usize = 128;
+const MAX_INVOICE_TITLE: usize = 32;
+const MAX_INVOICE_DESCRIPTION: usize = 255;
+const MAX_INVOICE_PAYLOAD: usize = 128;
 
 /// The most results one `answerInlineQuery` takes, the most stickers one `createNewStickerSet`
 /// takes, the most emoji and keywords of a sticker, the most custom emoji ids one
@@ -1245,6 +1418,15 @@ pub fn recorded(chat: i64, id: i64) -> Value {
         .unwrap_or_else(|| panic!("no recorded message {id} in chat {chat}"))
 }
 
+/// The `Gift`s of the recorded `getAvailableGifts`, the catalogue the fake sends from.
+pub fn recorded_gifts() -> Vec<Value> {
+    let replies: Value = serde_json::from_str(REPLIES).expect("replies.json parses");
+    replies["getAvailableGifts"]["result"]["gifts"]
+        .as_array()
+        .cloned()
+        .expect("recorded gifts")
+}
+
 /// The 73 emoji a bot may react with.
 pub fn reaction_emoji() -> Vec<String> {
     serde_json::from_str(REACTION_EMOJI).expect("reaction_emoji.json parses")
@@ -1455,6 +1637,17 @@ pub struct StickerSet {
     pub stickers: Vec<SetSticker>,
 }
 
+/// A payment in Telegram Stars the bot received: who paid, how much, whether it is a subscription
+/// (and then whether the bot canceled its extension), and whether it was refunded.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StarPayment {
+    pub user: i64,
+    pub amount: i64,
+    pub subscription: bool,
+    pub is_canceled: bool,
+    pub refunded: bool,
+}
+
 /// A join request query the fake issued: whose request it is, the answer once the bot gave it
 /// (the parameters of `answerChatJoinRequestQuery`), and the Mini App shown for it.
 #[derive(Debug, Clone)]
@@ -1544,6 +1737,28 @@ struct Store {
     /// The keyboard buttons `savePreparedKeyboardButton` stored, by id: the parameters it came
     /// with.
     prepared_buttons: HashMap<String, Value>,
+    /// The invoice links `createInvoiceLink` minted, by link: the parameters it came with.
+    invoice_links: HashMap<String, Value>,
+    /// The shipping queries the fake issued, by id.
+    shipping_queries: HashMap<String, Query>,
+    /// The pre-checkout queries the fake issued, by id.
+    pre_checkout_queries: HashMap<String, Query>,
+    /// The bot's balance in Telegram Stars.
+    stars: i64,
+    /// The bot's Star transactions as `StarTransaction`s, oldest first.
+    star_transactions: Vec<Value>,
+    /// The payments the bot received in Stars, by `telegram_payment_charge_id`.
+    star_payments: HashMap<String, StarPayment>,
+    /// The `OwnedGift`s of a user or a chat, by its id, oldest first.
+    gifts: HashMap<i64, Vec<Value>>,
+    /// The `OwnedGift`s of a business account, by its `business_connection_id`, oldest first.
+    business_gifts: HashMap<String, Vec<Value>>,
+    /// The Stars the business accounts got by converting gifts, by `business_connection_id`.
+    business_stars: HashMap<String, i64>,
+    /// The unique gifts, by their unique name.
+    unique_gifts: HashMap<String, Value>,
+    /// The Telegram Premium subscriptions the bot gifted: the parameters each came with.
+    premium_gifts: Vec<Value>,
     /// The pending updates, oldest first: the update's id, its kind (the `Update` field it is
     /// sent in) and its object.
     pending: Vec<(i64, String, Value)>,
@@ -1856,6 +2071,16 @@ impl FakeTelegram {
                     s.inline_queries.insert(id.to_string(), query);
                 }
             }
+            "shipping_query" => {
+                if let Some(id) = object["id"].as_str().filter(|i| !i.is_empty()) {
+                    s.shipping_queries.insert(id.to_string(), query);
+                }
+            }
+            "pre_checkout_query" => {
+                if let Some(id) = object["id"].as_str().filter(|i| !i.is_empty()) {
+                    s.pre_checkout_queries.insert(id.to_string(), query);
+                }
+            }
             "chat_join_request" => {
                 let chat = object["chat"]["id"].as_i64();
                 if let (Some(chat), Some(user)) = (chat, object["from"]["id"].as_i64()) {
@@ -2161,6 +2386,148 @@ impl FakeTelegram {
     /// came with and `button` read as JSON.
     pub fn prepared_button(&self, id: &str) -> Option<Value> {
         lock(&self.store).prepared_buttons.get(id).cloned()
+    }
+
+    /// The parameters the invoice link `link` was created with, `prices` and
+    /// `suggested_tip_amounts` read as JSON; `None` for a link the fake did not mint.
+    pub fn invoice_link(&self, link: &str) -> Option<Value> {
+        lock(&self.store).invoice_links.get(link).cloned()
+    }
+
+    /// The answer the bot gave the shipping query `id`, as the parameters of its
+    /// `answerShippingQuery` with `shipping_options` read as JSON; `None` while it is unanswered
+    /// or if the fake issued no such id.
+    pub fn shipping_answer(&self, id: &str) -> Option<Value> {
+        lock(&self.store)
+            .shipping_queries
+            .get(id)
+            .and_then(|q| q.answer.clone())
+    }
+
+    /// The answer the bot gave the pre-checkout query `id`, as the parameters of its
+    /// `answerPreCheckoutQuery`.
+    pub fn pre_checkout_answer(&self, id: &str) -> Option<Value> {
+        lock(&self.store)
+            .pre_checkout_queries
+            .get(id)
+            .and_then(|q| q.answer.clone())
+    }
+
+    /// The bot received a payment in Stars of `amount` from `user` (who becomes known), under the
+    /// charge `charge_id`: the bot's balance grows by it and a transaction of it is held. With
+    /// `subscription`, the payment is the first of a subscription of 30 days.
+    pub fn seed_star_payment(&self, user: i64, charge_id: &str, amount: i64, subscription: bool) {
+        let mut s = lock(&self.store);
+        let who = s
+            .users
+            .entry(user)
+            .or_insert_with(
+                || json!({"id": user, "is_bot": false, "first_name": format!("User {user}")}),
+            )
+            .clone();
+        let mut source = json!({"type": "user", "transaction_type": "invoice_payment",
+                                "user": who, "invoice_payload": "seeded"});
+        if subscription {
+            source["subscription_period"] = json!(SUBSCRIPTION_PERIOD);
+        }
+        s.stars += amount;
+        s.star_transactions
+            .push(json!({"id": charge_id, "amount": amount, "date": now_secs(), "source": source}));
+        s.star_payments.insert(
+            charge_id.to_string(),
+            StarPayment {
+                user,
+                amount,
+                subscription,
+                is_canceled: false,
+                refunded: false,
+            },
+        );
+    }
+
+    /// The bot's balance in Telegram Stars now.
+    pub fn star_balance(&self) -> i64 {
+        lock(&self.store).stars
+    }
+
+    /// The bot's Star transactions as `StarTransaction`s, oldest first.
+    pub fn star_transactions(&self) -> Vec<Value> {
+        lock(&self.store).star_transactions.clone()
+    }
+
+    /// The payment in Stars the bot received under `charge_id`, as the fake holds it now.
+    pub fn star_payment(&self, charge_id: &str) -> Option<StarPayment> {
+        lock(&self.store).star_payments.get(charge_id).cloned()
+    }
+
+    /// The gifts the user or chat `owner` owns, as `OwnedGift`s, oldest first.
+    pub fn gifts(&self, owner: i64) -> Vec<Value> {
+        lock(&self.store)
+            .gifts
+            .get(&owner)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The Telegram Premium subscriptions the bot gifted, each as the parameters it came with.
+    pub fn premium_gifts(&self) -> Vec<Value> {
+        lock(&self.store).premium_gifts.clone()
+    }
+
+    /// The unique gift of `name`, as `getUniqueGift` gives it.
+    pub fn unique_gift(&self, name: &str) -> Option<Value> {
+        lock(&self.store).unique_gifts.get(name).cloned()
+    }
+
+    /// A unique gift of `name`, upgraded from the regular gift `base_name`, numbered `number` among
+    /// those: held for `getUniqueGift` to read, and given back as the `UniqueGift` it is.
+    pub fn seed_unique_gift(&self, name: &str, base_name: &str, number: i64) -> Value {
+        let mut s = lock(&self.store);
+        let gift = unique_of(&s, name, base_name, number, "");
+        s.unique_gifts.insert(name.to_string(), gift.clone());
+        gift
+    }
+
+    /// The business account of `business_connection_id` owns `gift`, an `OwnedGift` that is held
+    /// under the `owned_gift_id` given, which the account's methods name it by. A unique gift
+    /// it owns is held for `getUniqueGift` too.
+    pub fn seed_business_gift(
+        &self,
+        business_connection_id: &str,
+        owned_gift_id: &str,
+        mut gift: Value,
+    ) {
+        gift["owned_gift_id"] = json!(owned_gift_id);
+        let mut s = lock(&self.store);
+        if gift["type"] == "unique" {
+            if let Some(name) = gift["gift"]["name"].as_str() {
+                s.unique_gifts
+                    .entry(name.to_string())
+                    .or_insert_with(|| gift["gift"].clone());
+            }
+        }
+        s.business_gifts
+            .entry(business_connection_id.to_string())
+            .or_default()
+            .push(gift);
+    }
+
+    /// The gifts the business account of `business_connection_id` owns, oldest first.
+    pub fn business_gifts(&self, business_connection_id: &str) -> Vec<Value> {
+        lock(&self.store)
+            .business_gifts
+            .get(business_connection_id)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The Stars the business account of `business_connection_id` got by converting gifts.
+    pub fn business_stars(&self, business_connection_id: &str) -> i64 {
+        lock(&self.store)
+            .business_stars
+            .get(business_connection_id)
+            .copied()
+            .unwrap_or_default()
     }
 
     /// The ephemeral message of `id` that `receiver` has in `chat`, as the fake holds it now.
@@ -2916,6 +3283,21 @@ fn dispatch(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFi
         "answerWebAppQuery" => answer_query(s, method, p),
         "savePreparedInlineMessage" => save_prepared(s, p),
         "savePreparedKeyboardButton" => save_prepared_button(s, p),
+        "sendInvoice" => send_invoice(s, p),
+        "createInvoiceLink" => create_invoice_link(s, p),
+        "answerShippingQuery" | "answerPreCheckoutQuery" => answer_payment_query(s, method, p),
+        "getMyStarBalance" => get_my_star_balance(s),
+        "getStarTransactions" => get_star_transactions(s, p),
+        "refundStarPayment" => refund_star_payment(s, p),
+        "editUserStarSubscription" => edit_user_star_subscription(s, p),
+        "getAvailableGifts" => Ok(s.template(method)),
+        "sendGift" => send_gift(s, p),
+        "giftPremiumSubscription" => gift_premium_subscription(s, p),
+        "getUserGifts" | "getChatGifts" => owned_gifts(s, method, p),
+        "getUniqueGift" => get_unique_gift(s, p),
+        "convertGiftToStars" => convert_gift_to_stars(s, p),
+        "upgradeGift" => upgrade_gift(s, p),
+        "transferGift" => transfer_gift(s, p),
         _ => send_file(s, method, p, files),
     }
 }
@@ -5630,12 +6012,15 @@ fn answer_query(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome 
         "answerWidgetQuery" => "widget_query_id",
         "answerInlineQuery" => "inline_query_id",
         "answerWebAppQuery" => "web_app_query_id",
+        "answerShippingQuery" => "shipping_query_id",
+        "answerPreCheckoutQuery" => "pre_checkout_query_id",
         _ => "guest_query_id",
     };
     let sends = matches!(method, "answerGuestQuery" | "answerWebAppQuery");
     let json_keys: &[&str] = match method {
         "answerGuestQuery" | "answerWebAppQuery" => &["result"],
         "answerInlineQuery" => &["results", "button"],
+        "answerShippingQuery" => &["shipping_options"],
         _ => &[],
     };
     let id = p.get(field).and_then(text).unwrap_or_default();
@@ -5650,6 +6035,8 @@ fn answer_query(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome 
         "answerWidgetQuery" => &mut s.widget_queries,
         "answerInlineQuery" => &mut s.inline_queries,
         "answerWebAppQuery" => &mut s.web_app_queries,
+        "answerShippingQuery" => &mut s.shipping_queries,
+        "answerPreCheckoutQuery" => &mut s.pre_checkout_queries,
         _ => &mut s.guest_queries,
     };
     match queries.get_mut(&id) {
@@ -6210,6 +6597,532 @@ fn get_custom_emoji_stickers(s: &mut Store, p: &Map<String, Value>) -> Outcome {
         }
     }
     Ok(Value::Array(found))
+}
+
+/// An invoice's parameters held to the page: a title of 1 to 32 characters, a description of 1 to
+/// 255, a payload of 1 to 128 bytes, a three-letter currency, a list of `LabeledPrice`s, at most 4
+/// suggested tips in strictly increasing order within `max_tip_amount`, and a business connection
+/// only for Stars are recorded as invalid when not so. Telegram's own refusals follow: an invoice
+/// in Stars with more than one price or with a `provider_token` that is not empty, and a
+/// `subscription_period` without Stars or other than 30 days. Gives the total of the prices.
+fn invoice_total(s: &mut Store, method: &str, p: &Map<String, Value>) -> Result<i64, Answer> {
+    let within = |name: &str, most: usize, bytes: bool| {
+        p.get(name).and_then(Value::as_str).is_some_and(|v| {
+            let size = if bytes { v.len() } else { v.chars().count() };
+            (1..=most).contains(&size)
+        })
+    };
+    for (name, most, bytes) in [
+        ("title", MAX_INVOICE_TITLE, false),
+        ("description", MAX_INVOICE_DESCRIPTION, false),
+        ("payload", MAX_INVOICE_PAYLOAD, true),
+    ] {
+        if !within(name, most, bytes) {
+            let unit = if bytes { "bytes" } else { "characters" };
+            return Err(s.malformed(method, &format!("{name} is not 1-{most} {unit}")));
+        }
+    }
+    let currency = text(&p["currency"]).unwrap_or_default();
+    if currency.len() != 3 || !currency.chars().all(|c| c.is_ascii_uppercase()) {
+        return Err(s.malformed(method, "currency is not a three-letter code"));
+    }
+    let prices = structured(&p["prices"]);
+    let mut total = 0;
+    let items = prices.as_array().map(Vec::as_slice).unwrap_or_default();
+    for item in items {
+        match (item["label"].as_str(), item["amount"].as_i64()) {
+            (Some(label), Some(amount)) if !label.is_empty() => total += amount,
+            _ => return Err(s.malformed(method, "prices holds an item that is no LabeledPrice")),
+        }
+    }
+    if items.is_empty() {
+        return Err(s.malformed(method, "prices is not a non-empty list of LabeledPrice"));
+    }
+    if let Some(tips) = p.get("suggested_tip_amounts") {
+        let amounts: Option<Vec<i64>> = structured(tips)
+            .as_array()
+            .and_then(|a| a.iter().map(Value::as_i64).collect());
+        let max = p.get("max_tip_amount").and_then(int).unwrap_or(0);
+        let fits = amounts.is_some_and(|a| {
+            a.len() <= 4
+                && a.iter().all(|tip| (1..=max).contains(tip))
+                && a.windows(2).all(|pair| pair[0] < pair[1])
+        });
+        if !fits {
+            let why = "suggested_tip_amounts is not at most 4 positive amounts, increasing, \
+                       within max_tip_amount";
+            return Err(s.malformed(method, why));
+        }
+    }
+    if p.contains_key("business_connection_id") && currency != STARS {
+        let why = "business_connection_id is for payments in Telegram Stars only";
+        return Err(s.malformed(method, why));
+    }
+    if currency == STARS {
+        if items.len() != 1 {
+            return Err(s.refusal("stars_prices_count"));
+        }
+        if p.get("provider_token")
+            .and_then(Value::as_str)
+            .is_some_and(|token| !token.is_empty())
+        {
+            return Err(s.refusal("stars_provider_token"));
+        }
+    }
+    if let Some(period) = p.get("subscription_period") {
+        if currency != STARS {
+            return Err(s.refusal("subscription_not_stars"));
+        }
+        if int(period) != Some(SUBSCRIPTION_PERIOD) {
+            return Err(s.refusal("subscription_period_invalid"));
+        }
+    }
+    Ok(total)
+}
+
+/// Send an invoice: a message of the chat, holding the `Invoice` the parameters make, whose
+/// `total_amount` is the sum of the prices.
+fn send_invoice(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "sendInvoice";
+    let chat = s.chat(&p["chat_id"])?;
+    let total = invoice_total(s, method, p)?;
+    let reply = replied(s, method, chat, p)?;
+    let mut m = bot_message(s, method, chat);
+    m["invoice"] = json!({"title": p["title"], "description": p["description"],
+                          "start_parameter": p.get("start_parameter").and_then(text)
+                              .unwrap_or_default(),
+                          "currency": p["currency"], "total_amount": total});
+    finish(s, chat, m, reply, p)
+}
+
+/// Mint a link to an invoice, and hold the parameters it was made with.
+fn create_invoice_link(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    invoice_total(s, "createInvoiceLink", p)?;
+    s.minted += 1;
+    let link = format!("https://t.me/$fkInvoice{:010}", s.minted);
+    let mut stored = Value::Object(p.clone());
+    for key in ["prices", "suggested_tip_amounts"] {
+        if let Some(value) = p.get(key) {
+            stored[key] = structured(value);
+        }
+    }
+    s.invoice_links.insert(link.clone(), stored);
+    Ok(json!(link))
+}
+
+/// Answer a shipping query or a pre-checkout query the fake issued, once. A shipping query
+/// answered `ok` needs `shipping_options`, one that is not needs an `error_message`, and so does
+/// a pre-checkout query; Telegram refuses an answer without them. A `shipping_options` that is
+/// not a list of `ShippingOption`s is recorded as invalid.
+fn answer_payment_query(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let ok = flag(p.get("ok"));
+    if method == "answerShippingQuery" && ok {
+        let options = structured(p.get("shipping_options").unwrap_or(&Value::Null));
+        let Some(items) = options.as_array().filter(|items| !items.is_empty()) else {
+            return Err(s.refusal("shipping_options_missing"));
+        };
+        let priced = |option: &Value| {
+            option["prices"].as_array().is_some_and(|prices| {
+                prices
+                    .iter()
+                    .all(|price| price["label"].is_string() && price["amount"].is_i64())
+            })
+        };
+        if !items
+            .iter()
+            .all(|o| o["id"].is_string() && o["title"].is_string() && priced(o))
+        {
+            return Err(s.malformed(method, "shipping_options is not a list of ShippingOption"));
+        }
+    }
+    if !ok
+        && !p
+            .get("error_message")
+            .and_then(Value::as_str)
+            .is_some_and(|message| !message.is_empty())
+    {
+        return Err(s.refusal("error_message_missing"));
+    }
+    answer_query(s, method, p)
+}
+
+/// The bot's Star balance.
+fn get_my_star_balance(s: &mut Store) -> Outcome {
+    let mut balance = s.template("getMyStarBalance");
+    balance["amount"] = json!(s.stars);
+    Ok(balance)
+}
+
+/// The bot's Star transactions, oldest first, from `offset` at most `limit` of them (1 to 100,
+/// 100 by default).
+fn get_star_transactions(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "getStarTransactions";
+    let offset = match p.get("offset").map(int) {
+        None => 0,
+        Some(Some(n)) if n >= 0 => n,
+        Some(_) => return Err(s.malformed(method, "offset is not a number of transactions")),
+    };
+    let limit = match p.get("limit").map(int) {
+        None => MAX_PAGE,
+        Some(Some(n)) if (1..=MAX_PAGE).contains(&n) => n,
+        Some(_) => return Err(s.malformed(method, "limit is not 1-100")),
+    };
+    let page: Vec<Value> = s
+        .star_transactions
+        .iter()
+        .skip(offset as usize)
+        .take(limit as usize)
+        .cloned()
+        .collect();
+    Ok(json!({"transactions": page}))
+}
+
+/// The charge `p` names, one the bot received from the user `p` names, or Telegram's refusal of
+/// a charge it does not hold.
+fn charge_of(s: &Store, p: &Map<String, Value>) -> Result<String, Answer> {
+    let id = p
+        .get("telegram_payment_charge_id")
+        .and_then(text)
+        .unwrap_or_default();
+    let user = p.get("user_id").and_then(int);
+    match s.star_payments.get(&id) {
+        Some(payment) if Some(payment.user) == user => Ok(id),
+        _ => Err(s.refusal("charge_invalid")),
+    }
+}
+
+/// Refund a payment in Stars once: the balance falls by it, and the refund is a transaction
+/// under the id of the payment, to the user.
+fn refund_star_payment(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let id = charge_of(s, p)?;
+    let mut payment = s.star_payments[&id].clone();
+    if payment.refunded {
+        return Err(s.refusal("charge_refunded"));
+    }
+    payment.refunded = true;
+    s.stars -= payment.amount;
+    let user = s.users[&payment.user].clone();
+    let receiver = json!({"type": "user", "transaction_type": "invoice_payment", "user": user});
+    s.star_transactions.push(
+        json!({"id": id, "amount": payment.amount, "date": now_secs(), "receiver": receiver}),
+    );
+    s.star_payments.insert(id, payment);
+    Ok(s.template("refundStarPayment"))
+}
+
+/// Cancel or re-enable the extension of a subscription the bot received a payment for.
+fn edit_user_star_subscription(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let id = charge_of(s, p)?;
+    let (subscription, refunded) = {
+        let payment = &s.star_payments[&id];
+        (payment.subscription, payment.refunded)
+    };
+    if !subscription {
+        return Err(s.refusal("charge_invalid"));
+    }
+    if refunded {
+        return Err(s.refusal("charge_refunded"));
+    }
+    if let Some(payment) = s.star_payments.get_mut(&id) {
+        payment.is_canceled = flag(p.get("is_canceled"));
+    }
+    Ok(s.template("editUserStarSubscription"))
+}
+
+/// The gifts the bot can send, as `getAvailableGifts` lists them.
+fn catalogue(s: &Store) -> Vec<Value> {
+    s.template("getAvailableGifts")["gifts"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Take `cost` Stars from the bot's balance, or refuse as Telegram does when it is too low.
+fn pay(s: &mut Store, cost: i64) -> Result<(), Answer> {
+    if s.stars < cost {
+        return Err(s.refusal("balance_too_low"));
+    }
+    s.stars -= cost;
+    Ok(())
+}
+
+/// Hold an outgoing Star transaction of `cost` to `receiver`, under a minted id.
+fn spend(s: &mut Store, cost: i64, receiver: Value) {
+    s.minted += 1;
+    let id = format!("stxn_fake_{:06}", s.minted);
+    s.star_transactions
+        .push(json!({"id": id, "amount": cost, "date": now_secs(), "receiver": receiver}));
+}
+
+/// The text of a gift, 0 to 128 characters, and its entities, as the fields an `OwnedGift`
+/// holds them in; a text or entities not so are recorded as invalid.
+fn gift_text(
+    s: &mut Store,
+    method: &str,
+    p: &Map<String, Value>,
+) -> Result<Map<String, Value>, Answer> {
+    let mut fields = Map::new();
+    if let Some(body) = p.get("text").and_then(Value::as_str) {
+        if body.chars().count() > MAX_GIFT_TEXT {
+            return Err(s.malformed(method, "text is over 128 characters"));
+        }
+        fields.insert("text".into(), json!(body));
+    }
+    if let Some(entities) = p.get("text_entities").map(structured) {
+        if !entities.is_array() {
+            return Err(s.malformed(method, "text_entities is not a list of MessageEntity"));
+        }
+        fields.insert("entities".into(), entities);
+    }
+    Ok(fields)
+}
+
+/// Send a gift of the catalogue to a user or a chat, exactly one of the two: the bot pays its
+/// Stars (and its upgrade with `pay_for_upgrade`, where the gift has one), and the receiver owns
+/// it, a regular gift with the text it came with.
+fn send_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "sendGift";
+    let (user, chat) = (p.get("user_id"), p.get("chat_id"));
+    if user.is_some() == chat.is_some() {
+        return Err(s.refusal("gift_receiver"));
+    }
+    let id = text(&p["gift_id"]).unwrap_or_default();
+    let Some(gift) = catalogue(s).into_iter().find(|g| g["id"] == id) else {
+        return Err(s.refusal("gift_invalid"));
+    };
+    let receiver = match (user, chat) {
+        (Some(user), _) => s.user(Some(user))?,
+        (_, Some(chat)) => s.chat(chat)?,
+        _ => unreachable!("exactly one receiver"),
+    };
+    let extras = gift_text(s, method, p)?;
+    let upgrade = if flag(p.get("pay_for_upgrade")) {
+        gift["upgrade_star_count"].as_i64().unwrap_or(0)
+    } else {
+        0
+    };
+    let cost = gift["star_count"].as_i64().unwrap_or(0) + upgrade;
+    pay(s, cost)?;
+    let partner = if user.is_some() {
+        json!({"type": "user", "transaction_type": "gift_purchase",
+               "user": s.users[&receiver].clone(), "gift": gift})
+    } else {
+        json!({"type": "chat", "chat": s.chats[&receiver].clone(), "gift": gift})
+    };
+    spend(s, cost, partner);
+    let mut owned = json!({"type": "regular", "gift": gift, "send_date": now_secs()});
+    if upgrade > 0 {
+        owned["prepaid_upgrade_star_count"] = json!(upgrade);
+    }
+    for (field, value) in extras {
+        owned[field] = value;
+    }
+    s.gifts.entry(receiver).or_default().push(owned);
+    Ok(s.template(method))
+}
+
+/// Gift a Telegram Premium subscription to a user: only 3 months for 1000 Stars, 6 for 1500 and
+/// 12 for 2500, paid from the balance, and recorded with its text.
+fn gift_premium_subscription(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "giftPremiumSubscription";
+    let user = s.user(p.get("user_id"))?;
+    let months = p.get("month_count").and_then(int).unwrap_or_default();
+    let stars = p.get("star_count").and_then(int).unwrap_or_default();
+    if !PREMIUM_PAIRS.contains(&(months, stars)) {
+        return Err(s.refusal("premium_pair_invalid"));
+    }
+    let extras = gift_text(s, method, p)?;
+    pay(s, stars)?;
+    let who = s.users[&user].clone();
+    spend(
+        s,
+        stars,
+        json!({"type": "user", "transaction_type": "premium_purchase", "user": who,
+               "premium_subscription_duration": months}),
+    );
+    let mut gifted = json!({"user_id": user, "month_count": months, "star_count": stars});
+    for (field, value) in extras {
+        gifted[field] = value;
+    }
+    s.premium_gifts.push(gifted);
+    Ok(s.template(method))
+}
+
+/// Whether the `OwnedGift` is kept by the `exclude_*` filters of `p`. A regular gift is unlimited
+/// without a `total_count`, and else upgradable if it has an `upgrade_star_count`; a gift with no
+/// `owned_gift_id` (not a business account's) is saved to the profile page.
+fn gift_kept(owned: &Value, p: &Map<String, Value>) -> bool {
+    let excluded = |name: &str| flag(p.get(name));
+    let gift = &owned["gift"];
+    let by_kind = if owned["type"] == "unique" {
+        excluded("exclude_unique")
+            || (excluded("exclude_from_blockchain") && gift["is_from_blockchain"] == true)
+    } else {
+        let limited = gift.get("total_count").is_some();
+        let upgradable = gift.get("upgrade_star_count").is_some();
+        (excluded("exclude_unlimited") && !limited)
+            || (excluded("exclude_limited_upgradable") && limited && upgradable)
+            || (excluded("exclude_limited_non_upgradable") && limited && !upgradable)
+    };
+    let saved = owned["is_saved"] == true || owned.get("owned_gift_id").is_none();
+    !by_kind && !(excluded("exclude_saved") && saved) && !(excluded("exclude_unsaved") && !saved)
+}
+
+/// The gifts a user or a chat owns, newest first (or dearest first with `sort_by_price`, a unique
+/// gift priced 0), without the ones the filters exclude, from `offset` (the empty string, or the
+/// `next_offset` an earlier answer gave) at most `limit` of them (1 to 100, 100 by default).
+/// `total_count` is the number kept by the filters.
+fn owned_gifts(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
+    let owner = if method == "getUserGifts" {
+        s.user(p.get("user_id"))?
+    } else {
+        s.chat(&p["chat_id"])?
+    };
+    let offset = match p.get("offset") {
+        None => 0,
+        Some(v) if v.as_str() == Some("") => 0,
+        Some(v) => match int(v).filter(|n| *n >= 0) {
+            Some(n) => n as usize,
+            None => return Err(s.malformed(method, "offset is not one an answer gave")),
+        },
+    };
+    let limit = match p.get("limit").map(int) {
+        None => MAX_PAGE as usize,
+        Some(Some(n)) if (1..=MAX_PAGE).contains(&n) => n as usize,
+        Some(_) => return Err(s.malformed(method, "limit is not 1-100")),
+    };
+    let mut kept: Vec<Value> = s
+        .gifts
+        .get(&owner)
+        .map(|held| {
+            held.iter()
+                .rev()
+                .filter(|g| gift_kept(g, p))
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    if flag(p.get("sort_by_price")) {
+        let price = |g: &Value| g["gift"]["star_count"].as_i64().unwrap_or(0);
+        kept.sort_by_key(|g| std::cmp::Reverse(price(g)));
+    }
+    let total = kept.len();
+    let page: Vec<Value> = kept.into_iter().skip(offset).take(limit).collect();
+    let mut result = json!({"total_count": total, "gifts": page});
+    if offset + limit < total {
+        result["next_offset"] = json!((offset + limit).to_string());
+    }
+    Ok(result)
+}
+
+/// The unique gift of the name `name`, held.
+fn get_unique_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let name = text(&p["name"]).unwrap_or_default();
+    s.unique_gifts
+        .get(&name)
+        .cloned()
+        .ok_or_else(|| s.refusal("unique_gift_not_found"))
+}
+
+/// The `UniqueGift` of `name`, from the recorded one: upgraded from the regular gift `gift_id`
+/// (the recorded one's if it is empty), `base_name` the name of that, `number` its number.
+fn unique_of(s: &Store, name: &str, base_name: &str, number: i64, gift_id: &str) -> Value {
+    let mut gift = s.template("getUniqueGift");
+    gift["name"] = json!(name);
+    gift["base_name"] = json!(base_name);
+    gift["number"] = json!(number);
+    if !gift_id.is_empty() {
+        gift["gift_id"] = json!(gift_id);
+    }
+    gift
+}
+
+/// The gift of a business account `p` names: the account's connection, and where in its gifts the
+/// gift is. A connection that owns no gifts and was never seeded is refused, and a gift the
+/// account does not hold.
+fn business_gift(s: &Store, p: &Map<String, Value>) -> Result<(String, usize), Answer> {
+    let connection = text(&p["business_connection_id"]).unwrap_or_default();
+    let Some(held) = s.business_gifts.get(&connection) else {
+        return Err(s.refusal("business_connection_invalid"));
+    };
+    let id = p.get("owned_gift_id").and_then(Value::as_str);
+    match held.iter().position(|g| g["owned_gift_id"].as_str() == id) {
+        Some(at) => Ok((connection, at)),
+        None => Err(s.refusal("owned_gift_not_found")),
+    }
+}
+
+/// Convert a regular gift of a business account to Stars: the account no longer holds it, and
+/// has the Stars the gift says it converts to. A unique gift is refused.
+fn convert_gift_to_stars(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let (connection, at) = business_gift(s, p)?;
+    let gift = s.business_gifts[&connection][at].clone();
+    if gift["type"] != "regular" {
+        return Err(s.refusal("gift_not_regular"));
+    }
+    if let Some(held) = s.business_gifts.get_mut(&connection) {
+        held.remove(at);
+    }
+    *s.business_stars.entry(connection).or_default() +=
+        gift["convert_star_count"].as_i64().unwrap_or(0);
+    Ok(s.template("convertGiftToStars"))
+}
+
+/// Upgrade a regular gift of a business account to a unique one, which keeps its id and its
+/// place, is numbered and named by the fake, and is held for `getUniqueGift`; with
+/// `keep_original_details` it keeps its sender. A unique gift is refused. The Stars of a paid
+/// upgrade are not taken: the fake holds no business balance.
+fn upgrade_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let (connection, at) = business_gift(s, p)?;
+    let regular = s.business_gifts[&connection][at].clone();
+    if regular["type"] != "regular" {
+        return Err(s.refusal("gift_not_regular"));
+    }
+    s.minted += 1;
+    let number = 1000 + s.minted as i64;
+    let name = format!("Gift-{number}");
+    let gift_id = regular["gift"]["id"].as_str().unwrap_or_default();
+    let unique = unique_of(s, &name, "Gift", number, gift_id);
+    let mut upgraded = json!({"type": "unique", "gift": unique,
+                              "owned_gift_id": regular["owned_gift_id"],
+                              "send_date": regular["send_date"], "can_be_transferred": true});
+    let mut kept = vec!["is_saved"];
+    if flag(p.get("keep_original_details")) {
+        kept.push("sender_user");
+    }
+    for field in kept {
+        if let Some(value) = regular.get(field) {
+            upgraded[field] = value.clone();
+        }
+    }
+    s.unique_gifts.insert(name, unique);
+    s.business_gifts
+        .get_mut(&connection)
+        .expect("a held connection")[at] = upgraded;
+    Ok(s.template("upgradeGift"))
+}
+
+/// Transfer a unique gift of a business account to a chat the bot knows: the account no longer
+/// holds it, and the chat owns it. A regular gift is refused. The Stars of a paid transfer are not
+/// taken: the fake holds no business balance.
+fn transfer_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let (connection, at) = business_gift(s, p)?;
+    if s.business_gifts[&connection][at]["type"] != "unique" {
+        return Err(s.refusal("gift_not_unique"));
+    }
+    let owner = s.chat(&p["new_owner_chat_id"])?;
+    let mut gift = s
+        .business_gifts
+        .get_mut(&connection)
+        .expect("a held connection")
+        .remove(at);
+    if let Some(fields) = gift.as_object_mut() {
+        for field in ["owned_gift_id", "is_saved", "can_be_transferred"] {
+            fields.remove(field);
+        }
+    }
+    s.gifts.entry(owner).or_default().push(gift);
+    Ok(s.template("transferGift"))
 }
 
 /// A valid PNG of one black pixel that also holds every byte value: a private ancillary

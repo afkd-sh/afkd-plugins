@@ -1080,7 +1080,7 @@ fn expected(page: &mut Page) -> Result<Expected, String> {
                     .iter()
                     .map(|p| {
                         (
-                            p.name.clone(),
+                            afkd_param(&p.name).to_string(),
                             show(p).trim_end_matches('?').to_string(),
                             !p.optional,
                         )
@@ -1095,6 +1095,15 @@ fn expected(page: &mut Page) -> Result<Expected, String> {
             .map(|m| (m.name.clone(), m.returns.clone()))
             .collect(),
     })
+}
+
+/// The name an action's parameter has in the manifest: Telegram's, but for the one afkd
+/// reserves, `ok`, which is `is_ok`.
+fn afkd_param(name: &str) -> &str {
+    match name {
+        "ok" => "is_ok",
+        other => other,
+    }
 }
 
 fn refs_of(
@@ -1737,6 +1746,33 @@ fn a_methods_result_is_read_from_its_sentences() {
         "setCustomEmojiStickerSetThumbnail",
         "deleteStickerSet",
         "answerInlineQuery",
+    ] {
+        assert_eq!(returns(nothing), None, "{nothing}");
+    }
+    // Payments, Telegram Stars and gifts: an invoice sent is a `Message`, its link a string, the
+    // reads give their objects; the answers, refunds and gift moves give `True`.
+    for (method, result) in [
+        ("sendInvoice", "Message"),
+        ("createInvoiceLink", "str"),
+        ("getMyStarBalance", "StarAmount"),
+        ("getStarTransactions", "StarTransactions"),
+        ("getAvailableGifts", "Gifts"),
+        ("getUserGifts", "OwnedGifts"),
+        ("getChatGifts", "OwnedGifts"),
+        ("getUniqueGift", "UniqueGift"),
+    ] {
+        assert_eq!(returns(method).as_deref(), Some(result), "{method}");
+    }
+    for nothing in [
+        "answerShippingQuery",
+        "answerPreCheckoutQuery",
+        "refundStarPayment",
+        "editUserStarSubscription",
+        "sendGift",
+        "giftPremiumSubscription",
+        "convertGiftToStars",
+        "upgradeGift",
+        "transferGift",
     ] {
         assert_eq!(returns(nothing), None, "{nothing}");
     }
