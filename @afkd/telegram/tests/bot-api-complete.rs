@@ -1776,6 +1776,33 @@ fn a_methods_result_is_read_from_its_sentences() {
     ] {
         assert_eq!(returns(nothing), None, "{nothing}");
     }
+    // Business accounts and stories: the reads give their objects, a story posted, reposted or
+    // edited is a `Story`; the rest give `True`.
+    for (method, result) in [
+        ("getBusinessConnection", "BusinessConnection"),
+        ("getBusinessAccountStarBalance", "StarAmount"),
+        ("getBusinessAccountGifts", "OwnedGifts"),
+        ("postStory", "Story"),
+        ("repostStory", "Story"),
+        ("editStory", "Story"),
+    ] {
+        assert_eq!(returns(method).as_deref(), Some(result), "{method}");
+    }
+    for nothing in [
+        "readBusinessMessage",
+        "deleteBusinessMessages",
+        "setBusinessAccountName",
+        "setBusinessAccountUsername",
+        "setBusinessAccountBio",
+        "setBusinessAccountProfilePhoto",
+        "removeBusinessAccountProfilePhoto",
+        "setBusinessAccountGiftSettings",
+        "transferBusinessAccountStars",
+        "deleteBusinessAccountGift",
+        "deleteStory",
+    ] {
+        assert_eq!(returns(nothing), None, "{nothing}");
+    }
     for nothing in [
         "setChatPhoto",
         "pinChatMessage",

@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 use common::fake::{
     custom_emoji_id, png, recorded, recorded_gifts, recorded_update, FakeTelegram, Webhook, BOT_ID,
-    ELSEWHERE, GROUP, PRIVATE, TOKEN,
+    BUSINESS_RIGHTS, ELSEWHERE, GROUP, PRIVATE, TOKEN,
 };
 use common::{Plugin, TempDir, MAX_LINE};
 
@@ -10123,5 +10123,1047 @@ fn transfer_gift_moves_a_unique_gift_to_a_chat() {
         refused("transfer_gift", NO_CHAT)
     );
     assert_eq!(fake.business_gifts("bc-1").len(), 3);
+    end(plugin, &fake);
+}
+
+/// Bertil, whose business account grants the bot nothing in the legs below.
+const BERTIL: i64 = 222_222_222;
+
+/// What a call on a connection that does not grant the bot the right the method needs is refused
+/// with.
+const NO_RIGHT: &str = "the business connection lacks the business bot right this method requires";
+
+/// What a story the account does not hold is refused with.
+const NO_STORY: &str = "STORY_ID_INVALID";
+
+/// What a story that is to stay up for a period Telegram does not take is refused with.
+const BAD_PERIOD: &str = "active_period must be one of 21600, 43200, 86400 and 172800";
+
+/// What reading a message the connection does not hold is refused with, and deleting one.
+const NO_MESSAGE: &str = "message not found";
+const NO_MESSAGE_TO_DELETE: &str = "message to delete not found";
+
+/// The connection `id` of Anna's business account, which grants the bot every right and owns 300
+/// Stars; the `BusinessConnection` the fake holds.
+fn with_every_right(fake: &FakeTelegram, id: &str) -> Value {
+    fake.seed_business_connection(id, PRIVATE, BUSINESS_RIGHTS, 300)
+}
+
+/// The connection `id` of Bertil's business account, which grants the bot no right and owns 300
+/// Stars.
+fn with_no_right(fake: &FakeTelegram, id: &str) -> Value {
+    fake.seed_business_connection(id, BERTIL, &[], 300)
+}
+
+/// A message `id` of the private chat `chat` that came through the business connection
+/// `connection`, from the chat's user, delivered as a `business_message`.
+fn deliver_business(fake: &FakeTelegram, connection: &str, chat: i64, id: i64) {
+    fake.deliver_update(
+        "business_message",
+        json!({"message_id": id, "from": payer(),
+               "chat": {"id": chat, "first_name": "Anna", "type": "private"},
+               "date": 1_794_219_000 + id, "text": format!("message {id}"),
+               "business_connection_id": connection}),
+    );
+}
+
+/// `action` called with `args` on a connection nobody seeded, and on one that grants the bot no
+/// right, each refused as Telegram refuses it.
+fn assert_connection_and_right_refused(
+    plugin: &mut Plugin,
+    fake: &FakeTelegram,
+    action: &str,
+    args: Value,
+) {
+    with_no_right(fake, "bc-none");
+    for (connection, why) in [("bc-nobody", NO_CONNECTION), ("bc-none", NO_RIGHT)] {
+        let call = with(args.clone(), json!({"business_connection_id": connection}));
+        assert_eq!(
+            act(plugin, fake, action, call),
+            refused(action, why),
+            "{action} on {connection}"
+        );
+    }
+}
+
+/// The `owned_gift_id`s of an `OwnedGifts`, in its order.
+fn owned_gift_ids(owned: &Value) -> Vec<String> {
+    owned["gifts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["owned_gift_id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// `get_business_connection` gives the `BusinessConnection` of a connection the fake holds, with
+/// the rights it grants the bot, whatever they are; one nobody seeded is refused.
+#[test]
+fn get_business_connection_gives_the_connection() {
+    let fake = FakeTelegram::start();
+    let seeded = with_every_right(&fake, "bc-1");
+    with_no_right(&fake, "bc-none");
+    let mut plugin = child();
+    let args = json!({"business_connection_id": "bc-1"});
+    let read = act(&mut plugin, &fake, "get_business_connection", args.clone());
+    assert_eq!(read["ok"], true, "{read}");
+    assert_eq!(sent(&fake, "getBusinessConnection"), args);
+    let connection = &read["value"];
+    assert_typed("BusinessConnection", connection);
+    assert_eq!(connection["id"], "bc-1");
+    assert_eq!(connection["user"]["id"], PRIVATE);
+    assert_eq!(connection["user_chat_id"], PRIVATE);
+    assert_eq!(connection["date"], seeded["date"]);
+    assert_eq!(connection["is_enabled"], true);
+    for right in BUSINESS_RIGHTS {
+        assert_eq!(connection["rights"][right], true, "{right}");
+    }
+
+    // It needs no right: one that grants the bot none is read, and its rights are none.
+    let bare = act(
+        &mut plugin,
+        &fake,
+        "get_business_connection",
+        json!({"business_connection_id": "bc-none"}),
+    );
+    assert_eq!(bare["ok"], true, "{bare}");
+    assert_typed("BusinessConnection", &bare["value"]);
+    assert_eq!(bare["value"]["user"]["id"], BERTIL);
+    for right in BUSINESS_RIGHTS {
+        assert!(bare["value"]["rights"][right].is_null(), "{right}");
+    }
+    assert_eq!(
+        act(
+            &mut plugin,
+            &fake,
+            "get_business_connection",
+            json!({"business_connection_id": "bc-nobody"})
+        ),
+        refused("get_business_connection", NO_CONNECTION)
+    );
+    end(plugin, &fake);
+}
+
+/// `read_business_message` marks a message of the connection read, with its `chat_id` an `int`;
+/// a message of another connection or none, an unknown connection and one without the right are
+/// refused.
+#[test]
+fn read_business_message_marks_a_message_of_the_connection_read() {
+    let fake = FakeTelegram::start();
+    with_every_right(&fake, "bc-1");
+    deliver_business(&fake, "bc-1", PRIVATE, 5);
+    deliver_business(&fake, "bc-other", PRIVATE, 6);
+    let mut plugin = child();
+    let args = json!({"business_connection_id": "bc-1", "chat_id": PRIVATE, "message_id": 5});
+    let read = act(&mut plugin, &fake, "read_business_message", args.clone());
+    assert_eq!(read, json!({"ok": true}), "{read}");
+    assert_eq!(sent(&fake, "readBusinessMessage"), args);
+    assert!(sent(&fake, "readBusinessMessage")["chat_id"].is_i64());
+    assert_eq!(fake.business_account("bc-1").unwrap().read, [(PRIVATE, 5)]);
+
+    for message_id in [6, 99] {
+        let args = with(args.clone(), json!({"message_id": message_id}));
+        assert_eq!(
+            act(&mut plugin, &fake, "read_business_message", args),
+            refused("read_business_message", NO_MESSAGE),
+            "{message_id}"
+        );
+    }
+    assert_connection_and_right_refused(&mut plugin, &fake, "read_business_message", args);
+    assert_eq!(fake.business_account("bc-1").unwrap().read, [(PRIVATE, 5)]);
+    end(plugin, &fake);
+}
+
+/// `delete_business_messages` deletes a list of messages of the connection, and no others; a
+/// message the connection does not hold, an unknown connection and one without the right are
+/// refused.
+#[test]
+fn delete_business_messages_deletes_the_messages_of_the_connection() {
+    let fake = FakeTelegram::start();
+    with_every_right(&fake, "bc-1");
+    for id in [5, 6] {
+        deliver_business(&fake, "bc-1", PRIVATE, id);
+    }
+    deliver_business(&fake, "bc-other", PRIVATE, 7);
+    let mut plugin = child();
+    let args = json!({"business_connection_id": "bc-1", "message_ids": [5, 6]});
+    let deleted = act(&mut plugin, &fake, "delete_business_messages", args.clone());
+    assert_eq!(deleted, json!({"ok": true}), "{deleted}");
+    assert_eq!(sent(&fake, "deleteBusinessMessages"), args);
+    assert!(fake.message(PRIVATE, 5).is_none() && fake.message(PRIVATE, 6).is_none());
+    assert!(fake.message(PRIVATE, 7).is_some());
+
+    for ids in [json!([5]), json!([7]), json!([99])] {
+        let args = json!({"business_connection_id": "bc-1", "message_ids": ids});
+        assert_eq!(
+            act(&mut plugin, &fake, "delete_business_messages", args),
+            refused("delete_business_messages", NO_MESSAGE_TO_DELETE),
+            "{ids}"
+        );
+    }
+    assert!(fake.message(PRIVATE, 7).is_some());
+    assert_connection_and_right_refused(&mut plugin, &fake, "delete_business_messages", args);
+    end(plugin, &fake);
+}
+
+/// `set_business_account_name` sets the first name and the last name, and a call with the first
+/// name alone clears the last; an unknown connection and one without the right are refused.
+#[test]
+fn set_business_account_name_sets_the_first_and_the_last_name() {
+    let fake = FakeTelegram::start();
+    with_every_right(&fake, "bc-1");
+    let mut plugin = child();
+    let args =
+        json!({"business_connection_id": "bc-1", "first_name": "Anna-Karin", "last_name": "Berg"});
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_business_account_name",
+        args.clone(),
+    );
+    assert_eq!(set, json!({"ok": true}), "{set}");
+    assert_eq!(sent(&fake, "setBusinessAccountName"), args);
+    let account = fake.business_account("bc-1").unwrap();
+    assert_eq!(account.first_name, "Anna-Karin");
+    assert_eq!(account.last_name.as_deref(), Some("Berg"));
+
+    let first = json!({"business_connection_id": "bc-1", "first_name": "Anna"});
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_business_account_name",
+        first.clone(),
+    );
+    assert_eq!(set, json!({"ok": true}), "{set}");
+    assert_eq!(sent(&fake, "setBusinessAccountName"), first);
+    let account = fake.business_account("bc-1").unwrap();
+    assert_eq!(
+        (account.first_name.as_str(), account.last_name),
+        ("Anna", None)
+    );
+    assert_connection_and_right_refused(&mut plugin, &fake, "set_business_account_name", args);
+    end(plugin, &fake);
+}
+
+/// `set_business_account_username` and `set_business_account_bio` set a username and a bio, and
+/// a call with neither clears it; an unknown connection and one without the right are refused.
+#[test]
+fn set_business_account_username_and_bio_set_and_clear_them() {
+    let fake = FakeTelegram::start();
+    with_every_right(&fake, "bc-1");
+    let mut plugin = child();
+    let username = json!({"business_connection_id": "bc-1", "username": "annakarin"});
+    let bio = json!({"business_connection_id": "bc-1", "bio": "Bakery, Gothenburg"});
+    for (action, method, args) in [
+        (
+            "set_business_account_username",
+            "setBusinessAccountUsername",
+            &username,
+        ),
+        ("set_business_account_bio", "setBusinessAccountBio", &bio),
+    ] {
+        let set = act(&mut plugin, &fake, action, args.clone());
+        assert_eq!(set, json!({"ok": true}), "{set}");
+        assert_eq!(&sent(&fake, method), args);
+        assert_connection_and_right_refused(&mut plugin, &fake, action, args.clone());
+    }
+    let account = fake.business_account("bc-1").unwrap();
+    assert_eq!(account.username.as_deref(), Some("annakarin"));
+    assert_eq!(account.bio.as_deref(), Some("Bakery, Gothenburg"));
+
+    for (action, method) in [
+        (
+            "set_business_account_username",
+            "setBusinessAccountUsername",
+        ),
+        ("set_business_account_bio", "setBusinessAccountBio"),
+    ] {
+        let none = json!({"business_connection_id": "bc-1"});
+        let cleared = act(&mut plugin, &fake, action, none.clone());
+        assert_eq!(cleared, json!({"ok": true}), "{cleared}");
+        assert_eq!(sent(&fake, method), none);
+    }
+    let account = fake.business_account("bc-1").unwrap();
+    assert_eq!((account.username, account.bio), (None, None));
+    end(plugin, &fake);
+}
+
+/// `set_business_account_profile_photo` uploads a photo given as a path as `attach://file0` with
+/// its bytes, and takes an animated one by file id with its `main_frame_timestamp`; with
+/// `is_public` it sets the public photo, else the main one. `remove_business_account_profile_photo`
+/// takes the main photo off, or with `is_public` the public one.
+#[test]
+fn the_business_accounts_profile_photos_are_set_and_removed() {
+    let fake = FakeTelegram::start();
+    with_every_right(&fake, "bc-1");
+    let dir = TempDir::new("business-photo");
+    let (path, bytes) = upload_png(&dir);
+    fake.seed_file("CgACAgQAAxkDAAIbusiness", b"GIF89a-business");
+    let mut plugin = child();
+    let method = "setBusinessAccountProfilePhoto";
+
+    // A main photo by path, which is a part.
+    let main = json!({"business_connection_id": "bc-1",
+                      "photo": bound("InputProfilePhoto", json!({"type": "Static", "photo": path}))});
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_business_account_profile_photo",
+        main.clone(),
+    );
+    assert_eq!(set, json!({"ok": true}), "{set}");
+    let call = fake.calls(method).pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(call.params["business_connection_id"], "bc-1");
+    assert!(call.params.get("is_public").is_none());
+    assert_eq!(
+        json_field(&fake, method, "photo"),
+        json!({"type": "static", "photo": "attach://file0"})
+    );
+    assert_eq!(parts(&fake, method), [("file0".to_string(), bytes.clone())]);
+    let account = fake.business_account("bc-1").unwrap();
+    let held = account.main_photo.unwrap();
+    assert_eq!((held.animated, held.bytes.clone()), (false, bytes.clone()));
+    assert!(account.public_photo.is_none());
+
+    // A public photo, animated, by file id: a JSON body.
+    let public = json!({"business_connection_id": "bc-1", "is_public": true,
+                        "photo": bound("InputProfilePhoto",
+                            json!({"type": "Animated", "animation": "CgACAgQAAxkDAAIbusiness",
+                                   "main_frame_timestamp": 2.5}))});
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_business_account_profile_photo",
+        public,
+    );
+    assert_eq!(set, json!({"ok": true}), "{set}");
+    assert_eq!(
+        fake.calls(method).pop().unwrap().content_type,
+        "application/json"
+    );
+    assert_eq!(
+        sent(&fake, method),
+        json!({"business_connection_id": "bc-1", "is_public": true,
+               "photo": {"type": "animated", "animation": "CgACAgQAAxkDAAIbusiness",
+                         "main_frame_timestamp": 2.5}})
+    );
+    let account = fake.business_account("bc-1").unwrap();
+    let held = account.public_photo.unwrap();
+    assert_eq!(
+        (
+            held.animated,
+            held.file_id.as_str(),
+            held.main_frame_timestamp
+        ),
+        (true, "CgACAgQAAxkDAAIbusiness", Some(2.5))
+    );
+    assert_eq!(held.bytes, b"GIF89a-business");
+    assert_eq!(account.main_photo.unwrap().bytes, bytes);
+
+    // A public photo by path: the part, and the flag as a form field.
+    let again = with(main.clone(), json!({"is_public": true}));
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_business_account_profile_photo",
+        again,
+    );
+    assert_eq!(set, json!({"ok": true}), "{set}");
+    assert_eq!(
+        fake.calls(method).pop().unwrap().params["is_public"],
+        "true"
+    );
+    assert_eq!(parts(&fake, method), [("file0".to_string(), bytes.clone())]);
+    let held = fake.business_account("bc-1").unwrap().public_photo.unwrap();
+    assert_eq!((held.animated, held.bytes), (false, bytes));
+
+    // A relative path is an id, which Telegram does not know.
+    let unknown = json!({"business_connection_id": "bc-1",
+                         "photo": bound("InputProfilePhoto", json!({"type": "Static", "photo": "me.png"}))});
+    assert_eq!(
+        act(
+            &mut plugin,
+            &fake,
+            "set_business_account_profile_photo",
+            unknown
+        ),
+        refused("set_business_account_profile_photo", "invalid file_id")
+    );
+    assert_connection_and_right_refused(
+        &mut plugin,
+        &fake,
+        "set_business_account_profile_photo",
+        main,
+    );
+
+    let args = json!({"business_connection_id": "bc-1", "is_public": true});
+    let removed = act(
+        &mut plugin,
+        &fake,
+        "remove_business_account_profile_photo",
+        args.clone(),
+    );
+    assert_eq!(removed, json!({"ok": true}), "{removed}");
+    assert_eq!(sent(&fake, "removeBusinessAccountProfilePhoto"), args);
+    let account = fake.business_account("bc-1").unwrap();
+    assert!(account.public_photo.is_none() && account.main_photo.is_some());
+    let plain = json!({"business_connection_id": "bc-1"});
+    let removed = act(
+        &mut plugin,
+        &fake,
+        "remove_business_account_profile_photo",
+        plain.clone(),
+    );
+    assert_eq!(removed, json!({"ok": true}), "{removed}");
+    assert_eq!(sent(&fake, "removeBusinessAccountProfilePhoto"), plain);
+    assert!(fake.business_account("bc-1").unwrap().main_photo.is_none());
+    assert_connection_and_right_refused(
+        &mut plugin,
+        &fake,
+        "remove_business_account_profile_photo",
+        plain,
+    );
+    end(plugin, &fake);
+}
+
+/// `set_business_account_gift_settings` takes `show_gift_button` and the `AcceptedGiftTypes`
+/// struct, and the account holds both; an unknown connection and one without the right are
+/// refused.
+#[test]
+fn set_business_account_gift_settings_keeps_the_button_and_the_accepted_types() {
+    let fake = FakeTelegram::start();
+    with_every_right(&fake, "bc-1");
+    let mut plugin = child();
+    let types = json!({"unlimited_gifts": true, "limited_gifts": false, "unique_gifts": true,
+                       "premium_subscription": false, "gifts_from_channels": true});
+    let args = json!({"business_connection_id": "bc-1", "show_gift_button": true,
+                      "accepted_gift_types": bound("AcceptedGiftTypes", types.clone())});
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_business_account_gift_settings",
+        args,
+    );
+    assert_eq!(set, json!({"ok": true}), "{set}");
+    assert_eq!(
+        sent(&fake, "setBusinessAccountGiftSettings"),
+        json!({"business_connection_id": "bc-1", "show_gift_button": true,
+               "accepted_gift_types": types})
+    );
+    let account = fake.business_account("bc-1").unwrap();
+    assert!(account.show_gift_button);
+    assert_eq!(account.accepted_gift_types, Some(types.clone()));
+
+    // The button off, and every type on.
+    let on = json!({"unlimited_gifts": true, "limited_gifts": true, "unique_gifts": true,
+                    "premium_subscription": true, "gifts_from_channels": true});
+    let args = json!({"business_connection_id": "bc-1", "show_gift_button": false,
+                      "accepted_gift_types": bound("AcceptedGiftTypes", on.clone())});
+    let set = act(
+        &mut plugin,
+        &fake,
+        "set_business_account_gift_settings",
+        args.clone(),
+    );
+    assert_eq!(set, json!({"ok": true}), "{set}");
+    let account = fake.business_account("bc-1").unwrap();
+    assert!(!account.show_gift_button);
+    assert_eq!(account.accepted_gift_types, Some(on));
+    assert_connection_and_right_refused(
+        &mut plugin,
+        &fake,
+        "set_business_account_gift_settings",
+        args,
+    );
+    end(plugin, &fake);
+}
+
+/// `get_business_account_star_balance` gives the account's Stars as a `StarAmount`, and
+/// `transfer_business_account_stars` moves some to the bot's balance as a transaction; more than
+/// the account owns, an unknown connection and one without the right are refused.
+#[test]
+fn the_business_accounts_stars_are_read_and_transferred_to_the_bot() {
+    let fake = FakeTelegram::start();
+    with_every_right(&fake, "bc-1");
+    let mut plugin = child();
+    let connection = json!({"business_connection_id": "bc-1"});
+    let balance = act(
+        &mut plugin,
+        &fake,
+        "get_business_account_star_balance",
+        connection.clone(),
+    );
+    assert_eq!(balance["ok"], true, "{balance}");
+    assert_eq!(sent(&fake, "getBusinessAccountStarBalance"), connection);
+    assert_typed("StarAmount", &balance["value"]);
+    assert_eq!(balance["value"]["amount"], 300);
+    assert_eq!(balance["value"]["nanostar_amount"], 0);
+
+    let args = json!({"business_connection_id": "bc-1", "star_count": 120});
+    let moved = act(
+        &mut plugin,
+        &fake,
+        "transfer_business_account_stars",
+        args.clone(),
+    );
+    assert_eq!(moved, json!({"ok": true}), "{moved}");
+    assert_eq!(sent(&fake, "transferBusinessAccountStars"), args);
+    assert_eq!(
+        (fake.business_stars("bc-1"), fake.star_balance()),
+        (180, 120)
+    );
+    let transactions = fake.star_transactions();
+    assert_eq!(transactions.len(), 1);
+    assert_eq!(transactions[0]["amount"], 120);
+    assert_eq!(
+        transactions[0]["source"]["transaction_type"],
+        "business_account_transfer"
+    );
+    assert_eq!(transactions[0]["source"]["user"]["id"], PRIVATE);
+    let read = act(
+        &mut plugin,
+        &fake,
+        "get_business_account_star_balance",
+        connection.clone(),
+    );
+    assert_eq!(read["value"]["amount"], 180);
+    let mine = act(&mut plugin, &fake, "get_my_star_balance", json!({}));
+    assert_eq!(mine["value"]["amount"], 120);
+
+    let too_many = json!({"business_connection_id": "bc-1", "star_count": 181});
+    assert_eq!(
+        act(
+            &mut plugin,
+            &fake,
+            "transfer_business_account_stars",
+            too_many
+        ),
+        refused("transfer_business_account_stars", LOW_BALANCE)
+    );
+    assert_eq!(
+        (fake.business_stars("bc-1"), fake.star_balance()),
+        (180, 120)
+    );
+    assert_eq!(fake.star_transactions().len(), 1);
+    assert_connection_and_right_refused(
+        &mut plugin,
+        &fake,
+        "get_business_account_star_balance",
+        connection,
+    );
+    assert_connection_and_right_refused(
+        &mut plugin,
+        &fake,
+        "transfer_business_account_stars",
+        args,
+    );
+    end(plugin, &fake);
+}
+
+/// `get_business_account_gifts` gives the `OwnedGifts` of a business account, newest first, with
+/// every filter, `sort_by_price`, an `offset` and a `limit`; an unknown connection and one
+/// without the right are refused.
+#[test]
+fn get_business_account_gifts_reads_the_gifts_of_the_account() {
+    let fake = FakeTelegram::start();
+    business_account(&fake, "bc-1");
+    let mut plugin = child();
+    let connection = json!({"business_connection_id": "bc-1"});
+
+    // Newest first, with only the connection.
+    let all = act(
+        &mut plugin,
+        &fake,
+        "get_business_account_gifts",
+        connection.clone(),
+    );
+    assert_eq!(all["ok"], true, "{all}");
+    assert_eq!(sent(&fake, "getBusinessAccountGifts"), connection);
+    assert_typed("OwnedGifts", &all["value"]);
+    assert_eq!(all["value"]["total_count"], 3);
+    assert_eq!(
+        owned_gift_ids(&all["value"]),
+        ["unique", "regular_two", "regular"]
+    );
+
+    // Every optional: the flags that exclude, dearest first, from an offset, a page.
+    let every = json!({"business_connection_id": "bc-1", "exclude_unsaved": false,
+                       "exclude_saved": false, "exclude_unlimited": true,
+                       "exclude_limited_upgradable": false,
+                       "exclude_limited_non_upgradable": true, "exclude_from_blockchain": true,
+                       "exclude_unique": true, "sort_by_price": true, "offset": "0",
+                       "limit": 10});
+    let read = act(
+        &mut plugin,
+        &fake,
+        "get_business_account_gifts",
+        every.clone(),
+    );
+    assert_eq!(sent(&fake, "getBusinessAccountGifts"), every);
+    assert_typed("OwnedGifts", &read["value"]);
+    assert_eq!(read["value"]["total_count"], 1);
+    assert_eq!(owned_gift_ids(&read["value"]), ["regular_two"]);
+
+    let mut page = |offset: Option<&str>| {
+        let mut args = with(connection.clone(), json!({"limit": 1}));
+        if let Some(offset) = offset {
+            args["offset"] = json!(offset);
+        }
+        act(&mut plugin, &fake, "get_business_account_gifts", args)
+    };
+    let first = page(None);
+    assert_eq!(owned_gift_ids(&first["value"]), ["unique"]);
+    assert_eq!(first["value"]["total_count"], 3);
+    let next = first["value"]["next_offset"]
+        .as_str()
+        .expect("more to read")
+        .to_string();
+    let second = page(Some(&next));
+    assert_eq!(owned_gift_ids(&second["value"]), ["regular_two"]);
+
+    // Every gift of the account is saved to its profile page.
+    for (exclude, left) in [("exclude_saved", 0), ("exclude_unsaved", 3)] {
+        let args = with(connection.clone(), json!({exclude: true}));
+        let read = act(&mut plugin, &fake, "get_business_account_gifts", args);
+        assert_typed("OwnedGifts", &read["value"]);
+        assert_eq!(read["value"]["total_count"], left, "{exclude}");
+    }
+    assert_connection_and_right_refused(
+        &mut plugin,
+        &fake,
+        "get_business_account_gifts",
+        connection,
+    );
+    end(plugin, &fake);
+}
+
+/// `delete_business_account_gift` deletes a gift of the account for no Stars; a gift it does not
+/// own, an unknown connection and one without the right are refused.
+#[test]
+fn delete_business_account_gift_deletes_a_gift_of_the_account() {
+    let fake = FakeTelegram::start();
+    business_account(&fake, "bc-1");
+    let mut plugin = child();
+    let args = json!({"business_connection_id": "bc-1", "owned_gift_id": "regular_two"});
+    let deleted = act(
+        &mut plugin,
+        &fake,
+        "delete_business_account_gift",
+        args.clone(),
+    );
+    assert_eq!(deleted, json!({"ok": true}), "{deleted}");
+    assert_eq!(sent(&fake, "deleteBusinessAccountGift"), args);
+    let held: Vec<Value> = fake
+        .business_gifts("bc-1")
+        .iter()
+        .map(|g| g["owned_gift_id"].clone())
+        .collect();
+    assert_eq!(held, ["regular", "unique"]);
+    assert_eq!(fake.business_stars("bc-1"), 0);
+
+    assert_eq!(
+        act(
+            &mut plugin,
+            &fake,
+            "delete_business_account_gift",
+            args.clone()
+        ),
+        refused("delete_business_account_gift", NO_OWNED_GIFT)
+    );
+    assert_connection_and_right_refused(&mut plugin, &fake, "delete_business_account_gift", args);
+    assert_eq!(fake.business_gifts("bc-1").len(), 2);
+    end(plugin, &fake);
+}
+
+/// A clickable area of a story: a `StoryArea` of a position and a link.
+fn link_area() -> Value {
+    json!({"position": {"x_percentage": 50.0, "y_percentage": 25.5, "width_percentage": 20.0,
+                        "height_percentage": 10.0, "rotation_angle": 15.0,
+                        "corner_radius_percentage": 3.0},
+           "type": {"type": "Link", "url": "https://example.com/open"}})
+}
+
+/// `link_area` as Telegram takes it.
+fn link_area_sent() -> Value {
+    let mut area = link_area();
+    area["type"]["type"] = json!("link");
+    area
+}
+
+/// `post_story` takes every kind of optional beside a photo by path, which is the part `file0`
+/// its `content` refers to: an `active_period`, a caption with its `parse_mode` as Telegram's word
+/// and its entities, `areas` (a `StoryArea` of an `AreaPosition` and a link) and both flags; a
+/// video by file id is a JSON body. It gives the `Story` of the account's chat, which the account
+/// holds with what it was posted with, and refuses what Telegram refuses.
+#[test]
+fn post_story_posts_a_story_with_every_kind_of_optional() {
+    let fake = FakeTelegram::start();
+    with_every_right(&fake, "bc-1");
+    let dir = TempDir::new("post-story");
+    let (path, bytes) = upload_png(&dir);
+    fake.seed_file("BAACAgQAAxkDAAIstory", b"the video");
+    let mut plugin = child();
+    let method = "postStory";
+
+    let posted = act(
+        &mut plugin,
+        &fake,
+        "post_story",
+        json!({"business_connection_id": "bc-1",
+               "content": bound("InputStoryContent", json!({"type": "Photo", "photo": path})),
+               "active_period": 86400, "caption": "*Open* today", "parse_mode": "Markdown_V2",
+               "caption_entities": bound("list[MessageEntity]",
+                   json!([{"type": "Bold", "offset": 0, "length": 5}])),
+               "areas": bound("list[StoryArea]", json!([link_area()])),
+               "post_to_chat_page": true, "protect_content": false}),
+    );
+    assert_eq!(posted["ok"], true, "{posted}");
+    let call = fake.calls(method).pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    for (name, value) in [
+        ("business_connection_id", "bc-1"),
+        ("active_period", "86400"),
+        ("caption", "*Open* today"),
+        ("parse_mode", "MarkdownV2"),
+        ("post_to_chat_page", "true"),
+        ("protect_content", "false"),
+    ] {
+        assert_eq!(call.params[name], value, "{name}");
+    }
+    assert_eq!(
+        json_field(&fake, method, "content"),
+        json!({"type": "photo", "photo": "attach://file0"})
+    );
+    assert_eq!(
+        json_field(&fake, method, "caption_entities"),
+        json!([{"type": "bold", "offset": 0, "length": 5}])
+    );
+    assert_eq!(
+        json_field(&fake, method, "areas"),
+        json!([link_area_sent()])
+    );
+    assert_eq!(parts(&fake, method), [("file0".to_string(), bytes.clone())]);
+    let story = &posted["value"];
+    assert_typed("Story", story);
+    assert_eq!(story["chat"]["id"], PRIVATE);
+    let held = fake.business_account("bc-1").unwrap().stories;
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].id, story["id"].as_i64().unwrap());
+    assert_eq!(
+        (held[0].content.kind.as_str(), &held[0].content.bytes),
+        ("photo", &bytes)
+    );
+    assert_eq!(held[0].caption.as_deref(), Some("*Open* today"));
+    assert_eq!(held[0].parse_mode.as_deref(), Some("MarkdownV2"));
+    assert_eq!(
+        held[0].entities,
+        Some(json!([{"type": "bold", "offset": 0, "length": 5}]))
+    );
+    assert_eq!(held[0].areas, Some(json!([link_area_sent()])));
+    assert_eq!(
+        (
+            held[0].active_period,
+            held[0].post_to_chat_page,
+            held[0].protect_content
+        ),
+        (86400, true, false)
+    );
+
+    // A video by file id, with what only a video takes: a JSON body.
+    let video = json!({"business_connection_id": "bc-1", "active_period": 21600,
+                       "content": bound("InputStoryContent",
+                           json!({"type": "Video", "video": "BAACAgQAAxkDAAIstory",
+                                  "duration": 4.5, "cover_frame_timestamp": 1.0,
+                                  "is_animation": true}))});
+    let posted = act(&mut plugin, &fake, "post_story", video);
+    assert_eq!(posted["ok"], true, "{posted}");
+    assert_eq!(
+        fake.calls(method).pop().unwrap().content_type,
+        "application/json"
+    );
+    assert_eq!(
+        sent(&fake, method),
+        json!({"business_connection_id": "bc-1", "active_period": 21600,
+               "content": {"type": "video", "video": "BAACAgQAAxkDAAIstory", "duration": 4.5,
+                           "cover_frame_timestamp": 1.0, "is_animation": true}})
+    );
+    assert_typed("Story", &posted["value"]);
+    assert_ne!(posted["value"]["id"], story["id"]);
+    let held = fake.business_account("bc-1").unwrap().stories;
+    assert_eq!(held.len(), 2);
+    assert_eq!(held[1].content.kind, "video");
+    assert_eq!(held[1].content.file_id, "BAACAgQAAxkDAAIstory");
+    assert_eq!(held[1].content.bytes, b"the video");
+    assert_eq!(
+        (held[1].caption.clone(), held[1].areas.clone()),
+        (None, None)
+    );
+    assert_eq!(held[1].active_period, 21600);
+
+    let plain = json!({"business_connection_id": "bc-1", "active_period": 86400,
+                       "content": bound("InputStoryContent",
+                           json!({"type": "Video", "video": "BAACAgQAAxkDAAIstory"}))});
+    for (period, content, why) in [
+        (3600, plain["content"].clone(), BAD_PERIOD),
+        (
+            86400,
+            bound(
+                "InputStoryContent",
+                json!({"type": "Video", "video": "nothing"}),
+            ),
+            "invalid file_id",
+        ),
+    ] {
+        let args = with(
+            plain.clone(),
+            json!({"active_period": period, "content": content}),
+        );
+        assert_eq!(
+            act(&mut plugin, &fake, "post_story", args),
+            refused("post_story", why),
+            "{period}"
+        );
+    }
+    assert_connection_and_right_refused(&mut plugin, &fake, "post_story", plain);
+    assert_eq!(fake.business_account("bc-1").unwrap().stories.len(), 2);
+    end(plugin, &fake);
+}
+
+/// `edit_story` replaces the content of a story the bot posted, with a video by file id (a JSON
+/// body) or a photo by path (a part), and its caption, `parse_mode`, entities and `areas`; the
+/// `Story` is the one posted. A story the account does not hold, an unknown connection and one
+/// without the right are refused.
+#[test]
+fn edit_story_replaces_the_content_the_caption_and_the_areas() {
+    let fake = FakeTelegram::start();
+    with_every_right(&fake, "bc-1");
+    let dir = TempDir::new("edit-story");
+    let (path, bytes) = upload_png(&dir);
+    fake.seed_file("BAACAgQAAxkDAAIedit", b"the edit");
+    let mut plugin = child();
+    let method = "editStory";
+    let posted = act(
+        &mut plugin,
+        &fake,
+        "post_story",
+        json!({"business_connection_id": "bc-1", "active_period": 43200,
+               "content": bound("InputStoryContent",
+                   json!({"type": "Photo", "photo": "https://example.com/a.jpg"})),
+               "caption": "before", "areas": bound("list[StoryArea]", json!([link_area()]))}),
+    );
+    assert_eq!(posted["ok"], true, "{posted}");
+    let id = posted["value"]["id"].as_i64().unwrap();
+
+    // The video by file id, with no caption and no areas: they are cleared.
+    let video = json!({"business_connection_id": "bc-1", "story_id": id,
+                       "content": bound("InputStoryContent",
+                           json!({"type": "Video", "video": "BAACAgQAAxkDAAIedit"}))});
+    let edited = act(&mut plugin, &fake, "edit_story", video.clone());
+    assert_eq!(edited["ok"], true, "{edited}");
+    assert_eq!(
+        fake.calls(method).pop().unwrap().content_type,
+        "application/json"
+    );
+    assert_eq!(
+        sent(&fake, method),
+        json!({"business_connection_id": "bc-1", "story_id": id,
+               "content": {"type": "video", "video": "BAACAgQAAxkDAAIedit"}})
+    );
+    assert_typed("Story", &edited["value"]);
+    assert_eq!(edited["value"], posted["value"]);
+    let held = fake.business_account("bc-1").unwrap().stories;
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].content.kind, "video");
+    assert_eq!(held[0].content.bytes, b"the edit");
+    assert_eq!(
+        (held[0].caption.clone(), held[0].areas.clone()),
+        (None, None)
+    );
+    assert_eq!(held[0].active_period, 43200);
+
+    // A photo by path with every optional: the part, and the rest as form fields.
+    let photo = act(
+        &mut plugin,
+        &fake,
+        "edit_story",
+        json!({"business_connection_id": "bc-1", "story_id": id,
+               "content": bound("InputStoryContent", json!({"type": "Photo", "photo": path})),
+               "caption": "<b>after</b>", "parse_mode": "Html",
+               "caption_entities": bound("list[MessageEntity]",
+                   json!([{"type": "Italic", "offset": 0, "length": 3}])),
+               "areas": bound("list[StoryArea]", json!([link_area()]))}),
+    );
+    assert_eq!(photo["ok"], true, "{photo}");
+    let call = fake.calls(method).pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    assert_eq!(call.params["story_id"], id.to_string());
+    assert_eq!(call.params["caption"], "<b>after</b>");
+    assert_eq!(call.params["parse_mode"], "HTML");
+    assert_eq!(
+        json_field(&fake, method, "content"),
+        json!({"type": "photo", "photo": "attach://file0"})
+    );
+    assert_eq!(
+        json_field(&fake, method, "caption_entities"),
+        json!([{"type": "italic", "offset": 0, "length": 3}])
+    );
+    assert_eq!(
+        json_field(&fake, method, "areas"),
+        json!([link_area_sent()])
+    );
+    assert_eq!(parts(&fake, method), [("file0".to_string(), bytes.clone())]);
+    let held = fake.business_account("bc-1").unwrap().stories;
+    assert_eq!(
+        (held[0].content.kind.as_str(), &held[0].content.bytes),
+        ("photo", &bytes)
+    );
+    assert_eq!(held[0].caption.as_deref(), Some("<b>after</b>"));
+    assert_eq!(held[0].parse_mode.as_deref(), Some("HTML"));
+    assert_eq!(held[0].areas, Some(json!([link_area_sent()])));
+
+    let missing = with(video.clone(), json!({"story_id": id + 1000}));
+    assert_eq!(
+        act(&mut plugin, &fake, "edit_story", missing),
+        refused("edit_story", NO_STORY)
+    );
+    assert_connection_and_right_refused(&mut plugin, &fake, "edit_story", video);
+    assert_eq!(fake.business_account("bc-1").unwrap().stories.len(), 1);
+    end(plugin, &fake);
+}
+
+/// `repost_story` reposts a story the bot posted on one account onto another, with `from_chat_id`
+/// an `int`, the optional flags and its own `active_period`, and gives the `Story` of the other
+/// account's chat. A story the chat's account does not hold, a period Telegram does not take, an
+/// unknown connection and a connection without the right, on either account, are refused.
+#[test]
+fn repost_story_copies_a_story_onto_another_account() {
+    let fake = FakeTelegram::start();
+    with_every_right(&fake, "bc-1");
+    fake.seed_business_connection("bc-2", BERTIL, BUSINESS_RIGHTS, 0);
+    let mut plugin = child();
+    let posted = act(
+        &mut plugin,
+        &fake,
+        "post_story",
+        json!({"business_connection_id": "bc-1", "active_period": 86400,
+               "content": bound("InputStoryContent",
+                   json!({"type": "Photo", "photo": "https://example.com/a.jpg"})),
+               "caption": "Open today"}),
+    );
+    assert_eq!(posted["ok"], true, "{posted}");
+    let id = posted["value"]["id"].as_i64().unwrap();
+
+    let args = json!({"business_connection_id": "bc-2", "from_chat_id": PRIVATE,
+                      "from_story_id": id, "active_period": 43200,
+                      "post_to_chat_page": true, "protect_content": true});
+    let reposted = act(&mut plugin, &fake, "repost_story", args.clone());
+    assert_eq!(reposted["ok"], true, "{reposted}");
+    assert_eq!(sent(&fake, "repostStory"), args);
+    assert!(sent(&fake, "repostStory")["from_chat_id"].is_i64());
+    assert_typed("Story", &reposted["value"]);
+    assert_eq!(reposted["value"]["chat"]["id"], BERTIL);
+    let copy = reposted["value"]["id"].as_i64().unwrap();
+    assert_ne!(copy, id);
+    let copies = fake.business_account("bc-2").unwrap().stories;
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0].id, copy);
+    assert_eq!(
+        copies[0].content,
+        fake.business_account("bc-1").unwrap().stories[0].content
+    );
+    assert_eq!(copies[0].caption.as_deref(), Some("Open today"));
+    assert_eq!(
+        (
+            copies[0].active_period,
+            copies[0].post_to_chat_page,
+            copies[0].protect_content
+        ),
+        (43200, true, true)
+    );
+    // The story stays where it was posted, and a repost without the flags has none.
+    assert_eq!(fake.business_account("bc-1").unwrap().stories.len(), 1);
+    let plain = json!({"business_connection_id": "bc-2", "from_chat_id": PRIVATE,
+                       "from_story_id": id, "active_period": 21600});
+    let again = act(&mut plugin, &fake, "repost_story", plain.clone());
+    assert_eq!(again["ok"], true, "{again}");
+    assert_eq!(sent(&fake, "repostStory"), plain);
+    let copies = fake.business_account("bc-2").unwrap().stories;
+    assert_eq!(copies.len(), 2);
+    assert_eq!(
+        (copies[1].post_to_chat_page, copies[1].protect_content),
+        (false, false)
+    );
+
+    for (args, why) in [
+        (
+            with(plain.clone(), json!({"from_story_id": id + 1000})),
+            NO_STORY,
+        ),
+        (
+            with(plain.clone(), json!({"from_chat_id": GROUP})),
+            NO_STORY,
+        ),
+        (
+            with(plain.clone(), json!({"active_period": 3600})),
+            BAD_PERIOD,
+        ),
+    ] {
+        assert_eq!(
+            act(&mut plugin, &fake, "repost_story", args.clone()),
+            refused("repost_story", why),
+            "{args}"
+        );
+    }
+    assert_connection_and_right_refused(&mut plugin, &fake, "repost_story", plain.clone());
+    // The account the story is reposted from needs the right as well.
+    fake.seed_business_connection("bc-1", PRIVATE, &[], 300);
+    assert_eq!(
+        act(&mut plugin, &fake, "repost_story", plain),
+        refused("repost_story", NO_RIGHT)
+    );
+    assert_eq!(fake.business_account("bc-2").unwrap().stories.len(), 2);
+    end(plugin, &fake);
+}
+
+/// `delete_story` deletes a story the bot posted, from its account only; a story the account does
+/// not hold, an unknown connection and one without the right are refused.
+#[test]
+fn delete_story_deletes_a_story_of_the_account() {
+    let fake = FakeTelegram::start();
+    with_every_right(&fake, "bc-1");
+    fake.seed_business_connection("bc-2", BERTIL, BUSINESS_RIGHTS, 0);
+    let mut plugin = child();
+    let mut post = |connection: &str| {
+        let posted = act(
+            &mut plugin,
+            &fake,
+            "post_story",
+            json!({"business_connection_id": connection, "active_period": 86400,
+                   "content": bound("InputStoryContent",
+                       json!({"type": "Photo", "photo": "https://example.com/a.jpg"}))}),
+        );
+        assert_eq!(posted["ok"], true, "{posted}");
+        posted["value"]["id"].as_i64().unwrap()
+    };
+    let (mine, theirs) = (post("bc-1"), post("bc-2"));
+
+    let args = json!({"business_connection_id": "bc-1", "story_id": mine});
+    let deleted = act(&mut plugin, &fake, "delete_story", args.clone());
+    assert_eq!(deleted, json!({"ok": true}), "{deleted}");
+    assert_eq!(sent(&fake, "deleteStory"), args);
+    assert!(fake.business_account("bc-1").unwrap().stories.is_empty());
+
+    // It is gone, and the story of the other account is not this one's to delete.
+    for story_id in [mine, theirs] {
+        let args = with(args.clone(), json!({"story_id": story_id}));
+        assert_eq!(
+            act(&mut plugin, &fake, "delete_story", args),
+            refused("delete_story", NO_STORY),
+            "{story_id}"
+        );
+    }
+    assert_eq!(fake.business_account("bc-2").unwrap().stories.len(), 1);
+    assert_connection_and_right_refused(&mut plugin, &fake, "delete_story", args);
     end(plugin, &fake);
 }

@@ -3146,6 +3146,208 @@ ops :: service(telegram) {{
         Ok() => {{ }}
         Err(e) => fail("telegram.transfer_gift: #{{e.message}}")
       }}
+      match telegram.get_business_connection(BOT, business_connection_id="bc-1") {{
+        Ok(connection) => {{
+          $ echo #{{connection.id}} #{{int.to_str(connection.user.id)}} #{{int.to_str(connection.user_chat_id)}} #{{int.to_str(connection.date)}}
+        }}
+        Err(e) => fail("telegram.get_business_connection: #{{e.message}}")
+      }}
+      match telegram.read_business_message(BOT, business_connection_id="bc-1", chat_id=111111111, message_id=42) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.read_business_message: #{{e.message}}")
+      }}
+      match telegram.delete_business_messages(BOT, business_connection_id="bc-1", message_ids=[ 41, 42 ]) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_business_messages: #{{e.message}}")
+      }}
+      match telegram.set_business_account_name(BOT, business_connection_id="bc-1", first_name="Anna", last_name="Widgets") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_business_account_name: #{{e.message}}")
+      }}
+      match telegram.set_business_account_username(BOT, business_connection_id="bc-1", username="anna_widgets") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_business_account_username: #{{e.message}}")
+      }}
+      match telegram.set_business_account_bio(BOT, business_connection_id="bc-1", bio="Widgets, made to last") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_business_account_bio: #{{e.message}}")
+      }}
+      match telegram.set_business_account_profile_photo(
+        BOT,
+        business_connection_id="bc-1",
+        photo=telegram.InputProfilePhoto{{ type: Static, photo: "/srv/acme/widgets/me.png" }},
+        is_public=true,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_business_account_profile_photo: #{{e.message}}")
+      }}
+      match telegram.set_business_account_profile_photo(
+        BOT,
+        business_connection_id="bc-1",
+        photo=telegram.InputProfilePhoto{{ type: Animated, animation: "CgACAgQAAxkDAAIprofile", main_frame_timestamp: 2.5 }},
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_business_account_profile_photo: #{{e.message}}")
+      }}
+      match telegram.remove_business_account_profile_photo(BOT, business_connection_id="bc-1", is_public=true) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.remove_business_account_profile_photo: #{{e.message}}")
+      }}
+      match telegram.set_business_account_gift_settings(
+        BOT,
+        business_connection_id="bc-1",
+        show_gift_button=true,
+        accepted_gift_types=telegram.AcceptedGiftTypes{{
+          unlimited_gifts: true,
+          limited_gifts: true,
+          unique_gifts: false,
+          premium_subscription: true,
+          gifts_from_channels: false,
+        }},
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_business_account_gift_settings: #{{e.message}}")
+      }}
+      match telegram.get_business_account_star_balance(BOT, business_connection_id="bc-1") {{
+        Ok(balance) => {{
+          $ echo #{{int.to_str(balance.amount)}}
+          nanos := balance.nanostar_amount
+          if nanos != nil {{
+            $ echo #{{int.to_str(nanos)}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_business_account_star_balance: #{{e.message}}")
+      }}
+      match telegram.transfer_business_account_stars(BOT, business_connection_id="bc-1", star_count=50) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.transfer_business_account_stars: #{{e.message}}")
+      }}
+      match telegram.get_business_account_gifts(
+        BOT,
+        business_connection_id="bc-1",
+        exclude_unsaved=false,
+        exclude_saved=false,
+        exclude_unlimited=true,
+        exclude_limited_upgradable=false,
+        exclude_limited_non_upgradable=true,
+        exclude_unique=true,
+        exclude_from_blockchain=true,
+        sort_by_price=true,
+        offset="",
+        limit=5,
+      ) {{
+        Ok(owned) => {{
+          $ echo #{{int.to_str(owned.total_count)}} #{{owned.next_offset ?? ""}}
+        }}
+        Err(e) => fail("telegram.get_business_account_gifts: #{{e.message}}")
+      }}
+      match telegram.delete_business_account_gift(BOT, business_connection_id="bc-1", owned_gift_id="regular_two") {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_business_account_gift: #{{e.message}}")
+      }}
+      match telegram.post_story(
+        BOT,
+        business_connection_id="bc-1",
+        content=telegram.InputStoryContent{{ type: Photo, photo: "/srv/acme/widgets/story.jpg" }},
+        active_period=86400,
+        caption="*Open* today",
+        parse_mode=Markdown_V2,
+        areas=[
+          telegram.StoryArea{{
+            position: telegram.AreaPosition{{
+              x_percentage: 50.0,
+              y_percentage: 80.0,
+              width_percentage: 40.0,
+              height_percentage: 10.0,
+              rotation_angle: 0.0,
+              corner_radius_percentage: 5.0,
+            }},
+            type: telegram.StoryAreaType{{ type: Link, url: "https://example.com/open" }},
+          }},
+        ],
+        post_to_chat_page=true,
+        protect_content=false,
+      ) {{
+        Ok(story) => {{
+          $ echo #{{int.to_str(story.id)}} #{{int.to_str(story.chat.id)}}
+        }}
+        Err(e) => fail("telegram.post_story: #{{e.message}}")
+      }}
+      match telegram.post_story(
+        BOT,
+        business_connection_id="bc-1",
+        content=telegram.InputStoryContent{{
+          type: Video,
+          video: "BAACAgQAAxkDAAIstory",
+          duration: 12.5,
+          cover_frame_timestamp: 1.5,
+        }},
+        active_period=21600,
+        caption="Open today",
+        caption_entities=[ telegram.MessageEntity{{ type: Bold, offset: 0, length: 4 }} ],
+      ) {{
+        Ok(story) => {{
+          $ echo #{{int.to_str(story.id)}}
+        }}
+        Err(e) => fail("telegram.post_story: #{{e.message}}")
+      }}
+      match telegram.repost_story(
+        BOT,
+        business_connection_id="bc-1",
+        from_chat_id=111111111,
+        from_story_id=7,
+        active_period=43200,
+        post_to_chat_page=true,
+        protect_content=true,
+      ) {{
+        Ok(story) => {{
+          $ echo #{{int.to_str(story.id)}} #{{int.to_str(story.chat.id)}}
+        }}
+        Err(e) => fail("telegram.repost_story: #{{e.message}}")
+      }}
+      match telegram.edit_story(
+        BOT,
+        business_connection_id="bc-1",
+        story_id=7,
+        content=telegram.InputStoryContent{{ type: Photo, photo: "CgACAgQAAxkDAAIstoryphoto" }},
+        caption="<b>Closed</b>",
+        parse_mode=Html,
+        areas=[
+          telegram.StoryArea{{
+            position: telegram.AreaPosition{{
+              x_percentage: 20.0,
+              y_percentage: 20.0,
+              width_percentage: 30.0,
+              height_percentage: 10.0,
+              rotation_angle: 15.0,
+              corner_radius_percentage: 0.0,
+            }},
+            type: telegram.StoryAreaType{{ type: Unique_Gift, name: "PlushPepe-1" }},
+          }},
+        ],
+      ) {{
+        Ok(story) => {{
+          $ echo #{{int.to_str(story.id)}}
+        }}
+        Err(e) => fail("telegram.edit_story: #{{e.message}}")
+      }}
+      match telegram.edit_story(
+        BOT,
+        business_connection_id="bc-1",
+        story_id=8,
+        content=telegram.InputStoryContent{{ type: Photo, photo: "/srv/acme/widgets/story.jpg" }},
+        caption="Closed",
+        caption_entities=[ telegram.MessageEntity{{ type: Italic, offset: 0, length: 6 }} ],
+      ) {{
+        Ok(story) => {{
+          $ echo #{{int.to_str(story.id)}}
+        }}
+        Err(e) => fail("telegram.edit_story: #{{e.message}}")
+      }}
+      match telegram.delete_story(BOT, business_connection_id="bc-1", story_id=7) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.delete_story: #{{e.message}}")
+      }}
       match telegram.get_me(BOT) {{
         Ok(me) => {{
           $ echo #{{int.to_str(me.id)}}

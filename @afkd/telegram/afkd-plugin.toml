@@ -1,5 +1,5 @@
 name = "@afkd/telegram"
-version = "0.15.0"
+version = "0.16.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -16475,6 +16475,24 @@ returns = "UserChatBoosts"
   required = true
 
 [[action]]
+name = "get_business_connection"
+doc = "Use this method to get information about the connection of the bot with a busine"
+returns = "BusinessConnection"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
 name = "get_managed_bot_token"
 doc = "Use this method to get the token of a managed bot"
 returns = "str"
@@ -17172,6 +17190,341 @@ doc = "Removes verification from a chat that is currently verified on behalf of 
   required = true
 
 [[action]]
+name = "read_business_message"
+doc = "Marks an incoming message as read on behalf of a business account"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which to read the mess"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier of the chat in which the message was received"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Unique identifier of the message to mark as read"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "delete_business_messages"
+doc = "Deletes messages on behalf of a business account"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which to delete the me"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_ids"
+  doc = "A JSON-serialized list of 1-100 identifiers of messages to delete"
+  type = "list[int]"
+  named_only = true
+  required = true
+
+[[action]]
+name = "set_business_account_name"
+doc = "Changes the first and last name of a managed business account"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "first_name"
+  doc = "The new value of the first name for the business account"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "last_name"
+  doc = "The new value of the last name for the business account"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "set_business_account_username"
+doc = "Changes the username of a managed business account"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "username"
+  doc = "The new value of the username for the business account"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "set_business_account_bio"
+doc = "Changes the bio of a managed business account"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "bio"
+  doc = "The new value of the bio for the business account"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "set_business_account_profile_photo"
+doc = "Changes the profile photo of a managed business account"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "photo"
+  doc = "The new profile photo to set"
+  type = "InputProfilePhoto"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "is_public"
+  doc = "Pass True to set the public photo, which will be visible even if the main photo"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "remove_business_account_profile_photo"
+doc = "Removes the current profile photo of a managed business account"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "is_public"
+  doc = "Pass True to remove the public photo, which is visible even if the main photo is"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "set_business_account_gift_settings"
+doc = "Changes the privacy settings pertaining to incoming gifts in a managed business"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "show_gift_button"
+  doc = "Pass True if a button for sending a gift to the user or by the business account"
+  type = "bool"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "accepted_gift_types"
+  doc = "Types of gifts accepted by the business account"
+  type = "AcceptedGiftTypes"
+  named_only = true
+  required = true
+
+[[action]]
+name = "get_business_account_star_balance"
+doc = "Returns the amount of Telegram Stars owned by a managed business account"
+returns = "StarAmount"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "transfer_business_account_stars"
+doc = "Transfers Telegram Stars from the business account balance to the bot's balance"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "star_count"
+  doc = "Number of Telegram Stars to transfer"
+  type = "int"
+  named_only = true
+  required = true
+
+[[action]]
+name = "get_business_account_gifts"
+doc = "Returns the gifts received and owned by a managed business account"
+returns = "OwnedGifts"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "exclude_unsaved"
+  doc = "Pass True to exclude gifts that aren't saved to the account's profile page"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "exclude_saved"
+  doc = "Pass True to exclude gifts that are saved to the account's profile page"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "exclude_unlimited"
+  doc = "Pass True to exclude gifts that can be purchased an unlimited number of times"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "exclude_limited_upgradable"
+  doc = "Pass True to exclude gifts that can be purchased a limited number of times and c"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "exclude_limited_non_upgradable"
+  doc = "Pass True to exclude gifts that can be purchased a limited number of times and c"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "exclude_unique"
+  doc = "Pass True to exclude unique gifts"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "exclude_from_blockchain"
+  doc = "Pass True to exclude gifts that were assigned from the TON blockchain and can't"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "sort_by_price"
+  doc = "Pass True to sort results by gift price instead of send date"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "offset"
+  doc = "Offset of the first entry to return as received from the previous request"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "limit"
+  doc = "The maximum number of gifts to be returned"
+  type = "int"
+  named_only = true
+
+[[action]]
 name = "get_user_gifts"
 doc = "Returns the gifts owned and hosted by a user"
 returns = "OwnedGifts"
@@ -17429,6 +17782,229 @@ doc = "Transfers an owned unique gift to another user"
   doc = "The amount of Telegram Stars that will be paid for the transfer from the busines"
   type = "int"
   named_only = true
+
+[[action]]
+name = "delete_business_account_gift"
+doc = "Deletes a regular gift owned by a managed business account without receiving Tel"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "owned_gift_id"
+  doc = "Unique identifier of the regular gift that should be deleted"
+  type = "str"
+  named_only = true
+  required = true
+
+[[action]]
+name = "post_story"
+doc = "Posts a story on behalf of a managed business account"
+returns = "Story"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "content"
+  doc = "Content of the story"
+  type = "InputStoryContent"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "active_period"
+  doc = "Period after which the story is moved to the archive, in seconds"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "Caption of the story, 0-2048 characters after entities parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the story caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "areas"
+  doc = "A JSON-serialized list of clickable areas to be shown on the story"
+  type = "list[StoryArea]"
+  named_only = true
+
+  [[action.param]]
+  name = "post_to_chat_page"
+  doc = "Pass True to keep the story accessible after it expires"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Pass True if the content of the story must be protected from forwarding and scre"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "repost_story"
+doc = "Reposts a story on behalf of a business account from another business account"
+returns = "Story"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "from_chat_id"
+  doc = "Unique identifier of the chat which posted the story that should be reposted"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "from_story_id"
+  doc = "Unique identifier of the story that should be reposted"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "active_period"
+  doc = "Period after which the story is moved to the archive, in seconds"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "post_to_chat_page"
+  doc = "Pass True to keep the story accessible after it expires"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Pass True if the content of the story must be protected from forwarding and scre"
+  type = "bool"
+  named_only = true
+
+[[action]]
+name = "edit_story"
+doc = "Edits a story previously posted by the bot on behalf of a managed business accou"
+returns = "Story"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "story_id"
+  doc = "Unique identifier of the story to edit"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "content"
+  doc = "Content of the story"
+  type = "InputStoryContent"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "caption"
+  doc = "Caption of the story, 0-2048 characters after entities parsing"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "parse_mode"
+  doc = "Mode for parsing entities in the story caption"
+  type = "ParseMode"
+  named_only = true
+
+  [[action.param]]
+  name = "caption_entities"
+  doc = "A JSON-serialized list of special entities that appear in the caption, which can"
+  type = "list[MessageEntity]"
+  named_only = true
+
+  [[action.param]]
+  name = "areas"
+  doc = "A JSON-serialized list of clickable areas to be shown on the story"
+  type = "list[StoryArea]"
+  named_only = true
+
+[[action]]
+name = "delete_story"
+doc = "Deletes a story previously posted by the bot on behalf of a managed business acc"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "story_id"
+  doc = "Unique identifier of the story to delete"
+  type = "int"
+  named_only = true
+  required = true
 
 [[action]]
 name = "answer_web_app_query"

@@ -519,7 +519,29 @@ every release that completes it:
   `bot-api-pending.txt` beside the page. Each release removes its methods from that list, and
   the last one deletes the file.
 
-**This release, 0.15.0,** makes the seventeen methods for payments, Telegram Stars and gifts
+**This release, 0.16.0,** makes the seventeen methods for business accounts and stories
+actions: `get_business_connection`, `read_business_message`, `delete_business_messages`,
+`set_business_account_name`, `set_business_account_username`, `set_business_account_bio`,
+`set_business_account_profile_photo`, `remove_business_account_profile_photo`,
+`set_business_account_gift_settings`, `get_business_account_star_balance`,
+`transfer_business_account_stars`, `get_business_account_gifts`,
+`delete_business_account_gift`, `post_story`, `repost_story`, `edit_story` and `delete_story`.
+`get_business_connection` gives the `BusinessConnection`, `get_business_account_star_balance`
+the `StarAmount`, `get_business_account_gifts` the `OwnedGifts`, and `post_story`,
+`repost_story` and `edit_story` the `Story`; the other eleven give nothing. The rules need no
+new case. The `chat_id` of `read_business_message` and the `from_chat_id` of `repost_story` are
+`int`, since Telegram writes `Integer` there, and the `parse_mode` of `post_story` and
+`edit_story` is a `ParseMode`. A path in the `photo` or `video` of the `content` of
+`post_story` and `edit_story` (an `InputStoryContent`), and in the `photo` or `animation` of
+the `photo` of `set_business_account_profile_photo` (an `InputProfilePhoto`), is uploaded as a
+part and sent as `attach://file<n>`, while a file id stays as it is; the `accepted_gift_types`
+is an `AcceptedGiftTypes`, `areas` a `list[StoryArea]` and `message_ids` a `list[int]`. The
+test fake holds a business account under each connection a test seeds: the connection and the
+rights it grants the bot, the name, username and bio, the main and the public profile photo,
+the gift settings, the Stars, the gifts, the messages marked read and the stories posted. The
+remaining methods are still pending.
+
+**0.15.0** made the seventeen methods for payments, Telegram Stars and gifts
 actions: `send_invoice`, `create_invoice_link`, `answer_shipping_query`,
 `answer_pre_checkout_query`, `get_my_star_balance`, `get_star_transactions`,
 `refund_star_payment`, `edit_user_star_subscription`, `get_available_gifts`, `send_gift`,
@@ -537,7 +559,7 @@ file, so a path there is not uploaded. The test fake holds the invoices a bot se
 links it made, the shipping and pre-checkout queries it delivered, each answered once, the
 Stars the bot holds with the transactions and the payments behind them, the gifts a user, a
 chat or a business account owns, and the unique gifts a name stands for. The remaining
-methods are still pending.
+methods were still pending.
 
 **0.14.0** made the twenty methods for stickers, inline mode and web apps
 actions: `send_sticker`, `get_sticker_set`, `get_custom_emoji_stickers`, `upload_sticker_file`,
@@ -724,7 +746,7 @@ manifest, the binary, the skill and the licences, and nothing else.
 ## The actions
 
 Every action is one call any service makes from any slot, as the `telegram.Bot` it passes
-first. One hundred and seventy-one are Bot API methods, by
+first. One hundred and eighty-eight are Bot API methods, by
 [the rules above](#how-the-bot-api-maps), and one is the plugin's own. After `bot`, a
 parameter is Telegram's, by Telegram's name and named-only (`chat_id="-1001234567890"`,
 `text="klart"`), the ones Telegram requires required; a chat is its id as a string, or
@@ -903,6 +925,23 @@ parameter is Telegram's, by Telegram's name and named-only (`chat_id="-100123456
 | `convert_gift_to_stars` | `convertGiftToStars` | `result[nil, Error]`           |
 | `upgrade_gift`        | `upgradeGift`    | `result[nil, Error]`                 |
 | `transfer_gift`       | `transferGift`   | `result[nil, Error]`                 |
+| `get_business_connection` | `getBusinessConnection` | `result[BusinessConnection, Error]` |
+| `read_business_message` | `readBusinessMessage` | `result[nil, Error]`          |
+| `delete_business_messages` | `deleteBusinessMessages` | `result[nil, Error]`    |
+| `set_business_account_name` | `setBusinessAccountName` | `result[nil, Error]`   |
+| `set_business_account_username` | `setBusinessAccountUsername` | `result[nil, Error]` |
+| `set_business_account_bio` | `setBusinessAccountBio` | `result[nil, Error]`     |
+| `set_business_account_profile_photo` | `setBusinessAccountProfilePhoto` | `result[nil, Error]` |
+| `remove_business_account_profile_photo` | `removeBusinessAccountProfilePhoto` | `result[nil, Error]` |
+| `set_business_account_gift_settings` | `setBusinessAccountGiftSettings` | `result[nil, Error]` |
+| `get_business_account_star_balance` | `getBusinessAccountStarBalance` | `result[StarAmount, Error]` |
+| `transfer_business_account_stars` | `transferBusinessAccountStars` | `result[nil, Error]` |
+| `get_business_account_gifts` | `getBusinessAccountGifts` | `result[OwnedGifts, Error]` |
+| `delete_business_account_gift` | `deleteBusinessAccountGift` | `result[nil, Error]` |
+| `post_story`          | `postStory`      | `result[Story, Error]`               |
+| `repost_story`        | `repostStory`    | `result[Story, Error]`               |
+| `edit_story`          | `editStory`      | `result[Story, Error]`               |
+| `delete_story`        | `deleteStory`    | `result[nil, Error]`                 |
 | `download_file`       | (the file's bytes) | `result[nil, Error]`               |
 
 - **The values are Telegram's.** `parse_mode` and `allowed_updates` are enums, written by
@@ -1141,6 +1180,45 @@ parameter is Telegram's, by Telegram's name and named-only (`chat_id="-100123456
   upgraded to a unique one by `upgrade_gift` (with `keep_original_details` and the
   `star_count` the upgrade costs) and moved to the chat `new_owner_chat_id` by `transfer_gift`
   (a unique gift only, with its `star_count`); all three give nothing.
+- **Business accounts.** A business account the bot manages is named by its
+  `business_connection_id`, which a `business_connection` update, or the
+  `business_connection_id` of a `business_message`, carries. `get_business_connection` gives
+  the `BusinessConnection` with the `rights` the account granted the bot, and every other call
+  needs the one right it names (`can_read_messages`, `can_edit_name`, `can_view_gifts_and_stars`
+  and the rest), and a call without it is Telegram's refusal as the error.
+  `read_business_message` marks the message
+  `message_id` of the private chat `chat_id`, an `int`, as read. `delete_business_messages`
+  deletes the `message_ids`, a `list[int]` of one to a hundred messages of one chat.
+  `set_business_account_name` takes a `first_name` and a `last_name`,
+  `set_business_account_username` a `username` and `set_business_account_bio` a `bio`; a
+  `last_name`, `username` or `bio` that is left out or empty is cleared. `set_business_account_profile_photo` takes an `InputProfilePhoto` as the bot's own is
+  taken, a path uploaded and anything else sent as it is, and `is_public=true` makes it the
+  public photo, which stays visible when the account hides its main one;
+  `remove_business_account_profile_photo` takes the main photo off, or the public one with
+  `is_public=true`. `set_business_account_gift_settings` takes `show_gift_button` and the
+  `accepted_gift_types`, a `telegram.AcceptedGiftTypes` with its five flags. All of these give
+  nothing. `get_business_account_star_balance` gives the account's Stars as a `StarAmount`,
+  `transfer_business_account_stars` moves a `star_count` of 1 to 10000 of them to the bot's own
+  balance (more than the account has is `BALANCE_TOO_LOW`) and gives nothing,
+  `get_business_account_gifts` gives the `OwnedGifts` of the account, filtered, sorted and
+  paged as `get_chat_gifts`' are, and `delete_business_account_gift` deletes a regular gift by
+  its `owned_gift_id` for no Stars and gives nothing.
+- **Stories.** `post_story` posts a story on an account, with its `content`, a
+  `telegram.InputStoryContent` (`type: Photo` with a `photo`, or `type: Video` with a `video`,
+  its `duration`, `cover_frame_timestamp` and `is_animation`; a path in either is uploaded as
+  `attach://file0` and anything else is a file id or a URL), an `active_period` of 21600,
+  43200, 86400 or 172800 seconds, a `caption` in a `parse_mode` (a `ParseMode`) or with
+  `caption_entities`, `areas`, a `list[telegram.StoryArea]` each of a
+  `telegram.AreaPosition` (percentages of the story, and a `rotation_angle`) and a
+  `telegram.StoryAreaType` (`type: Link` with its `url`, or `Location`, `Suggested_Reaction`,
+  `Weather`, `Unique_Gift` with theirs), and `post_to_chat_page` and `protect_content`. It gives
+  the `Story`, whose `id` the other three name it by. `edit_story` takes a new `content`,
+  `caption` and `areas` for a story the bot posted, and a caption or areas it is not given
+  are cleared; `delete_story` deletes one, and `repost_story` posts one the bot posted on the account of the
+  chat `from_chat_id`, an `int`, as `from_story_id` on this one, for its own `active_period`;
+  both accounts must have granted `can_manage_stories`. `edit_story` and `repost_story` give
+  the `Story`, and `delete_story` nothing. A story the account does not hold is
+  `STORY_ID_INVALID`, and a period Telegram does not take is the error.
 - **`download_file(bot, file_path, to)`** writes the bytes a `File`'s `file_path` names, from
   `get_file`, to the absolute path `to`, whose directory must exist. Telegram hands a bot
   files of up to 20 MB, and refuses a larger one.
@@ -1360,6 +1438,48 @@ shop :: service(telegram) {
 }
 ```
 
+A service that takes the connections and messages of a business account reads the account's
+Stars, and posts a story from a picture on its disk on the account:
+
+```conf
+import "std:int"
+import "@afkd/telegram"
+
+desk :: service(telegram) {
+  token           "7712345678:AAHfiqksKZ8WmR2zSjiQ7_v4TMAKdiHm9T0"
+  chats           "111111111"
+  allowed_updates Business_Connection, Business_Message
+  work_dir        "/srv/acme/widgets"
+
+  on_run proc(run, bot, update) {
+    message := update.business_message
+    if message != nil {
+      connection := message.business_connection_id
+      if connection != nil {
+        match telegram.get_business_account_star_balance(bot, business_connection_id=connection) {
+          Ok(balance) => {
+            $ echo #{int.to_str(balance.amount)} Stars
+          }
+          Err(e) => fail("telegram.get_business_account_star_balance: #{e.message}")
+        }
+        match telegram.post_story(
+          bot,
+          business_connection_id=connection,
+          content=telegram.InputStoryContent{ type: Photo, photo: "/srv/acme/widgets/story.jpg" },
+          active_period=86400,
+          caption="Open today",
+        ) {
+          Ok(story) => {
+            $ echo #{int.to_str(story.id)}
+          }
+          Err(e) => fail("telegram.post_story: #{e.message}")
+        }
+      }
+    }
+  }
+}
+```
+
 **Nothing is queued.** Every action is done at once or refused, and a Telegram out of reach
 is an error. A call Telegram refuses is an error that says `Telegram refused it (error_code
 400): Bad Request: chat not found`, its code and its description. A 429 is waited out while
@@ -1474,7 +1594,8 @@ it made; the shipping and pre-checkout queries a test delivers, each answered on
 the bot holds, with the transactions that moved them and the payments behind them (the charge
 each refund names, and whether a subscription is canceled); the gifts a user or a chat owns,
 which share one list for a user and its private chat; the gifts of a business account, which
-a test seeds, and the Stars a conversion gives it; and the unique gifts a name stands for. It
+a test seeds and which belong to the account described next; and the unique gifts a name
+stands for. It
 answers as Telegram does where Telegram refuses: an invoice in Stars with more than one price
 or a `provider_token` that is not empty, a `subscription_period` without Stars or other than
 30 days, a shipping query answered `ok` with no options or not `ok` with no message, a charge
@@ -1487,6 +1608,26 @@ actions with its required parameters and every optional, holds the body the fake
 value given back (nothing, the `Message`, the `str` link, the `StarAmount`, the
 `StarTransactions`, the `Gifts`, the `OwnedGifts`, the `UniqueGift`) and the state the fake
 holds afterwards, and checks one refusal of each kind.
+
+The fake holds business accounts and stories too, each account under the connection a test
+seeds (the user it is of, the business bot rights granted to the bot and its Stars): the
+`BusinessConnection` `get_business_connection` gives, the name, username and bio, the main and
+the public profile photo (from the `attach://` part or the file id it names), the gift
+settings, the Stars (which a conversion of a gift grows and a transfer to the bot lowers, and
+which a paid upgrade or transfer of a gift still takes none of), the gifts, the messages
+marked read, and the stories posted, each a `Story` of the account's private chat held with
+its content, caption, areas and period. It answers as Telegram does where Telegram refuses: a
+connection it does not hold (`BUSINESS_CONNECTION_INVALID`), a call whose business bot right
+the connection lacks (`can_manage_stories` on both accounts for a repost, and for deleting a
+message the right to delete the bot's own or any), a message the connection does not hold, a
+balance too low (`BALANCE_TOO_LOW`), a gift the account does not own, a story it does not hold
+(`STORY_ID_INVALID`) and an `active_period` of none of the four. The wire suite calls each of
+the seventeen actions with its required parameters and every optional (a photo by path and a
+video by file id, an `AcceptedGiftTypes`, an `InputStoryContent`, an `AreaPosition` in a
+`StoryArea`, the `message_ids`, `caption_entities` and `areas` lists), holds the body the fake
+got (the story's photo and the profile photo as the part `file0`, byte for byte), the value
+given back (nothing, the `BusinessConnection`, the `StarAmount`, the `OwnedGifts`, the `Story`)
+and the state the fake holds afterwards, and checks one refusal of each kind.
 
 The fake holds a file to Telegram's `attach://` rule as well, for every method: a value
 `attach://file0` needs a part of that name in the form, a part nothing refers to is invalid,

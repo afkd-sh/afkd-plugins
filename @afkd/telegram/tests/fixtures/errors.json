@@ -80,5 +80,8 @@
   "business_connection_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: BUSINESS_CONNECTION_INVALID"},
   "owned_gift_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: OWNED_GIFT_NOT_FOUND"},
   "gift_not_regular": {"ok": false, "error_code": 400, "description": "Bad Request: the gift is not a regular gift"},
-  "gift_not_unique": {"ok": false, "error_code": 400, "description": "Bad Request: the gift is not a unique gift"}
+  "gift_not_unique": {"ok": false, "error_code": 400, "description": "Bad Request: the gift is not a unique gift"},
+  "business_right_missing": {"ok": false, "error_code": 400, "description": "Bad Request: the business connection lacks the business bot right this method requires"},
+  "story_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: STORY_ID_INVALID"},
+  "active_period_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: active_period must be one of 21600, 43200, 86400 and 172800"}
 }

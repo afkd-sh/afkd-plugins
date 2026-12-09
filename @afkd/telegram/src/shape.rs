@@ -888,7 +888,7 @@ mod tests {
     #[test]
     fn the_methods_read_whole() {
         let schema = schema().unwrap();
-        assert_eq!(schema.methods.len(), 171);
+        assert_eq!(schema.methods.len(), 188);
         let returns = |action: &str| schema.methods[action].returns.as_ref().map(|r| &r.ty);
         for (action, ty) in [
             ("send_invoice", "Message"),
@@ -898,6 +898,12 @@ mod tests {
             ("get_user_gifts", "OwnedGifts"),
             ("get_chat_gifts", "OwnedGifts"),
             ("get_unique_gift", "UniqueGift"),
+            ("get_business_connection", "BusinessConnection"),
+            ("get_business_account_star_balance", "StarAmount"),
+            ("get_business_account_gifts", "OwnedGifts"),
+            ("post_story", "Story"),
+            ("repost_story", "Story"),
+            ("edit_story", "Story"),
             ("send_sticker", "Message"),
             ("get_sticker_set", "StickerSet"),
             ("upload_sticker_file", "File"),
@@ -922,6 +928,17 @@ mod tests {
             "convert_gift_to_stars",
             "upgrade_gift",
             "transfer_gift",
+            "read_business_message",
+            "delete_business_messages",
+            "set_business_account_name",
+            "set_business_account_username",
+            "set_business_account_bio",
+            "set_business_account_profile_photo",
+            "remove_business_account_profile_photo",
+            "set_business_account_gift_settings",
+            "transfer_business_account_stars",
+            "delete_business_account_gift",
+            "delete_story",
             "create_new_sticker_set",
             "add_sticker_to_set",
             "set_sticker_position_in_set",
@@ -1016,6 +1033,13 @@ mod tests {
             Some(Ty::Enum("PollType".into()))
         );
         assert_eq!(param_ty("send_message_draft", "chat_id"), Some(Ty::Int));
+        // Telegram writes Integer for these two chat ids, so they are ints, not strs.
+        assert_eq!(param_ty("read_business_message", "chat_id"), Some(Ty::Int));
+        assert_eq!(param_ty("repost_story", "from_chat_id"), Some(Ty::Int));
+        assert_eq!(
+            param_ty("post_story", "parse_mode"),
+            Some(Ty::Enum("ParseMode".into()))
+        );
         // A parameter afkd reserves the name of is renamed in the manifest, and sent as
         // Telegram's own.
         let wire = |action: &str, param: &str| {

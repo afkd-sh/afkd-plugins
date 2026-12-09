@@ -168,24 +168,54 @@
 //! months and Stars pairs and records it ([`FakeTelegram::premium_gifts`]), and `getUserGifts` and
 //! `getChatGifts` read what a user or a chat owns, newest first, by the `exclude_*` filters,
 //! `sort_by_price`, `offset` and `limit`. Unique gifts are seeded by name
-//! ([`FakeTelegram::seed_unique_gift`]) for `getUniqueGift`; a business account's gifts are seeded
-//! under its connection ([`FakeTelegram::seed_business_gift`]), and `convertGiftToStars` (a regular
-//! gift, which leaves the account for its Stars), `upgradeGift` (a regular gift, which becomes a
-//! unique one) and `transferGift` (a unique gift, which goes to a chat) change them. Telegram
-//! refuses an invoice in Stars with more than one price or a `provider_token` that is not empty, a
-//! `subscription_period` other than 2592000 or without Stars, a query not issued or answered
-//! already (`query_too_old`), a shipping query answered `ok` without `shipping_options` or not
-//! `ok` without an `error_message` (as is a pre-checkout query), a charge the bot does not hold
-//! (`CHARGE_ID_INVALID`) or has refunded (`CHARGE_ALREADY_REFUNDED`), a gift not of the catalogue,
-//! a balance too low (`BALANCE_TOO_LOW`), neither or both of `user_id` and `chat_id`, a months and
-//! Stars pair that is not one of the three, a unique gift of a name it does not hold, a gift the
-//! business account does not own, converting or upgrading a unique gift and transferring a
-//! regular one. The page gives no error text, so these sentences are the fake's own reading of
-//! Telegram's. The fake records as invalid an invoice not held to the page's sizes and shapes (a
-//! title over 32 characters, prices that are no `LabeledPrice`s, more than 4 suggested tips, or
-//! one over `max_tip_amount`), a gift text over 128 characters, and a `limit` outside 1 to 100.
-//! The Stars of a business account are not held beyond what conversions give it, so a paid upgrade
-//! or transfer takes none.
+//! ([`FakeTelegram::seed_unique_gift`]) for `getUniqueGift`; a business account's gifts are held on
+//! the account ([`FakeTelegram::seed_business_gift`], see the next paragraph), and
+//! `convertGiftToStars` (a regular gift, which leaves the account for its Stars), `upgradeGift` (a
+//! regular gift, which becomes a unique one) and `transferGift` (a unique gift, which goes to a
+//! chat) change them. Telegram refuses an invoice in Stars with more than one price or a
+//! `provider_token` that is not empty, a `subscription_period` other than 2592000 or without
+//! Stars, a query not issued or answered already (`query_too_old`), a shipping query answered
+//! `ok` without `shipping_options` or not `ok` without an `error_message` (as is a pre-checkout
+//! query), a charge the bot does not hold (`CHARGE_ID_INVALID`) or has refunded
+//! (`CHARGE_ALREADY_REFUNDED`), a gift not of the catalogue, a balance too low
+//! (`BALANCE_TOO_LOW`), neither or both of `user_id` and `chat_id`, a months and Stars pair that
+//! is not one of the three, a unique gift of a name it does not hold, a gift the business account
+//! does not own, converting or upgrading a unique gift and transferring a regular one. The page
+//! gives no error text, so these sentences are the fake's own reading of Telegram's. The fake
+//! records as invalid an invoice not held to the page's sizes and shapes (a title over 32
+//! characters, prices that are no `LabeledPrice`s, more than 4 suggested tips, or one over
+//! `max_tip_amount`), a gift text over 128 characters, and a `limit` outside 1 to 100.
+//!
+//! **Business accounts and stories are held.** A test seeds a connection
+//! ([`FakeTelegram::seed_business_connection`]: its id, the user whose account it is, the
+//! business bot rights granted and the account's Stars), and the fake holds the account under it
+//! ([`FakeTelegram::business_account`]): the `BusinessConnection` `getBusinessConnection` answers,
+//! the name, username and bio, the main and the public profile photo (`is_public`, each from the
+//! `attach://` part, file id or URL of its `InputProfilePhoto`), the gift settings, the Stars
+//! (`getBusinessAccountStarBalance` reads them, `transferBusinessAccountStars` moves some to the
+//! bot's balance and records the `StarTransaction`), the gifts (`getBusinessAccountGifts` pages
+//! them as `getUserGifts` does, `deleteBusinessAccountGift` removes one, a connection nobody seeded
+//! that is given a gift is given every right), the messages `readBusinessMessage` marked read and
+//! the stories. A story is held under a minted id as a `Story` of the account's private chat with
+//! its content (an `attach://` part, a file id the fake holds or a URL, a photo or a video), caption,
+//! `parse_mode`, entities, areas, `active_period`, `post_to_chat_page` and `protect_content`:
+//! `postStory` adds one, `editStory` replaces its content, caption and areas, `deleteStory`
+//! removes it and `repostStory` copies one the bot posted on another account (`from_chat_id` is the
+//! private chat of its user) into this one. `deleteBusinessMessages` removes the messages of the
+//! connection that a delivered `business_message` holds. Telegram refuses a connection it does not
+//! hold (`BUSINESS_CONNECTION_INVALID`) and a method whose business bot right the connection
+//! lacks (`can_manage_stories` on both accounts for a repost; a message the bot sent takes
+//! `can_delete_sent_messages` or `can_delete_all_messages` to delete, any other the second), a
+//! message that is not held for the connection (`readBusinessMessage`) or to delete, a balance
+//! too low (`BALANCE_TOO_LOW`), a gift the account does not own, a story it does not hold
+//! (`STORY_ID_INVALID`) and an `active_period` other than 21600, 43200, 86400 or 172800 seconds.
+//! The fake records as invalid ids to delete not 1 to 100 or not of one chat, a `first_name` not
+//! of 1 to 64 characters, a `last_name` over 64, a `username` over 32, a `bio` over 140, an
+//! `AcceptedGiftTypes` missing one of its five flags, a `star_count` to transfer outside 1 to
+//! 10000, an `InputProfilePhoto` or an `InputStoryContent` that is of neither kind or names no
+//! file, and a path on a disk in either. An empty or left out `last_name`, `username` or `bio`
+//! clears it. The Stars of a business account only move by a transfer to the bot and by
+//! conversions, so a paid upgrade or transfer of a gift still takes none.
 //!
 //! **`attach://` is general, for every method.** A file Telegram takes inside a JSON
 //! parameter (an item of a media group, an option of a poll) is a multipart part the JSON
@@ -1006,7 +1036,138 @@ const METHODS: &[Method] = &[
         ],
         &[&["star_count"]],
     ),
+    ("getBusinessConnection", &["business_connection_id"], &[]),
+    (
+        "readBusinessMessage",
+        &["business_connection_id", "chat_id", "message_id"],
+        &[],
+    ),
+    (
+        "deleteBusinessMessages",
+        &["business_connection_id", "message_ids"],
+        &[],
+    ),
+    (
+        "setBusinessAccountName",
+        &["business_connection_id", "first_name"],
+        &[&["last_name"]],
+    ),
+    (
+        "setBusinessAccountUsername",
+        &["business_connection_id"],
+        &[&["username"]],
+    ),
+    (
+        "setBusinessAccountBio",
+        &["business_connection_id"],
+        &[&["bio"]],
+    ),
+    (
+        "setBusinessAccountProfilePhoto",
+        &["business_connection_id", "photo"],
+        &[&["is_public"]],
+    ),
+    (
+        "removeBusinessAccountProfilePhoto",
+        &["business_connection_id"],
+        &[&["is_public"]],
+    ),
+    (
+        "setBusinessAccountGiftSettings",
+        &[
+            "business_connection_id",
+            "show_gift_button",
+            "accepted_gift_types",
+        ],
+        &[],
+    ),
+    (
+        "getBusinessAccountStarBalance",
+        &["business_connection_id"],
+        &[],
+    ),
+    (
+        "transferBusinessAccountStars",
+        &["business_connection_id", "star_count"],
+        &[],
+    ),
+    (
+        "getBusinessAccountGifts",
+        &["business_connection_id"],
+        &[&["exclude_unsaved", "exclude_saved"], GIFT_FILTERS],
+    ),
+    (
+        "deleteBusinessAccountGift",
+        &["business_connection_id", "owned_gift_id"],
+        &[],
+    ),
+    (
+        "postStory",
+        &["business_connection_id", "content", "active_period"],
+        &[
+            STORY_CAPTION,
+            &["areas", "post_to_chat_page", "protect_content"],
+        ],
+    ),
+    (
+        "repostStory",
+        &[
+            "business_connection_id",
+            "from_chat_id",
+            "from_story_id",
+            "active_period",
+        ],
+        &[&["post_to_chat_page", "protect_content"]],
+    ),
+    (
+        "editStory",
+        &["business_connection_id", "story_id", "content"],
+        &[STORY_CAPTION, &["areas"]],
+    ),
+    ("deleteStory", &["business_connection_id", "story_id"], &[]),
 ];
+
+/// What `postStory` and `editStory` both take of a story's caption.
+const STORY_CAPTION: &[&str] = &["caption", "parse_mode", "caption_entities"];
+
+/// The business bot rights, `BusinessBotRights`' fields: what a connection may grant the bot.
+pub const BUSINESS_RIGHTS: &[&str] = &[
+    "can_reply",
+    "can_read_messages",
+    "can_delete_sent_messages",
+    "can_delete_all_messages",
+    "can_edit_name",
+    "can_edit_bio",
+    "can_edit_profile_photo",
+    "can_edit_username",
+    "can_change_gift_settings",
+    "can_view_gifts_and_stars",
+    "can_convert_gifts_to_stars",
+    "can_transfer_and_upgrade_gifts",
+    "can_transfer_stars",
+    "can_manage_stories",
+];
+
+/// The five flags of `AcceptedGiftTypes`, each required.
+const GIFT_TYPE_FLAGS: &[&str] = &[
+    "unlimited_gifts",
+    "limited_gifts",
+    "unique_gifts",
+    "premium_subscription",
+    "gifts_from_channels",
+];
+
+/// The seconds a story may stay up before it is archived: 6, 12, 24 and 48 hours.
+const STORY_PERIODS: &[i64] = &[6 * 3600, 12 * 3600, 86400, 2 * 86400];
+
+/// The most characters of a business account's first name and last name, its username and its
+/// bio, and the most messages one `deleteBusinessMessages` takes, and the most Stars one
+/// `transferBusinessAccountStars` moves.
+const MAX_ACCOUNT_NAME: usize = 64;
+const MAX_ACCOUNT_USERNAME: usize = 32;
+const MAX_ACCOUNT_BIO: usize = 140;
+const MAX_DELETED_MESSAGES: usize = 100;
+const MAX_STAR_TRANSFER: i64 = 10_000;
 
 /// What `sendInvoice` and `createInvoiceLink` both take besides what they require, in the order
 /// the page lists it.
@@ -1648,6 +1809,74 @@ pub struct StarPayment {
     pub refunded: bool,
 }
 
+/// The content of a story: the file of its `InputStoryContent`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoryContent {
+    /// Whether it is a `photo` or a `video`.
+    pub kind: String,
+    /// The file id it is held under, and its bytes (none for a URL).
+    pub file_id: String,
+    pub bytes: Vec<u8>,
+}
+
+/// A story of a business account: the `Story` the Bot API answered, the content it holds and what
+/// it was posted with.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AccountStory {
+    /// The minted id of the story, the `id` of its `Story`.
+    pub id: i64,
+    /// The `Story` as answered: the account's private chat, and the id.
+    pub story: Value,
+    pub content: StoryContent,
+    pub caption: Option<String>,
+    /// The `parse_mode` as sent.
+    pub parse_mode: Option<String>,
+    /// The `caption_entities` as sent.
+    pub entities: Option<Value>,
+    /// The `areas` as sent.
+    pub areas: Option<Value>,
+    pub active_period: i64,
+    pub post_to_chat_page: bool,
+    pub protect_content: bool,
+}
+
+/// A business account the bot acts for, held under its connection.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BusinessAccount {
+    /// The `BusinessConnection`, its `rights` the ones granted to the bot.
+    pub connection: Value,
+    pub first_name: String,
+    pub last_name: Option<String>,
+    pub username: Option<String>,
+    pub bio: Option<String>,
+    /// The main profile photo, and the public one that is shown whatever the privacy settings.
+    pub main_photo: Option<ProfilePhoto>,
+    pub public_photo: Option<ProfilePhoto>,
+    pub show_gift_button: bool,
+    /// The `AcceptedGiftTypes` as sent, once set.
+    pub accepted_gift_types: Option<Value>,
+    /// The Stars the account owns.
+    pub stars: i64,
+    /// The `OwnedGift`s, oldest first.
+    pub gifts: Vec<Value>,
+    /// The messages marked read, as (chat, message id).
+    pub read: Vec<(i64, i64)>,
+    /// The stories the bot posted, oldest first.
+    pub stories: Vec<AccountStory>,
+}
+
+impl BusinessAccount {
+    /// Whether the connection grants the bot the business bot right `right`.
+    fn grants(&self, right: &str) -> bool {
+        self.connection["rights"][right] == true
+    }
+
+    /// The private chat of the account's user, which its stories are of.
+    fn chat(&self) -> i64 {
+        self.connection["user_chat_id"].as_i64().unwrap_or_default()
+    }
+}
+
 /// A join request query the fake issued: whose request it is, the answer once the bot gave it
 /// (the parameters of `answerChatJoinRequestQuery`), and the Mini App shown for it.
 #[derive(Debug, Clone)]
@@ -1751,10 +1980,8 @@ struct Store {
     star_payments: HashMap<String, StarPayment>,
     /// The `OwnedGift`s of a user or a chat, by its id, oldest first.
     gifts: HashMap<i64, Vec<Value>>,
-    /// The `OwnedGift`s of a business account, by its `business_connection_id`, oldest first.
-    business_gifts: HashMap<String, Vec<Value>>,
-    /// The Stars the business accounts got by converting gifts, by `business_connection_id`.
-    business_stars: HashMap<String, i64>,
+    /// The business accounts, by `business_connection_id`.
+    business: HashMap<String, BusinessAccount>,
     /// The unique gifts, by their unique name.
     unique_gifts: HashMap<String, Value>,
     /// The Telegram Premium subscriptions the bot gifted: the parameters each came with.
@@ -1867,6 +2094,70 @@ impl Store {
             Some(id) => Ok(id),
             None => Err(self.refusal("user_not_found")),
         }
+    }
+
+    /// The user `id`, met as a plain user if the bot has not met them.
+    fn know_user(&mut self, id: i64) -> Value {
+        self.users
+            .entry(id)
+            .or_insert_with(
+                || json!({"id": id, "is_bot": false, "first_name": format!("User {id}")}),
+            )
+            .clone()
+    }
+
+    /// Hold the business account of `user` under the connection `id`: the user and their private
+    /// chat become known, the bot is granted `rights` and the account owns `stars`. A connection
+    /// held already is changed as its user may change it, and keeps what the account holds.
+    /// Returns the `BusinessConnection`.
+    fn connect(&mut self, id: &str, user: i64, rights: &[&str], stars: i64) -> Value {
+        if let Some(right) = rights.iter().find(|r| !BUSINESS_RIGHTS.contains(r)) {
+            panic!("`{right}` is no business bot right");
+        }
+        let who = self.know_user(user);
+        let mut chat = json!({"id": user, "type": "private"});
+        for field in ["first_name", "last_name", "username"] {
+            if let Some(value) = who.get(field) {
+                chat[field] = value.clone();
+            }
+        }
+        self.register_chat(&chat);
+        let granted: Map<String, Value> = rights
+            .iter()
+            .map(|right| ((*right).to_string(), json!(true)))
+            .collect();
+        let mut connection = self.template("getBusinessConnection");
+        connection["id"] = json!(id);
+        connection["user"] = who.clone();
+        connection["user_chat_id"] = json!(user);
+        connection["date"] = json!(now_secs());
+        connection["rights"] = Value::Object(granted);
+        connection["is_enabled"] = json!(true);
+        if let Some(account) = self.business.get_mut(id) {
+            account.connection = connection.clone();
+            account.stars = stars;
+            return connection;
+        }
+        let text_of = |field: &str| who.get(field).and_then(Value::as_str).map(str::to_string);
+        self.business.insert(
+            id.to_string(),
+            BusinessAccount {
+                connection: connection.clone(),
+                first_name: text_of("first_name").unwrap_or_default(),
+                last_name: text_of("last_name"),
+                username: text_of("username"),
+                bio: None,
+                main_photo: None,
+                public_photo: None,
+                show_gift_button: false,
+                accepted_gift_types: None,
+                stars,
+                gifts: Vec::new(),
+                read: Vec::new(),
+                stories: Vec::new(),
+            },
+        );
+        connection
     }
 
     /// The next message id in `chat`, one past the highest it holds.
@@ -2488,9 +2779,25 @@ impl FakeTelegram {
         gift
     }
 
+    /// The bot is connected to the business account of `user` (who becomes known, and so does
+    /// their private chat) as the connection `id`, granted the business bot `rights` (names of
+    /// [`BUSINESS_RIGHTS`]), and the account owns `stars`; seeded again, a connection takes the
+    /// rights and the Stars and keeps what the account holds. Returns the `BusinessConnection`,
+    /// as `getBusinessConnection` gives it.
+    pub fn seed_business_connection(
+        &self,
+        id: &str,
+        user: i64,
+        rights: &[&str],
+        stars: i64,
+    ) -> Value {
+        lock(&self.store).connect(id, user, rights, stars)
+    }
+
     /// The business account of `business_connection_id` owns `gift`, an `OwnedGift` that is held
     /// under the `owned_gift_id` given, which the account's methods name it by. A unique gift
-    /// it owns is held for `getUniqueGift` too.
+    /// it owns is held for `getUniqueGift` too. A connection nobody seeded is made one of Anna's
+    /// account with every right and no Stars.
     pub fn seed_business_gift(
         &self,
         business_connection_id: &str,
@@ -2506,27 +2813,35 @@ impl FakeTelegram {
                     .or_insert_with(|| gift["gift"].clone());
             }
         }
-        s.business_gifts
-            .entry(business_connection_id.to_string())
-            .or_default()
-            .push(gift);
+        if !s.business.contains_key(business_connection_id) {
+            s.connect(business_connection_id, PRIVATE, BUSINESS_RIGHTS, 0);
+        }
+        if let Some(account) = s.business.get_mut(business_connection_id) {
+            account.gifts.push(gift);
+        }
+    }
+
+    /// The business account held under the connection `business_connection_id`, as the fake holds
+    /// it now.
+    pub fn business_account(&self, business_connection_id: &str) -> Option<BusinessAccount> {
+        lock(&self.store)
+            .business
+            .get(business_connection_id)
+            .cloned()
     }
 
     /// The gifts the business account of `business_connection_id` owns, oldest first.
     pub fn business_gifts(&self, business_connection_id: &str) -> Vec<Value> {
-        lock(&self.store)
-            .business_gifts
-            .get(business_connection_id)
-            .cloned()
+        self.business_account(business_connection_id)
+            .map(|account| account.gifts)
             .unwrap_or_default()
     }
 
-    /// The Stars the business account of `business_connection_id` got by converting gifts.
+    /// The Stars the business account of `business_connection_id` owns: what a seed gave it, and
+    /// what converting gifts gave it, less what it transferred to the bot.
     pub fn business_stars(&self, business_connection_id: &str) -> i64 {
-        lock(&self.store)
-            .business_stars
-            .get(business_connection_id)
-            .copied()
+        self.business_account(business_connection_id)
+            .map(|account| account.stars)
             .unwrap_or_default()
     }
 
@@ -3298,6 +3613,23 @@ fn dispatch(s: &mut Store, method: &str, p: &Map<String, Value>, files: &[SeenFi
         "convertGiftToStars" => convert_gift_to_stars(s, p),
         "upgradeGift" => upgrade_gift(s, p),
         "transferGift" => transfer_gift(s, p),
+        "getBusinessConnection" => get_business_connection(s, p),
+        "readBusinessMessage" => read_business_message(s, p),
+        "deleteBusinessMessages" => delete_business_messages(s, p),
+        "setBusinessAccountName" => set_business_account_name(s, p),
+        "setBusinessAccountUsername" => set_business_account_username(s, p),
+        "setBusinessAccountBio" => set_business_account_bio(s, p),
+        "setBusinessAccountProfilePhoto" => set_business_account_profile_photo(s, p, files),
+        "removeBusinessAccountProfilePhoto" => remove_business_account_profile_photo(s, p),
+        "setBusinessAccountGiftSettings" => set_business_account_gift_settings(s, p),
+        "getBusinessAccountStarBalance" => get_business_account_star_balance(s, p),
+        "transferBusinessAccountStars" => transfer_business_account_stars(s, p),
+        "getBusinessAccountGifts" => get_business_account_gifts(s, p),
+        "deleteBusinessAccountGift" => delete_business_account_gift(s, p),
+        "postStory" => post_story(s, p, files),
+        "repostStory" => repost_story(s, p),
+        "editStory" => edit_story(s, p, files),
+        "deleteStory" => delete_story(s, p),
         _ => send_file(s, method, p, files),
     }
 }
@@ -5279,10 +5611,14 @@ fn get_my_text(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
     Ok(result)
 }
 
-/// Set the bot's profile photo: an `InputProfilePhotoStatic` or an `InputProfilePhotoAnimated`,
-/// its file an `attach://` part, a file id the fake holds or a URL.
-fn set_my_profile_photo(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
-    let method = "setMyProfilePhoto";
+/// The profile photo the `photo` of `method` is: an `InputProfilePhotoStatic` or an
+/// `InputProfilePhotoAnimated`, its file an `attach://` part, a file id the fake holds or a URL.
+fn input_profile_photo(
+    s: &mut Store,
+    method: &str,
+    p: &Map<String, Value>,
+    files: &[SeenFile],
+) -> Result<ProfilePhoto, Answer> {
     let photo = structured(&p["photo"]);
     let animated = match photo["type"].as_str() {
         Some("static") => false,
@@ -5301,12 +5637,18 @@ fn set_my_profile_photo(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile
         .get(&held.file_id)
         .map(|f| f.bytes.clone())
         .unwrap_or_default();
-    s.profile_photo = Some(ProfilePhoto {
+    Ok(ProfilePhoto {
         animated,
         file_id: held.file_id,
         bytes,
         main_frame_timestamp: float(photo.get("main_frame_timestamp")),
-    });
+    })
+}
+
+/// Set the bot's profile photo.
+fn set_my_profile_photo(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let method = "setMyProfilePhoto";
+    s.profile_photo = Some(input_profile_photo(s, method, p, files)?);
     Ok(s.template(method))
 }
 
@@ -6968,16 +7310,22 @@ fn gift_kept(owned: &Value, p: &Map<String, Value>) -> bool {
     !by_kind && !(excluded("exclude_saved") && saved) && !(excluded("exclude_unsaved") && !saved)
 }
 
-/// The gifts a user or a chat owns, newest first (or dearest first with `sort_by_price`, a unique
-/// gift priced 0), without the ones the filters exclude, from `offset` (the empty string, or the
-/// `next_offset` an earlier answer gave) at most `limit` of them (1 to 100, 100 by default).
-/// `total_count` is the number kept by the filters.
+/// The gifts a user or a chat owns, paged by `gift_page`.
 fn owned_gifts(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
     let owner = if method == "getUserGifts" {
         s.user(p.get("user_id"))?
     } else {
         s.chat(&p["chat_id"])?
     };
+    let held = s.gifts.get(&owner).cloned().unwrap_or_default();
+    gift_page(s, method, p, held)
+}
+
+/// The `held` gifts (oldest first), newest first (or dearest first with `sort_by_price`, a unique
+/// gift priced 0), without the ones the filters of `p` exclude, from `offset` (the empty string,
+/// or the `next_offset` an earlier answer gave) at most `limit` of them (1 to 100, 100 by
+/// default). `total_count` is the number kept by the filters.
+fn gift_page(s: &mut Store, method: &str, p: &Map<String, Value>, held: Vec<Value>) -> Outcome {
     let offset = match p.get("offset") {
         None => 0,
         Some(v) if v.as_str() == Some("") => 0,
@@ -6991,17 +7339,7 @@ fn owned_gifts(s: &mut Store, method: &str, p: &Map<String, Value>) -> Outcome {
         Some(Some(n)) if (1..=MAX_PAGE).contains(&n) => n as usize,
         Some(_) => return Err(s.malformed(method, "limit is not 1-100")),
     };
-    let mut kept: Vec<Value> = s
-        .gifts
-        .get(&owner)
-        .map(|held| {
-            held.iter()
-                .rev()
-                .filter(|g| gift_kept(g, p))
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut kept: Vec<Value> = held.into_iter().rev().filter(|g| gift_kept(g, p)).collect();
     if flag(p.get("sort_by_price")) {
         let price = |g: &Value| g["gift"]["star_count"].as_i64().unwrap_or(0);
         kept.sort_by_key(|g| std::cmp::Reverse(price(g)));
@@ -7038,15 +7376,18 @@ fn unique_of(s: &Store, name: &str, base_name: &str, number: i64, gift_id: &str)
 }
 
 /// The gift of a business account `p` names: the account's connection, and where in its gifts the
-/// gift is. A connection that owns no gifts and was never seeded is refused, and a gift the
-/// account does not hold.
+/// gift is. A connection nobody seeded is refused, and a gift the account does not hold.
 fn business_gift(s: &Store, p: &Map<String, Value>) -> Result<(String, usize), Answer> {
     let connection = text(&p["business_connection_id"]).unwrap_or_default();
-    let Some(held) = s.business_gifts.get(&connection) else {
+    let Some(account) = s.business.get(&connection) else {
         return Err(s.refusal("business_connection_invalid"));
     };
     let id = p.get("owned_gift_id").and_then(Value::as_str);
-    match held.iter().position(|g| g["owned_gift_id"].as_str() == id) {
+    match account
+        .gifts
+        .iter()
+        .position(|g| g["owned_gift_id"].as_str() == id)
+    {
         Some(at) => Ok((connection, at)),
         None => Err(s.refusal("owned_gift_not_found")),
     }
@@ -7056,25 +7397,23 @@ fn business_gift(s: &Store, p: &Map<String, Value>) -> Result<(String, usize), A
 /// has the Stars the gift says it converts to. A unique gift is refused.
 fn convert_gift_to_stars(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     let (connection, at) = business_gift(s, p)?;
-    let gift = s.business_gifts[&connection][at].clone();
+    let gift = s.business[&connection].gifts[at].clone();
     if gift["type"] != "regular" {
         return Err(s.refusal("gift_not_regular"));
     }
-    if let Some(held) = s.business_gifts.get_mut(&connection) {
-        held.remove(at);
-    }
-    *s.business_stars.entry(connection).or_default() +=
-        gift["convert_star_count"].as_i64().unwrap_or(0);
+    let account = account_mut(s, &connection);
+    account.gifts.remove(at);
+    account.stars += gift["convert_star_count"].as_i64().unwrap_or(0);
     Ok(s.template("convertGiftToStars"))
 }
 
 /// Upgrade a regular gift of a business account to a unique one, which keeps its id and its
 /// place, is numbered and named by the fake, and is held for `getUniqueGift`; with
 /// `keep_original_details` it keeps its sender. A unique gift is refused. The Stars of a paid
-/// upgrade are not taken: the fake holds no business balance.
+/// upgrade are not taken from the account's balance.
 fn upgrade_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     let (connection, at) = business_gift(s, p)?;
-    let regular = s.business_gifts[&connection][at].clone();
+    let regular = s.business[&connection].gifts[at].clone();
     if regular["type"] != "regular" {
         return Err(s.refusal("gift_not_regular"));
     }
@@ -7096,26 +7435,20 @@ fn upgrade_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
         }
     }
     s.unique_gifts.insert(name, unique);
-    s.business_gifts
-        .get_mut(&connection)
-        .expect("a held connection")[at] = upgraded;
+    account_mut(s, &connection).gifts[at] = upgraded;
     Ok(s.template("upgradeGift"))
 }
 
 /// Transfer a unique gift of a business account to a chat the bot knows: the account no longer
 /// holds it, and the chat owns it. A regular gift is refused. The Stars of a paid transfer are not
-/// taken: the fake holds no business balance.
+/// taken from the account's balance.
 fn transfer_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     let (connection, at) = business_gift(s, p)?;
-    if s.business_gifts[&connection][at]["type"] != "unique" {
+    if s.business[&connection].gifts[at]["type"] != "unique" {
         return Err(s.refusal("gift_not_unique"));
     }
     let owner = s.chat(&p["new_owner_chat_id"])?;
-    let mut gift = s
-        .business_gifts
-        .get_mut(&connection)
-        .expect("a held connection")
-        .remove(at);
+    let mut gift = account_mut(s, &connection).gifts.remove(at);
     if let Some(fields) = gift.as_object_mut() {
         for field in ["owned_gift_id", "is_saved", "can_be_transferred"] {
             fields.remove(field);
@@ -7123,6 +7456,413 @@ fn transfer_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     }
     s.gifts.entry(owner).or_default().push(gift);
     Ok(s.template("transferGift"))
+}
+
+/// The business account held under `connection`, which the caller has checked it holds.
+fn account_mut<'a>(s: &'a mut Store, connection: &str) -> &'a mut BusinessAccount {
+    s.business.get_mut(connection).expect("a held connection")
+}
+
+/// The connection `p` names, one the bot holds, that grants the business bot right `right`.
+/// Telegram refuses a connection it does not hold, and one that lacks the right.
+fn connection_with(s: &Store, p: &Map<String, Value>, right: &str) -> Result<String, Answer> {
+    let connection = text(&p["business_connection_id"]).unwrap_or_default();
+    match s.business.get(&connection) {
+        None => Err(s.refusal("business_connection_invalid")),
+        Some(account) if !account.grants(right) => Err(s.refusal("business_right_missing")),
+        Some(_) => Ok(connection),
+    }
+}
+
+/// The `BusinessConnection` of the connection `p` names, which needs no right.
+fn get_business_connection(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let connection = text(&p["business_connection_id"]).unwrap_or_default();
+    match s.business.get(&connection) {
+        Some(account) => Ok(account.connection.clone()),
+        None => Err(s.refusal("business_connection_invalid")),
+    }
+}
+
+/// Mark a message of the account's chats as read: one held that carries the connection.
+fn read_business_message(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "readBusinessMessage";
+    let connection = connection_with(s, p, "can_read_messages")?;
+    let (chat, id) = target(s, method, p)?;
+    let carries = s
+        .messages
+        .get(&(chat, id))
+        .is_some_and(|m| m["business_connection_id"] == connection.as_str());
+    if !carries {
+        return Err(s.refusal("message_not_found"));
+    }
+    let account = account_mut(s, &connection);
+    if !account.read.contains(&(chat, id)) {
+        account.read.push((chat, id));
+    }
+    Ok(s.template(method))
+}
+
+/// Delete the messages of the connection whose ids are given, which are all of one chat. A
+/// message the bot sent takes the right to delete those it sent or the right to delete any, any
+/// other the second. The ids are recorded as invalid if they are not 1 to 100 or are of more than
+/// one chat; a message the fake does not hold for the connection is not found.
+fn delete_business_messages(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "deleteBusinessMessages";
+    let connection = text(&p["business_connection_id"]).unwrap_or_default();
+    let Some(account) = s.business.get(&connection) else {
+        return Err(s.refusal("business_connection_invalid"));
+    };
+    let (own, any) = (
+        account.grants("can_delete_sent_messages"),
+        account.grants("can_delete_all_messages"),
+    );
+    if !own && !any {
+        return Err(s.refusal("business_right_missing"));
+    }
+    let ids: Option<Vec<i64>> = structured(&p["message_ids"])
+        .as_array()
+        .and_then(|ids| ids.iter().map(int).collect());
+    let Some(ids) = ids.filter(|ids| (1..=MAX_DELETED_MESSAGES).contains(&ids.len())) else {
+        return Err(s.malformed(method, "message_ids is not a list of 1-100 message ids"));
+    };
+    // The chats of the connection that hold every id so far.
+    let mut chats: Option<Vec<i64>> = None;
+    for id in &ids {
+        let holding: Vec<i64> = s
+            .messages
+            .iter()
+            .filter(|((_, held), m)| {
+                held == id && m["business_connection_id"] == connection.as_str()
+            })
+            .map(|((chat, _), _)| *chat)
+            .collect();
+        if holding.is_empty() {
+            return Err(s.refusal("delete_not_found"));
+        }
+        chats = Some(match chats {
+            None => holding,
+            Some(so_far) => so_far.into_iter().filter(|c| holding.contains(c)).collect(),
+        });
+    }
+    let chats = chats.unwrap_or_default();
+    let [chat] = chats.as_slice() else {
+        return Err(s.malformed(method, "message_ids are not all of one chat"));
+    };
+    let sent_by_bot = |id: &i64| s.messages[&(*chat, *id)]["from"]["id"] == BOT_ID;
+    if !any && !ids.iter().all(sent_by_bot) {
+        return Err(s.refusal("business_right_missing"));
+    }
+    for id in &ids {
+        s.messages.remove(&(*chat, *id));
+    }
+    Ok(s.template(method))
+}
+
+/// The optional text `field` of `p`, of at most `most` characters; one that is empty or left out
+/// is `None`, one longer is recorded as invalid.
+fn account_text(
+    s: &mut Store,
+    method: &str,
+    p: &Map<String, Value>,
+    field: &str,
+    most: usize,
+) -> Result<Option<String>, Answer> {
+    let value = p.get(field).and_then(text).unwrap_or_default();
+    if value.chars().count() > most {
+        return Err(s.malformed(method, &format!("{field} is over {most} characters")));
+    }
+    Ok((!value.is_empty()).then_some(value))
+}
+
+/// Change the first and last name of the account: a first name of 1 to 64 characters, a last name
+/// of at most 64 that an empty or missing one clears.
+fn set_business_account_name(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "setBusinessAccountName";
+    let connection = connection_with(s, p, "can_edit_name")?;
+    let Some(first) = account_text(s, method, p, "first_name", MAX_ACCOUNT_NAME)? else {
+        return Err(s.malformed(method, "first_name is empty"));
+    };
+    let last = account_text(s, method, p, "last_name", MAX_ACCOUNT_NAME)?;
+    let account = account_mut(s, &connection);
+    account.first_name = first;
+    account.last_name = last;
+    Ok(s.template(method))
+}
+
+/// Change the username of the account, at most 32 characters; an empty or missing one clears it.
+fn set_business_account_username(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "setBusinessAccountUsername";
+    let connection = connection_with(s, p, "can_edit_username")?;
+    let username = account_text(s, method, p, "username", MAX_ACCOUNT_USERNAME)?;
+    account_mut(s, &connection).username = username;
+    Ok(s.template(method))
+}
+
+/// Change the bio of the account, at most 140 characters; an empty or missing one clears it.
+fn set_business_account_bio(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "setBusinessAccountBio";
+    let connection = connection_with(s, p, "can_edit_bio")?;
+    let bio = account_text(s, method, p, "bio", MAX_ACCOUNT_BIO)?;
+    account_mut(s, &connection).bio = bio;
+    Ok(s.template(method))
+}
+
+/// Set the main profile photo of the account, or with `is_public` its public one.
+fn set_business_account_profile_photo(
+    s: &mut Store,
+    p: &Map<String, Value>,
+    files: &[SeenFile],
+) -> Outcome {
+    let method = "setBusinessAccountProfilePhoto";
+    let connection = connection_with(s, p, "can_edit_profile_photo")?;
+    let photo = input_profile_photo(s, method, p, files)?;
+    let account = account_mut(s, &connection);
+    if flag(p.get("is_public")) {
+        account.public_photo = Some(photo);
+    } else {
+        account.main_photo = Some(photo);
+    }
+    Ok(s.template(method))
+}
+
+/// Take off the main profile photo of the account, or with `is_public` its public one.
+fn remove_business_account_profile_photo(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "removeBusinessAccountProfilePhoto";
+    let connection = connection_with(s, p, "can_edit_profile_photo")?;
+    let account = account_mut(s, &connection);
+    if flag(p.get("is_public")) {
+        account.public_photo = None;
+    } else {
+        account.main_photo = None;
+    }
+    Ok(s.template(method))
+}
+
+/// Keep `show_gift_button` and the `AcceptedGiftTypes` on the account; one missing any of its five
+/// flags is recorded as invalid.
+fn set_business_account_gift_settings(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "setBusinessAccountGiftSettings";
+    let connection = connection_with(s, p, "can_change_gift_settings")?;
+    let given = structured(&p["accepted_gift_types"]);
+    let mut accepted = Map::new();
+    for name in GIFT_TYPE_FLAGS {
+        match given.get(*name) {
+            Some(Value::Bool(on)) => accepted.insert((*name).to_string(), json!(on)),
+            _ => {
+                return Err(s.malformed(method, &format!("accepted_gift_types has no `{name}`")));
+            }
+        };
+    }
+    let account = account_mut(s, &connection);
+    account.show_gift_button = flag(p.get("show_gift_button"));
+    account.accepted_gift_types = Some(Value::Object(accepted));
+    Ok(s.template(method))
+}
+
+/// The Stars the account owns, as a `StarAmount`.
+fn get_business_account_star_balance(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "getBusinessAccountStarBalance";
+    let connection = connection_with(s, p, "can_view_gifts_and_stars")?;
+    let mut balance = s.template(method);
+    balance["amount"] = json!(s.business[&connection].stars);
+    balance["nanostar_amount"] = json!(0);
+    Ok(balance)
+}
+
+/// Move Stars from the account to the bot's balance, and hold the `StarTransaction` the bot
+/// received. A count outside 1 to 10000 is recorded as invalid; more than the account owns is a
+/// balance too low.
+fn transfer_business_account_stars(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "transferBusinessAccountStars";
+    let connection = connection_with(s, p, "can_transfer_stars")?;
+    let Some(count) = p
+        .get("star_count")
+        .and_then(int)
+        .filter(|n| (1..=MAX_STAR_TRANSFER).contains(n))
+    else {
+        return Err(s.malformed(method, "star_count is not 1-10000"));
+    };
+    let account = &s.business[&connection];
+    if account.stars < count {
+        return Err(s.refusal("balance_too_low"));
+    }
+    let user = account.connection["user"].clone();
+    account_mut(s, &connection).stars -= count;
+    s.stars += count;
+    s.minted += 1;
+    let id = format!("stxn_fake_{:06}", s.minted);
+    let source = json!({"type": "user", "transaction_type": "business_account_transfer",
+                        "user": user});
+    s.star_transactions
+        .push(json!({"id": id, "amount": count, "date": now_secs(), "source": source}));
+    Ok(s.template(method))
+}
+
+/// The gifts the account owns, paged as a user's are.
+fn get_business_account_gifts(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let connection = connection_with(s, p, "can_view_gifts_and_stars")?;
+    let held = s.business[&connection].gifts.clone();
+    gift_page(s, "getBusinessAccountGifts", p, held)
+}
+
+/// Delete a gift of the account without Stars for it.
+fn delete_business_account_gift(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    connection_with(s, p, "can_convert_gifts_to_stars")?;
+    let (connection, at) = business_gift(s, p)?;
+    account_mut(s, &connection).gifts.remove(at);
+    Ok(s.template("deleteBusinessAccountGift"))
+}
+
+/// The `active_period` of a story `p` asks for, one of the four Telegram takes.
+fn story_period(s: &Store, p: &Map<String, Value>) -> Result<i64, Answer> {
+    match p
+        .get("active_period")
+        .and_then(int)
+        .filter(|n| STORY_PERIODS.contains(n))
+    {
+        Some(period) => Ok(period),
+        None => Err(s.refusal("active_period_invalid")),
+    }
+}
+
+/// The content `p` gives a story, an `InputStoryContent` of a photo or a video whose file is an
+/// `attach://` part, a file id the fake holds or a URL.
+fn story_content(
+    s: &mut Store,
+    method: &str,
+    p: &Map<String, Value>,
+    files: &[SeenFile],
+) -> Result<StoryContent, Answer> {
+    let content = structured(&p["content"]);
+    let kind = match content["type"].as_str() {
+        Some(kind @ ("photo" | "video")) => kind,
+        _ => return Err(s.malformed(method, "content.type is neither photo nor video")),
+    };
+    let Some(value) = content[kind].as_str() else {
+        return Err(s.malformed(method, &format!("content.{kind} is no file")));
+    };
+    let held = resolve(s, method, kind, value, files)?;
+    let bytes = s
+        .files
+        .get(&held.file_id)
+        .map(|f| f.bytes.clone())
+        .unwrap_or_default();
+    Ok(StoryContent {
+        kind: kind.to_string(),
+        file_id: held.file_id,
+        bytes,
+    })
+}
+
+/// Set the caption, its parse mode and entities and the areas of `story` to the ones `p` gives;
+/// one it does not give is cleared.
+fn set_story_caption_and_areas(story: &mut AccountStory, p: &Map<String, Value>) {
+    story.caption = p.get("caption").and_then(text);
+    story.parse_mode = p.get("parse_mode").and_then(text);
+    story.entities = p.get("caption_entities").map(structured);
+    story.areas = p.get("areas").map(structured);
+}
+
+/// The index of the story of the id `id` among those the account of `connection` holds, or
+/// Telegram's refusal of a story it does not hold.
+fn story_at(s: &Store, connection: &str, id: Option<&Value>) -> Result<usize, Answer> {
+    let id = id.and_then(int);
+    s.business[connection]
+        .stories
+        .iter()
+        .position(|story| Some(story.id) == id)
+        .ok_or_else(|| s.refusal("story_not_found"))
+}
+
+/// Hold `story` on the account of `connection` under a minted id, as a `Story` of the account's
+/// private chat, from `method`'s recorded answer; returns that `Story`. The `id` and `story` it
+/// comes with are overwritten.
+fn add_story(s: &mut Store, connection: &str, method: &str, mut story: AccountStory) -> Value {
+    s.minted += 1;
+    story.id = s.minted as i64;
+    let mut object = s.template(method);
+    object["chat"] = s.chats[&s.business[connection].chat()].clone();
+    object["id"] = json!(story.id);
+    story.story = object.clone();
+    account_mut(s, connection).stories.push(story);
+    object
+}
+
+/// Post a story on the account.
+fn post_story(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let method = "postStory";
+    let connection = connection_with(s, p, "can_manage_stories")?;
+    let active_period = story_period(s, p)?;
+    let content = story_content(s, method, p, files)?;
+    let mut story = AccountStory {
+        id: 0,
+        story: Value::Null,
+        content,
+        caption: None,
+        parse_mode: None,
+        entities: None,
+        areas: None,
+        active_period,
+        post_to_chat_page: flag(p.get("post_to_chat_page")),
+        protect_content: flag(p.get("protect_content")),
+    };
+    set_story_caption_and_areas(&mut story, p);
+    Ok(add_story(s, &connection, method, story))
+}
+
+/// Repost a story the bot posted, on the account of the chat `from_chat_id`, onto this account,
+/// which both need the right to manage stories for.
+fn repost_story(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let method = "repostStory";
+    let connection = connection_with(s, p, "can_manage_stories")?;
+    let active_period = story_period(s, p)?;
+    let (from_chat, from_story) = (
+        p.get("from_chat_id").and_then(int),
+        p.get("from_story_id").and_then(int),
+    );
+    let Some(source) = s
+        .business
+        .iter()
+        .find(|(_, account)| {
+            Some(account.chat()) == from_chat
+                && account
+                    .stories
+                    .iter()
+                    .any(|story| Some(story.id) == from_story)
+        })
+        .map(|(id, _)| id.clone())
+    else {
+        return Err(s.refusal("story_not_found"));
+    };
+    if !s.business[&source].grants("can_manage_stories") {
+        return Err(s.refusal("business_right_missing"));
+    }
+    let at = story_at(s, &source, p.get("from_story_id"))?;
+    let mut story = s.business[&source].stories[at].clone();
+    story.active_period = active_period;
+    story.post_to_chat_page = flag(p.get("post_to_chat_page"));
+    story.protect_content = flag(p.get("protect_content"));
+    Ok(add_story(s, &connection, method, story))
+}
+
+/// Replace the content, the caption and the areas of a story the bot posted.
+fn edit_story(s: &mut Store, p: &Map<String, Value>, files: &[SeenFile]) -> Outcome {
+    let method = "editStory";
+    let connection = connection_with(s, p, "can_manage_stories")?;
+    let at = story_at(s, &connection, p.get("story_id"))?;
+    let content = story_content(s, method, p, files)?;
+    let story = &mut account_mut(s, &connection).stories[at];
+    story.content = content;
+    set_story_caption_and_areas(story, p);
+    Ok(story.story.clone())
+}
+
+/// Delete a story the bot posted.
+fn delete_story(s: &mut Store, p: &Map<String, Value>) -> Outcome {
+    let connection = connection_with(s, p, "can_manage_stories")?;
+    let at = story_at(s, &connection, p.get("story_id"))?;
+    account_mut(s, &connection).stories.remove(at);
+    Ok(s.template("deleteStory"))
 }
 
 /// A valid PNG of one black pixel that also holds every byte value: a private ancillary
