@@ -533,13 +533,16 @@ actions: `send_invoice`, `create_invoice_link`, `answer_shipping_query`,
 `Message`, `create_invoice_link` a `str`, `get_my_star_balance` the `StarAmount`,
 `get_star_transactions` the `StarTransactions`, `get_available_gifts` the `Gifts`,
 `get_user_gifts` and `get_chat_gifts` the `OwnedGifts` and `get_unique_gift` the `UniqueGift`;
-the other nine give nothing. The rules need no new case. The `text_parse_mode` of `send_gift`
-and `gift_premium_subscription` is a `ParseMode`, and the `photo_url` of `send_invoice` and `create_invoice_link` is a plain
-`str`, a URL Telegram fetches and never a file, so a path there is not uploaded. The test
-fake holds the invoices a bot sent and the links it made, the shipping and pre-checkout
-queries it delivered, each answered once, the Stars the bot holds with the transactions and
-the payments behind them, the gifts a user, a chat or a business account owns, and the unique
-gifts a name stands for. The remaining methods are still pending.
+the other nine give nothing. So the rules gained one case, a parameter named for a word afkd
+reserves is taken under another name and sent under Telegram's: the `ok` of
+`answer_shipping_query` and `answer_pre_checkout_query` is `is_ok`. The `text_parse_mode` of
+`send_gift` and `gift_premium_subscription` is a `ParseMode`, and the `photo_url` of
+`send_invoice` and `create_invoice_link` is a plain `str`, a URL Telegram fetches and never a
+file, so a path there is not uploaded. The test fake holds the invoices a bot sent and the
+links it made, the shipping and pre-checkout queries it delivered, each answered once, the
+Stars the bot holds with the transactions and the payments behind them, the gifts a user, a
+chat or a business account owns, and the unique gifts a name stands for. The remaining
+methods are still pending.
 
 **0.14.0** made the twenty methods for stickers, inline mode and web apps
 actions: `send_sticker`, `get_sticker_set`, `get_custom_emoji_stickers`, `upload_sticker_file`,
@@ -726,10 +729,11 @@ manifest, the binary, the skill and the licences, and nothing else.
 ## The actions
 
 Every action is one call any service makes from any slot, as the `telegram.Bot` it passes
-first. One hundred and seventy-one are Bot API methods, by [the rules above](#how-the-bot-api-maps), and one is
-the plugin's own. After `bot`, a parameter is Telegram's, by Telegram's name and named-only
-(`chat_id="-1001234567890"`, `text="klart"`), the ones Telegram requires required; a chat is
-its id as a string, or `@channel` for a public channel.
+first. One hundred and seventy-one are Bot API methods, by
+[the rules above](#how-the-bot-api-maps), and one is the plugin's own. After `bot`, a
+parameter is Telegram's, by Telegram's name and named-only (`chat_id="-1001234567890"`,
+`text="klart"`), the ones Telegram requires required; a chat is its id as a string, or
+`@channel` for a public channel.
 
 | Action                | Method           | Gives back                           |
 |-----------------------|------------------|--------------------------------------|
@@ -1111,9 +1115,9 @@ its id as a string, or `@channel` for a public channel.
   is a URL, a `str` Telegram fetches, and never a file. An invoice in `XTR` (Telegram Stars)
   takes a `provider_token` that is empty or left out and exactly one price, and the
   `subscription_period` of a link, 2592000 seconds (30 days), makes it a subscription, for
-  Stars only. A service that
-  lists `Shipping_Query` or `Pre_Checkout_Query` in `allowed_updates` gets each as
-  `update.shipping_query` or `update.pre_checkout_query`, and answers it once, by its `id`:
+  Stars only. A service that lists `Shipping_Query` or `Pre_Checkout_Query` in
+  `allowed_updates` gets each as `update.shipping_query` or `update.pre_checkout_query`, and
+  answers it once, by its `id`:
   `answer_shipping_query` with `is_ok=true` and its `shipping_options`, a
   `list[telegram.ShippingOption]`, or `is_ok=false` and an `error_message`, and
   `answer_pre_checkout_query` with `is_ok=true`, or `is_ok=false` and an `error_message`
@@ -1475,24 +1479,24 @@ the body the fake got (an `InputSticker`'s path as the part `file0`) and the val
 `PreparedInlineMessage`, the `PreparedKeyboardButton`) and the state the fake holds
 afterwards, and checks one refusal of each kind.
 
-The fake holds payments, Telegram Stars and gifts too: the invoices a bot sent and the links it
-made; the shipping and pre-checkout queries a test delivers, each answered once; the Stars the
-bot holds, with the transactions that moved them and the payments behind them (the charge each
-refund names, and whether a subscription is canceled); the gifts a user or a chat owns, which
-share one list for a user and its private chat; the gifts of a business account, which a test
-seeds, and the Stars a conversion gives it; and the unique gifts a name stands for. It answers as Telegram does where
-Telegram refuses: an invoice in Stars with more than one price or a `provider_token` that is not
-empty, a `subscription_period` without Stars or other than 30 days, a shipping query answered
-`ok` with no options or not `ok` with no message, a charge it does not hold
-(`CHARGE_ID_INVALID`) or has refunded (`CHARGE_ALREADY_REFUNDED`), a gift of none of the
-catalogue, a gift to a user and a chat at once, a Premium subscription of none of the three
-pairs, a Star balance too low to pay a gift or a subscription, a gift converted that is not regular
-or transferred that is not unique, a gift of a business account it does not hold, and a query
-answered already or too old. The wire suite calls each of the seventeen actions with its
-required parameters and every optional, holds the body the fake got and the value given back
-(nothing, the `Message`, the `str` link, the `StarAmount`, the `StarTransactions`, the `Gifts`,
-the `OwnedGifts`, the `UniqueGift`) and the state the fake holds afterwards, and checks one
-refusal of each kind.
+The fake holds payments, Telegram Stars and gifts too: the invoices a bot sent and the links
+it made; the shipping and pre-checkout queries a test delivers, each answered once; the Stars
+the bot holds, with the transactions that moved them and the payments behind them (the charge
+each refund names, and whether a subscription is canceled); the gifts a user or a chat owns,
+which share one list for a user and its private chat; the gifts of a business account, which
+a test seeds, and the Stars a conversion gives it; and the unique gifts a name stands for. It
+answers as Telegram does where Telegram refuses: an invoice in Stars with more than one price
+or a `provider_token` that is not empty, a `subscription_period` without Stars or other than
+30 days, a shipping query answered `ok` with no options or not `ok` with no message, a charge
+it does not hold (`CHARGE_ID_INVALID`) or has refunded (`CHARGE_ALREADY_REFUNDED`), a gift of
+none of the catalogue, a gift to a user and a chat at once, a Premium subscription of none of
+the three pairs, a Star balance too low to pay a gift or a subscription, a gift converted that
+is not regular or transferred that is not unique, a gift of a business account it does not
+hold, and a query answered already or too old. The wire suite calls each of the seventeen
+actions with its required parameters and every optional, holds the body the fake got and the
+value given back (nothing, the `Message`, the `str` link, the `StarAmount`, the
+`StarTransactions`, the `Gifts`, the `OwnedGifts`, the `UniqueGift`) and the state the fake
+holds afterwards, and checks one refusal of each kind.
 
 The fake holds a file to Telegram's `attach://` rule as well, for every method: a value
 `attach://file0` needs a part of that name in the form, a part nothing refers to is invalid,

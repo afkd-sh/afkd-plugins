@@ -2432,8 +2432,7 @@ impl FakeTelegram {
         }
         s.stars += amount;
         s.star_transactions
-            .push(json!({"id": charge_id, "amount": amount,
-                                        "date": now_secs(), "source": source}));
+            .push(json!({"id": charge_id, "amount": amount, "date": now_secs(), "source": source}));
         s.star_payments.insert(
             charge_id.to_string(),
             StarPayment {
@@ -2496,9 +2495,8 @@ impl FakeTelegram {
         &self,
         business_connection_id: &str,
         owned_gift_id: &str,
-        gift: Value,
+        mut gift: Value,
     ) {
-        let mut gift = gift;
         gift["owned_gift_id"] = json!(owned_gift_id);
         let mut s = lock(&self.store);
         if gift["type"] == "unique" {
@@ -6804,11 +6802,9 @@ fn refund_star_payment(s: &mut Store, p: &Map<String, Value>) -> Outcome {
     payment.refunded = true;
     s.stars -= payment.amount;
     let user = s.users[&payment.user].clone();
+    let receiver = json!({"type": "user", "transaction_type": "invoice_payment", "user": user});
     s.star_transactions.push(
-        json!({"id": id, "amount": payment.amount, "date": now_secs(),
-                                    "receiver": {"type": "user",
-                                                 "transaction_type": "invoice_payment",
-                                                 "user": user}}),
+        json!({"id": id, "amount": payment.amount, "date": now_secs(), "receiver": receiver}),
     );
     s.star_payments.insert(id, payment);
     Ok(s.template("refundStarPayment"))
@@ -6855,8 +6851,7 @@ fn spend(s: &mut Store, cost: i64, receiver: Value) {
     s.minted += 1;
     let id = format!("stxn_fake_{:06}", s.minted);
     s.star_transactions
-        .push(json!({"id": id, "amount": cost, "date": now_secs(),
-                                    "receiver": receiver}));
+        .push(json!({"id": id, "amount": cost, "date": now_secs(), "receiver": receiver}));
 }
 
 /// The text of a gift, 0 to 128 characters, and its entities, as the fields an `OwnedGift`
