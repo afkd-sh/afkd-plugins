@@ -46,9 +46,9 @@ $ tools/pack-release telegram /tmp/afkd-release @afkd/telegram/target/release/af
 $ afk install /tmp/afkd-release/afkd-telegram
 ```
 
-The configs below are written in the afk language of **afkd 0.2.704 or newer**, the
-first that writes a top-level agent as a block, `agent(claude) { … }`; an older afkd still
-runs the plugin, but refuses the examples when they load.
+The configs below are written in the afk language of **afkd 0.2.875 or newer**, which lets a
+slot head leave its parameters' types to its kind, `on_done proc(run, bot, update, outcome)`;
+an older afkd still runs the plugin, but refuses the examples when they load.
 
 A config file uses the plugin by importing it, and then names it by its leaf, `telegram`.
 This service hands every update with a message in two chats to an agent, which answers
@@ -56,7 +56,6 @@ through the skill. Each slot is passed the service's own `bot: telegram.Bot`, wh
 calls are made as:
 
 ```conf
-import "afkd"
 import "ai:claude"
 import "std:duration"
 import "std:env"
@@ -77,7 +76,7 @@ ops :: service(telegram) {
   jail            unconfined
   work_dir        "/srv/acme/widgets"
 
-  on_claim proc(bot: telegram.Bot, update: telegram.Update) {
+  on_claim proc(bot, update) {
     message := update.message
     if message != nil {
       match telegram.set_message_reaction(
@@ -92,7 +91,7 @@ ops :: service(telegram) {
     }
   }
 
-  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+  on_run proc(run, bot, update) {
     mut quoted := ""
     message := update.message
     if message != nil {
@@ -109,7 +108,7 @@ ops :: service(telegram) {
     }
   }
 
-  on_done proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update, outcome: afkd.Outcome) {
+  on_done proc(run, bot, update, outcome) {
     message := update.message
     if message != nil {
       match telegram.set_message_reaction(
@@ -124,7 +123,7 @@ ops :: service(telegram) {
     }
   }
 
-  on_fail proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update, outcome: afkd.Outcome) {
+  on_fail proc(run, bot, update, outcome) {
     message := update.message
     if message != nil {
       match telegram.send_message(
@@ -145,7 +144,6 @@ Any other service calls the same actions, as the bot it passes them, the `telegr
 writes once and every call takes first:
 
 ```conf
-import "afkd"
 import "std:env"
 import "svc:interval"
 import "@afkd/telegram"
@@ -156,7 +154,7 @@ nightly :: service(interval) {
   every    24h
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     match telegram.send_chat_action(BOT, chat_id="-1001234567890", action="typing") {
       Ok() => { }
       Err(e) => fail("telegram.send_chat_action: #{e.message}")
@@ -198,7 +196,6 @@ A media group is an album of two to ten photos, videos, documents or audios. Eac
 it is, so one album can mix the two:
 
 ```conf
-import "afkd"
 import "std:env"
 import "std:int"
 import "svc:interval"
@@ -210,7 +207,7 @@ report :: service(interval) {
   every    24h
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     match telegram.send_media_group(
       BOT,
       chat_id="-1001234567890",
@@ -316,7 +313,6 @@ a run reads the field of the kind it asked for straight off the update. A messag
 so a slot copies each into a local and checks it for `nil`:
 
 ```conf
-import "afkd"
 import "std:int"
 import "@afkd/telegram"
 
@@ -325,7 +321,7 @@ ops :: service(telegram) {
   chats    "-1001234567890"
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+  on_run proc(run, bot, update) {
     message := update.message
     if message != nil {
       chat := "#{int.to_str(message.chat.id)}"
@@ -345,7 +341,6 @@ and its `message` the message the button is under. A run answers the query by it
 carries its own buttons in `reply_markup`:
 
 ```conf
-import "afkd"
 import "std:int"
 import "@afkd/telegram"
 
@@ -355,7 +350,7 @@ ops :: service(telegram) {
   allowed_updates Callback_Query
   work_dir        "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+  on_run proc(run, bot, update) {
     pressed := update.callback_query
     if pressed != nil {
       match telegram.answer_callback_query(bot, callback_query_id=pressed.id, text="Got it") {
@@ -656,10 +651,10 @@ still pending.
 
 **0.8.0** widened `service(telegram)` from messages to every kind of update, and
 was breaking: every slot takes `bot: telegram.Bot` between the run and the update, so a config
-written for 0.7.0 adds it to each slot (`on_run proc(run: afkd.Run, bot: telegram.Bot, update:
-telegram.Update)`) and may call as it instead of a `telegram.Bot` of its own. One behaviour
-changes with it: a message with neither a text nor a file (a sticker, a member joining) in a
-listed chat starts a run now, since `allowed_updates` is the filter of what the service takes.
+written for 0.7.0 adds it to each slot (`on_run proc(run, bot, update)`) and may call as it
+instead of a `telegram.Bot` of its own. One behaviour changes with it: a message with
+neither a text nor a file (a sticker, a member joining) in a listed chat starts a run now,
+since `allowed_updates` is the filter of what the service takes.
 
 **0.7.0** made the first seventeen methods actions by these rules, [the actions](#the-actions)
 below, and dropped what they replaced: the seven hand-written actions (`send`, `send_file`,
@@ -1155,7 +1150,6 @@ makes a link for the user who asked (a request without a `query_id` is approved 
 `telegram.approve_chat_join_request(bot, chat_id=chat, user_id=request.from.id)`):
 
 ```conf
-import "afkd"
 import "std:int"
 import "@afkd/telegram"
 
@@ -1165,7 +1159,7 @@ gate :: service(telegram) {
   allowed_updates Chat_Join_Request
   work_dir        "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+  on_run proc(run, bot, update) {
     request := update.chat_join_request
     if request != nil {
       chat := "#{int.to_str(request.chat.id)}"
@@ -1191,7 +1185,6 @@ A service that opens a forum topic for each job posts into it, pins the post the
 reports how many members the chat has:
 
 ```conf
-import "afkd"
 import "std:int"
 import "@afkd/telegram"
 
@@ -1200,7 +1193,7 @@ jobs :: service(telegram) {
   chats "-1001234567890"
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+  on_run proc(run, bot, update) {
     message := update.message
     if message != nil {
       chat := "#{int.to_str(message.chat.id)}"
@@ -1233,7 +1226,6 @@ A service that sets the bot's commands for the members of a chat in Swedish, and
 App as the menu button of the private chat it is talking in:
 
 ```conf
-import "afkd"
 import "@afkd/telegram"
 
 setup :: service(telegram) {
@@ -1241,7 +1233,7 @@ setup :: service(telegram) {
   chats "-1001234567890", "111111111"
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+  on_run proc(run, bot, update) {
     message := update.message
     if message != nil {
       match telegram.set_my_commands(
@@ -1281,7 +1273,6 @@ A service that answers an inline query with one article, and builds a sticker se
 picture on its disk for the user who asked:
 
 ```conf
-import "afkd"
 import "@afkd/telegram"
 
 inline :: service(telegram) {
@@ -1290,7 +1281,7 @@ inline :: service(telegram) {
   allowed_updates Inline_Query
   work_dir        "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+  on_run proc(run, bot, update) {
     query := update.inline_query
     if query != nil {
       match telegram.answer_inline_query(
@@ -1331,7 +1322,6 @@ A service that answers each pre-checkout query of a purchase, and invoices the u
 for it in Telegram Stars:
 
 ```conf
-import "afkd"
 import "std:int"
 import "@afkd/telegram"
 
@@ -1341,7 +1331,7 @@ shop :: service(telegram) {
   allowed_updates Message, Pre_Checkout_Query
   work_dir        "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+  on_run proc(run, bot, update) {
     query := update.pre_checkout_query
     if query != nil {
       match telegram.answer_pre_checkout_query(bot, pre_checkout_query_id=query.id, is_ok=true) {

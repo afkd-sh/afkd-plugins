@@ -253,7 +253,9 @@ under `/tmp`, so no `AFKD_HOME` / `XDG_*` reached it, its working directory that
 the config's marker file is a relative path, and the same recorder, so the file opens on the
 daemon's `welcome`. None of the earlier files was re-recorded, so no existing golden moved.
 
-Its config, `daemon.afk`, verbatim:
+Its config, `daemon.afk`, verbatim except for its slot heads: the recorded file wrote them with
+their types, `run: core.Run`, as that afkd needed, and they are written here with their
+names alone (reference §10.3):
 
 ```afk
 import "core"; import "svc:manual"
@@ -263,13 +265,13 @@ gpu :: queue
 
 holder :: service(manual) {
   queue heavy
-  on_run proc(run: core.Run) {
+  on_run proc(run) {
     $ for _ in $(seq 400); do [ -f release.marker ] && break; sleep 0.05; done
   }
 }
 
 blocker :: service(manual) {
-  on_run proc(run: core.Run) {
+  on_run proc(run) {
     $ true
     with queue(heavy) {
       $ true
@@ -333,12 +335,13 @@ Its config is the eighth's with three lines added: `import "core:http"`, `keep_r
 `python3 -m http.server` bound to a free loopback port. `keep_runs always` is there because
 under the default `keep_runs on_fail` a run that ends `ok` is removed from the temp root with
 nothing kept, so there would be no run dir to copy; the request is there so the trace holds an
-`http` node and its `N B` OUT cell. `blocker`, verbatim:
+`http` node and its `N B` OUT cell. `blocker`, verbatim except for its slot head, which the
+recorded file wrote with its type, `run: core.Run`, as that afkd needed:
 
 ```afk
 blocker :: service(manual) {
   keep_runs always
-  on_run proc(run: core.Run) {
+  on_run proc(run) {
     $ true
     with queue(heavy) {
       $ true
@@ -371,32 +374,32 @@ started with `env -i` and an isolated `HOME` under `/tmp`, so no `AFKD_HOME` / `
 it, and the same recorder, so the file opens on the daemon's `welcome`. None of the earlier
 files was re-recorded, so no existing golden moved.
 
-Its config, `daemon.afk` and `ops/ops.afk`, verbatim:
+Its config, `daemon.afk` and `ops/ops.afk`, verbatim except for their slot heads and an import:
+the recorded files wrote each head with its type, `run: afkd.Run`, and so an `import "afkd"`
+for it, as that afkd needed, and both are written here without:
 
 ```afk
-import "afkd"
 import "svc:manual"
 import "ops"
 
 fine :: service(manual) {
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     $ true
   }
 }
 
 broken :: service(manual) {
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     $ echo "デプロイ失敗 — exit 1"; false
   }
 }
 ```
 
 ```afk
-import "afkd"
 import "svc:manual"
 
 flaky :: service(manual) {
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     $ echo "デプロイ失敗 — exit 1"; false
   }
 }

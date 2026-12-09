@@ -58,14 +58,13 @@ sends with a claim: this is a manifest v2 plugin, which a
 claimed card as a `trello.Card` and the service's `trello.Account`, and sends each call a slot
 makes as a `call`. An older afkd refuses the manifest when it is installed.
 
-The configs below are written in the afk language of **afkd 0.2.704 or newer**, the
-first that writes a top-level agent as a block, `agent(claude) { … }`; an older afkd still
-runs the plugin, but refuses the examples when they load.
+The configs below are written in the afk language of **afkd 0.2.875 or newer**, which lets a
+slot head leave its parameters' types to its kind, `on_done proc(run, account, card,
+outcome)`; an older afkd still runs the plugin, but refuses the examples when they load.
 
 A config file uses the plugin by importing it, and then names it by its leaf, `trello`:
 
 ```conf
-import "afkd"
 import "std:duration"
 import "std:env"
 import "@afkd/trello"
@@ -87,7 +86,7 @@ develop :: service(trello) {
   max_attempts 2
   every        1m~3m
 
-  on_claim proc(account: trello.Account, card: trello.Card) {
+  on_claim proc(account, card) {
     match trello.add_member(account, card) {
       Ok(_) => { }
       Err(e) => fail("trello.add_member: #{e.message}")
@@ -97,7 +96,7 @@ develop :: service(trello) {
       Err(e) => fail("trello.update_card: #{e.message}")
     }
   }
-  on_done proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
+  on_done proc(run, account, card, outcome) {
     match trello.update_card(account, card, list="Review", at=Top) {
       Ok(_) => { }
       Err(e) => fail("trello.update_card: #{e.message}")
@@ -107,13 +106,13 @@ develop :: service(trello) {
       Err(e) => fail("trello.create_comment: #{e.message}")
     }
   }
-  on_park proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
+  on_park proc(run, account, card, outcome) {
     match trello.create_comment(account, card, "parked after #{duration.to_str(outcome.duration)}: waiting for a reply.") {
       Ok(_) => { }
       Err(e) => fail("trello.create_comment: #{e.message}")
     }
   }
-  on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
+  on_fail proc(run, account, card, outcome) {
     match trello.update_card(account, card, list="Backlog", at=Bottom) {
       Ok(_) => { }
       Err(e) => fail("trello.update_card: #{e.message}")
@@ -125,7 +124,7 @@ develop :: service(trello) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) { task() }
+  on_run proc(run, account, card) { task() }
 }
 ```
 
@@ -234,15 +233,15 @@ does not declare.
 The service's slots are code ([reference §10.3](https://afkd.sh/docs/reference/#103-slots)), each
 passed the run (all but `on_claim`, which runs before one exists), the `trello.Account` the
 credential settings build, the claimed card, and after them the run's outcome — by position,
-and a slot writes every one of them, in order, each with its type:
+and a slot names every one of them, in order, and leaves its type to the kind:
 
-| Slot                                                                                          | Runs                                            |
-|-----------------------------------------------------------------------------------------------|-------------------------------------------------|
-| `on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card)`                         | the run itself                                  |
-| `on_claim proc(account: trello.Account, card: trello.Card)`                                      | once the card is claimed, before the run        |
-| `on_done proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome)` | after a run that finished                       |
-| `on_park proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome)` | after a run that ended waiting on a human reply |
-| `on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome)` | after a run that failed                         |
+| Slot                                        | Runs                                            |
+|---------------------------------------------|-------------------------------------------------|
+| `on_run proc(run, account, card)`           | the run itself                                  |
+| `on_claim proc(account, card)`              | once the card is claimed, before the run        |
+| `on_done proc(run, account, card, outcome)` | after a run that finished                       |
+| `on_park proc(run, account, card, outcome)` | after a run that ended waiting on a human reply |
+| `on_fail proc(run, account, card, outcome)` | after a run that failed                         |
 
 `run` is an `afkd.Run` (`id`, `scratch_dir`) and `outcome` an `afkd.Outcome` (`duration`,
 `error`). `account` is the [`trello.Account`](#reading-trello-through-a-trelloaccount) of the
@@ -309,7 +308,6 @@ last one of that name in the list. Both paths must be absolute, since the plugin
 in the slot's `work_dir`.
 
 ```conf
-import "afkd"
 import "@afkd/trello"
 
 develop :: service(trello) {
@@ -318,7 +316,7 @@ develop :: service(trello) {
   token      "REPLACE_ME"
   claim_from "Up for Grabs"
 
-  on_claim proc(account: trello.Account, card: trello.Card) {
+  on_claim proc(account, card) {
     match trello.attachments(account, card) {
       Ok(held) => {
         for att in held {
@@ -333,7 +331,7 @@ develop :: service(trello) {
       Err(e) => fail("trello.attachments: #{e.message}")
     }
   }
-  on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
+  on_fail proc(run, account, card, outcome) {
     match trello.create_attachment(account, card, "#{run.scratch_dir}/plan.md", name="plan.md") {
       Ok(_) => { }
       Err(e) => fail("trello.create_attachment: #{e.message}")
@@ -345,7 +343,7 @@ develop :: service(trello) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {
+  on_run proc(run, account, card) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -406,7 +404,6 @@ top does not hold up the settled ones under it. Age is measured from the card's
 it is not the claim lock.
 
 ```conf
-import "afkd"
 import "@afkd/trello"
 
 implement :: service(trello) {
@@ -419,7 +416,7 @@ implement :: service(trello) {
   skip_labels  [ "blocked", "needs design — ask 陳大文" ]
   min_age      10m
 
-  on_claim proc(account: trello.Account, card: trello.Card) {
+  on_claim proc(account, card) {
     match trello.update_card(account, card, list="In Progress", at=Top) {
       Ok(_) => { }
       Err(e) => fail("trello.update_card: #{e.message}")
@@ -431,7 +428,7 @@ implement :: service(trello) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {
+  on_run proc(run, account, card) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -460,7 +457,6 @@ nothing, the plugin posts one terse backstop comment so the card does not re-fir
 next poll.
 
 ```conf
-import "afkd"
 import "@afkd/trello"
 
 groom :: service(trello) {
@@ -470,7 +466,7 @@ groom :: service(trello) {
   claim_from   "Ideas"
   discuss_with [ "alice", "bob" ]
 
-  on_claim proc(account: trello.Account, card: trello.Card) {
+  on_claim proc(account, card) {
     match trello.add_member(account, card) {
       Ok(_) => { }
       Err(e) => fail("trello.add_member: #{e.message}")
@@ -478,7 +474,7 @@ groom :: service(trello) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {
+  on_run proc(run, account, card) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -489,7 +485,6 @@ names each list, and this one discusses every card where it sits, in either list
 moves.
 
 ```conf
-import "afkd"
 import "@afkd/trello"
 
 discuss :: service(trello) {
@@ -500,7 +495,7 @@ discuss :: service(trello) {
   discuss_with [ "anyone" ]
 
   work_dir "/srv/acme/videos"
-  on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {
+  on_run proc(run, account, card) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -544,7 +539,6 @@ gate — the run ends at the ask. A **multi-step** one must gate the rest on the
 nothing runs past the question:
 
 ```conf
-import "afkd"
 import "ai:claude"
 import "std:fs"
 import "@afkd/trello"
@@ -561,7 +555,7 @@ widgets :: service(trello) {
   token      "REPLACE_ME"
   claim_from "To Do"
 
-  on_claim proc(account: trello.Account, card: trello.Card) {
+  on_claim proc(account, card) {
     match trello.update_card(account, card, list="In Progress", at=Top) {
       Ok(_) => { }
       Err(e) => fail("trello.update_card: #{e.message}")
@@ -570,7 +564,7 @@ widgets :: service(trello) {
 
   jail     unconfined
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {
+  on_run proc(run, account, card) {
     match ask builder("build the card; ask through the trello skill if unclear") {
       Ok(_) => { }
       Err(e) => fail(e.message)
@@ -595,7 +589,6 @@ gathered in one place. A human who drags an unanswered badged card back into the
 service's own `claim_from` changes nothing: it is still left alone until it is answered.
 
 ```conf
-import "afkd"
 import "std:duration"
 import "@afkd/trello"
 
@@ -605,25 +598,25 @@ widgets :: service(trello) {
   token      "REPLACE_ME"
   claim_from "To Do"
 
-  on_claim proc(account: trello.Account, card: trello.Card) {
+  on_claim proc(account, card) {
     match trello.update_card(account, card, list="In Progress", at=Top) {
       Ok(_) => { }
       Err(e) => fail("trello.update_card: #{e.message}")
     }
   }
-  on_done proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
+  on_done proc(run, account, card, outcome) {
     match trello.update_card(account, card, list="Review", at=Top) {
       Ok(_) => { }
       Err(e) => fail("trello.update_card: #{e.message}")
     }
   }
-  on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
+  on_fail proc(run, account, card, outcome) {
     match trello.update_card(account, card, list="Backlog", at=Bottom) {
       Ok(_) => { }
       Err(e) => fail("trello.update_card: #{e.message}")
     }
   }
-  on_park proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
+  on_park proc(run, account, card, outcome) {
     match trello.create_comment(account, card, "parked after #{duration.to_str(outcome.duration)} — waiting on you") {
       Ok(_) => { }
       Err(e) => fail("trello.create_comment: #{e.message}")
@@ -631,7 +624,7 @@ widgets :: service(trello) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {
+  on_run proc(run, account, card) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -646,7 +639,6 @@ more when the last agent stops, and hands any new one to the agent **that is alr
 working**, as another turn in the same conversation. Nothing in the block asks for it:
 
 ```conf
-import "afkd"
 import "@afkd/trello"
 
 widgets :: service(trello) {
@@ -656,13 +648,13 @@ widgets :: service(trello) {
   claim_from "To Do"
   every      2m~3m
 
-  on_claim proc(account: trello.Account, card: trello.Card) {
+  on_claim proc(account, card) {
     match trello.update_card(account, card, list="In Progress", at=Top) {
       Ok(_) => { }
       Err(e) => fail("trello.update_card: #{e.message}")
     }
   }
-  on_done proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
+  on_done proc(run, account, card, outcome) {
     match trello.update_card(account, card, list="Done", at=Bottom, due_complete=true) {
       Ok(_) => { }
       Err(e) => fail("trello.update_card: #{e.message}")
@@ -674,7 +666,7 @@ widgets :: service(trello) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {
+  on_run proc(run, account, card) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -699,7 +691,6 @@ plugin's service and from a `service(trello)`'s slots. Called outside the plugin
 services, a read is a child afkd starts for that one call.
 
 ```conf
-import "afkd"
 import "std:env"
 import "svc:interval"
 import "@afkd/trello"
@@ -710,7 +701,7 @@ standup :: service(interval) {
   every    1h
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     match trello.cards(ACME, "https://trello.com/b/REPLACE_ME/board", list=[ "Review", "Blocked" ], without_labels=[ "Hold" ], members=[ "me" ], limit=20) {
       Ok(cards) => {
         for card in cards {
@@ -852,7 +843,6 @@ service's own settings, or one a config builds, so two accounts, one per Trello,
 side by side:
 
 ```conf
-import "afkd"
 import "std:env"
 import "@afkd/trello"
 
@@ -865,7 +855,7 @@ develop :: service(trello) {
   token      env.get("TRELLO_TOKEN") ?? fail("TRELLO_TOKEN is unset")
   claim_from "Up for Grabs"
 
-  on_claim proc(account: trello.Account, card: trello.Card) {
+  on_claim proc(account, card) {
     match trello.comments(account, card, limit=50) {
       Ok(comments) => {
         for comment in comments {
@@ -902,7 +892,7 @@ develop :: service(trello) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {
+  on_run proc(run, account, card) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -1032,7 +1022,6 @@ tried again on a `PUT`, a `DELETE` and the reads that check what was written, an
 refused at once, and none of them is ever sent twice.
 
 ```conf
-import "afkd"
 import "std:env"
 import "svc:interval"
 import "@afkd/trello"
@@ -1044,7 +1033,7 @@ planner :: service(interval) {
   every    1h
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     match trello.create_card(ACME, BOARD, "Backlog", "Part 1: the schema", description="Split off from the plan.", labels=[ "afkd/ready" ], members=[ "me" ], at=Top) {
       Ok(card) => {
         match trello.create_checklist(ACME, card, "Acceptance", items=[ "migration runs", "rollback tested" ]) {
@@ -1111,7 +1100,6 @@ A claiming service that files a follow-up card when a run fails, in the `Backlog
 failed card's board, naming it and the run:
 
 ```conf
-import "afkd"
 import "std:duration"
 import "@afkd/trello"
 
@@ -1121,7 +1109,7 @@ develop :: service(trello) {
   token      "REPLACE_ME"
   claim_from "Up for Grabs"
 
-  on_fail proc(run: afkd.Run, account: trello.Account, card: trello.Card, outcome: afkd.Outcome) {
+  on_fail proc(run, account, card, outcome) {
     match trello.create_card(account, "https://trello.com/b/REPLACE_ME/board", "Backlog", "Follow up: #{card.name}", description="Run #{run.id} failed after #{duration.to_str(outcome.duration)}: #{card.url}", labels=[ "Problem" ], at=Top) {
       Ok(_) => { }
       Err(e) => fail("trello.create_card: #{e.message}")
@@ -1129,7 +1117,7 @@ develop :: service(trello) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, account: trello.Account, card: trello.Card) {
+  on_run proc(run, account, card) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }

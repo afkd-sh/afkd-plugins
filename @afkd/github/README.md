@@ -53,14 +53,13 @@ each action a slot calls on one as a `call`. afkd 0.2.197 to 0.2.240 install and
 but there a slot reading any field beyond `id` and `key` fails; an older afkd refuses the
 manifest when it is installed.
 
-The configs below are written in the afk language of **afkd 0.2.704 or newer**, the
-first that writes a top-level agent as a block, `agent(claude) { … }`; an older afkd still
-runs the plugin, but refuses the examples when they load.
+The configs below are written in the afk language of **afkd 0.2.875 or newer**, which lets a
+slot head leave its parameters' types to its kind, `on_done proc(run, issue, outcome)`; an
+older afkd still runs the plugin, but refuses the examples when they load.
 
 A config file uses the plugin by importing it, and then names it by its leaf, `github`:
 
 ```conf
-import "afkd"
 import "std:duration"
 import "std:env"
 import "@afkd/github"
@@ -78,22 +77,22 @@ develop :: service(github) {
   source_label "afkd/ready"
   every        1m~3m
 
-  on_claim proc(issue: github.Issue) {
+  on_claim proc(issue) {
     _ = github.assign_me(issue)
     _ = github.add_label(issue, "afkd/working")
   }
-  on_done proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {
+  on_done proc(run, issue, outcome) {
     _ = github.remove_label(issue, "afkd/working")
     _ = github.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} by #{BOT}.")
     _ = github.close(issue)
   }
-  on_fail proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {
+  on_fail proc(run, issue, outcome) {
     _ = github.remove_label(issue, "afkd/working")
     _ = github.unassign(issue)
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, issue: github.Issue) { task() }
+  on_run proc(run, issue) { task() }
 }
 
 reviews :: service(github.pr) {
@@ -102,15 +101,15 @@ reviews :: service(github.pr) {
   author_me true
   every     2m~4m
 
-  on_claim proc(pr: github.Pull_Request) { _ = github.pr_add_label(pr, "afkd/reviewing") }
-  on_done proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) {
+  on_claim proc(pr) { _ = github.pr_add_label(pr, "afkd/reviewing") }
+  on_done proc(run, pr, outcome) {
     _ = github.pr_remove_label(pr, "afkd/reviewing")
     _ = github.pr_comment(pr, "Round done in #{duration.to_str(outcome.duration)}.")
   }
-  on_fail proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) { _ = github.pr_remove_label(pr, "afkd/reviewing") }
+  on_fail proc(run, pr, outcome) { _ = github.pr_remove_label(pr, "afkd/reviewing") }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, pr: github.Pull_Request) { task() }
+  on_run proc(run, pr) { task() }
 }
 ```
 
@@ -189,7 +188,6 @@ outcome's `#{outcome.duration}` and, once `outcome.error != nil` has narrowed it
 `#{outcome.error.message}`, and the run's `#{run.id}`.
 
 ```conf
-import "afkd"
 import "std:duration"
 import "@afkd/github"
 
@@ -198,11 +196,11 @@ widgets :: service(github) {
   repo  "acme/widgets"
   token "REPLACE_ME"
 
-  on_done proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {
+  on_done proc(run, issue, outcome) {
     _ = github.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} — run #{run.id}.")
     _ = github.close(issue)
   }
-  on_fail proc(run: afkd.Run, issue: github.Issue, outcome: afkd.Outcome) {
+  on_fail proc(run, issue, outcome) {
     if outcome.error != nil {
       _ = github.comment(issue, "Gave up after #{duration.to_str(outcome.duration)}: #{outcome.error.message}")
     }
@@ -210,7 +208,7 @@ widgets :: service(github) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, issue: github.Issue) {
+  on_run proc(run, issue) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -225,7 +223,6 @@ the agent **that is already working**, as another turn in the same conversation.
 the block asks for it:
 
 ```conf
-import "afkd"
 import "@afkd/github"
 
 widgets :: service(github) {
@@ -234,7 +231,7 @@ widgets :: service(github) {
   every 4m~6m
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, issue: github.Issue) {
+  on_run proc(run, issue) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -340,7 +337,6 @@ feedback, so `task/README.md` links, by relative path, the files that feedback l
 lists in a closing section the files only the description or an older comment links.
 
 ```conf
-import "afkd"
 import "@afkd/github"
 
 reviews :: service(github.pr) {
@@ -349,18 +345,18 @@ reviews :: service(github.pr) {
   token     "REPLACE_ME"
   author_me true
 
-  on_claim proc(pr: github.Pull_Request) {
+  on_claim proc(pr) {
     _ = github.pr_assign_me(pr)
     _ = github.pr_add_label(pr, "afkd/reviewing")
   }
-  on_done proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) { _ = github.pr_remove_label(pr, "afkd/reviewing") }
-  on_fail proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome) {
+  on_done proc(run, pr, outcome) { _ = github.pr_remove_label(pr, "afkd/reviewing") }
+  on_fail proc(run, pr, outcome) {
     _ = github.pr_remove_label(pr, "afkd/reviewing")
     _ = github.pr_unassign(pr)
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, pr: github.Pull_Request) {
+  on_run proc(run, pr) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -370,10 +366,10 @@ reviews :: service(github.pr) {
 
 Both kinds' slots are code ([reference §10.3](https://afkd.sh/docs/reference/#103-slots)), each passed
 the run (all but `on_claim`, which runs before one exists), the claimed item, and after the
-run its outcome — by position, and a slot writes every one of them, in order, each with its
-type:
-`on_claim proc(issue: github.Issue)` on `service(github)`, and
-`on_done proc(run: afkd.Run, pr: github.Pull_Request, outcome: afkd.Outcome)` on `service(github.pr)`.
+run its outcome — by position, and a slot names every one of them, in order, and leaves its
+type to the kind:
+`on_claim proc(issue)` on `service(github)`, and
+`on_done proc(run, pr, outcome)` on `service(github.pr)`.
 Neither kind parks, so neither has `on_park`:
 
 | Slot       | Passed             | Runs                                                       |

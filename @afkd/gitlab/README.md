@@ -53,14 +53,13 @@ sends each action a slot calls on one as a `call`. afkd 0.2.197 to 0.2.240 insta
 it too, but there a slot reading any field beyond `id` and `key` fails; an older afkd
 refuses the manifest when it is installed.
 
-The configs below are written in the afk language of **afkd 0.2.704 or newer**, the
-first that writes a top-level agent as a block, `agent(claude) { … }`; an older afkd still
-runs the plugin, but refuses the examples when they load.
+The configs below are written in the afk language of **afkd 0.2.875 or newer**, which lets a
+slot head leave its parameters' types to its kind, `on_done proc(run, issue, outcome)`; an
+older afkd still runs the plugin, but refuses the examples when they load.
 
 A config file uses the plugin by importing it, and then names it by its leaf, `gitlab`:
 
 ```conf
-import "afkd"
 import "std:duration"
 import "std:env"
 import "@afkd/gitlab"
@@ -79,22 +78,22 @@ develop :: service(gitlab) {
   source_label "afkd::ready"
   every        1m~3m
 
-  on_claim proc(issue: gitlab.Issue) {
+  on_claim proc(issue) {
     _ = gitlab.assign_me(issue)
     _ = gitlab.add_label(issue, "afkd::working")
   }
-  on_done proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {
+  on_done proc(run, issue, outcome) {
     _ = gitlab.remove_label(issue, "afkd::working")
     _ = gitlab.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} by #{BOT}.")
     _ = gitlab.close(issue)
   }
-  on_fail proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {
+  on_fail proc(run, issue, outcome) {
     _ = gitlab.remove_label(issue, "afkd::working")
     _ = gitlab.unassign(issue)
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, issue: gitlab.Issue) { task() }
+  on_run proc(run, issue) { task() }
 }
 
 reviews :: service(gitlab.mr) {
@@ -104,15 +103,15 @@ reviews :: service(gitlab.mr) {
   author_me true
   every     2m~4m
 
-  on_claim proc(mr: gitlab.Merge_Request) { _ = gitlab.mr_add_label(mr, "afkd::reviewing") }
-  on_done proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) {
+  on_claim proc(mr) { _ = gitlab.mr_add_label(mr, "afkd::reviewing") }
+  on_done proc(run, mr, outcome) {
     _ = gitlab.mr_remove_label(mr, "afkd::reviewing")
     _ = gitlab.mr_comment(mr, "Round done in #{duration.to_str(outcome.duration)}.")
   }
-  on_fail proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) { _ = gitlab.mr_remove_label(mr, "afkd::reviewing") }
+  on_fail proc(run, mr, outcome) { _ = gitlab.mr_remove_label(mr, "afkd::reviewing") }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, mr: gitlab.Merge_Request) { task() }
+  on_run proc(run, mr) { task() }
 }
 ```
 
@@ -187,7 +186,6 @@ outcome's `#{outcome.duration}` and, once `outcome.error != nil` has narrowed it
 `#{outcome.error.message}`, and the run's `#{run.id}`.
 
 ```conf
-import "afkd"
 import "std:duration"
 import "@afkd/gitlab"
 
@@ -195,11 +193,11 @@ widgets :: service(gitlab) {
   project "4242"
   token   "REPLACE_ME"
 
-  on_done proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {
+  on_done proc(run, issue, outcome) {
     _ = gitlab.comment(issue, "Fixed in #{duration.to_str(outcome.duration)} — run #{run.id}.")
     _ = gitlab.close(issue)
   }
-  on_fail proc(run: afkd.Run, issue: gitlab.Issue, outcome: afkd.Outcome) {
+  on_fail proc(run, issue, outcome) {
     if outcome.error != nil {
       _ = gitlab.comment(issue, "Gave up after #{duration.to_str(outcome.duration)}: #{outcome.error.message}")
     }
@@ -207,7 +205,7 @@ widgets :: service(gitlab) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, issue: gitlab.Issue) {
+  on_run proc(run, issue) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -222,7 +220,6 @@ new one to the agent **that is already working**, as another turn in the same co
 Nothing in the block asks for it:
 
 ```conf
-import "afkd"
 import "@afkd/gitlab"
 
 widgets :: service(gitlab) {
@@ -232,7 +229,7 @@ widgets :: service(gitlab) {
   every    4m~6m
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, issue: gitlab.Issue) {
+  on_run proc(run, issue) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -342,7 +339,6 @@ that feedback links, and lists in a closing section the files only the descripti
 older note links.
 
 ```conf
-import "afkd"
 import "@afkd/gitlab"
 
 reviews :: service(gitlab.mr) {
@@ -351,18 +347,18 @@ reviews :: service(gitlab.mr) {
   token     "REPLACE_ME"
   author_me true
 
-  on_claim proc(mr: gitlab.Merge_Request) {
+  on_claim proc(mr) {
     _ = gitlab.mr_assign_me(mr)
     _ = gitlab.mr_add_label(mr, "afkd::reviewing")
   }
-  on_done proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) { _ = gitlab.mr_remove_label(mr, "afkd::reviewing") }
-  on_fail proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome) {
+  on_done proc(run, mr, outcome) { _ = gitlab.mr_remove_label(mr, "afkd::reviewing") }
+  on_fail proc(run, mr, outcome) {
     _ = gitlab.mr_remove_label(mr, "afkd::reviewing")
     _ = gitlab.mr_unassign(mr)
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, mr: gitlab.Merge_Request) {
+  on_run proc(run, mr) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -372,10 +368,10 @@ reviews :: service(gitlab.mr) {
 
 Both kinds' slots are code ([reference §10.3](https://afkd.sh/docs/reference/#103-slots)), each passed
 the run (all but `on_claim`, which runs before one exists), the claimed item, and after the
-run its outcome — by position, and a slot writes every one of them, in order, each with its
-type:
-`on_claim proc(issue: gitlab.Issue)` on `service(gitlab)`, and
-`on_done proc(run: afkd.Run, mr: gitlab.Merge_Request, outcome: afkd.Outcome)` on `service(gitlab.mr)`.
+run its outcome — by position, and a slot names every one of them, in order, and leaves its
+type to the kind:
+`on_claim proc(issue)` on `service(gitlab)`, and
+`on_done proc(run, mr, outcome)` on `service(gitlab.mr)`.
 Neither kind parks, so neither has `on_park`:
 
 | Slot       | Passed             | Runs                                                       |
