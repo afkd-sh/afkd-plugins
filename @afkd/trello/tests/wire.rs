@@ -1127,6 +1127,63 @@ fn a_park_finish_badges_marks_and_releases() {
     plugin.finish();
 }
 
+/// AFK-2219: a develop service without `discuss_with` parks a card on a question asked
+/// through the trigger's own account. Its own comments, the question and an `on_park`
+/// note, never answer it: the card stays parked through every poll, and is claimed again
+/// only once another member comments, with that comment alone as new.
+#[test]
+fn a_parked_card_waits_for_another_members_comment_not_its_own_accounts() {
+    let b = board();
+    let me = b.fake.me();
+    let mut plugin = Plugin::armed(settings(&b.fake));
+    let unit = claim_one(&mut plugin);
+
+    b.fake
+        .comment(&b.card, &me, "@phil Which header — `Retry-After`? 🙏", 3);
+    let scratch = TempDir::new("own-question");
+    std::fs::write(scratch.path().join("park"), b"").unwrap();
+    assert_eq!(
+        plugin.call(
+            json!({"call": "classify", "key": unit["key"], "scratch": scratch.path(),
+                   "outcome": "failed"})
+        ),
+        json!({"outcome": "park"})
+    );
+    assert_eq!(
+        finish(&mut plugin, &unit, "park", facts("fault", Some("parked"))),
+        json!({"ok": true})
+    );
+    assert_eq!(b.fake.labels(&b.card), ["Awaiting Reply"]);
+
+    b.fake.comment(&b.card, &me, "parked — waiting on you", 2);
+    let (comments, labels) = (b.fake.comments(&b.card), b.fake.labels(&b.card));
+    let writes = |fake: &FakeTrello| fake.seen().iter().filter(|r| r.method != "GET").count();
+    let before = writes(&b.fake);
+    for _ in 0..2 {
+        assert_eq!(plugin.poll(), json!({"fire": false}), "{}", plugin.stderr());
+        assert_eq!(writes(&b.fake), before, "nothing written");
+        assert_eq!(b.fake.comments(&b.card), comments);
+        assert_eq!(b.fake.labels(&b.card), labels, "still badged");
+    }
+
+    let reply = "Yes, `Retry-After` — seconds, not a date.";
+    b.fake.comment(&b.card, &b.phil, reply, 0);
+    let resumed = plugin.poll()["unit"].clone();
+    assert_eq!(resumed["thread"], SHORT_LINK, "{}", plugin.stderr());
+    assert!(b.fake.labels(&b.card).is_empty(), "the badge comes off");
+    assert!(
+        said(&b.fake, &b.card, "[afkd-park]").is_empty(),
+        "and the marker"
+    );
+    assert_eq!(claims(&b.fake, &b.card).len(), 1, "claimed once");
+    let brief = resumed["files"][0]["text"].as_str().unwrap();
+    assert!(
+        brief.ends_with(&format!("## New comments\n\n**Phil Ek:** {reply}\n")),
+        "{brief}"
+    );
+    plugin.finish();
+}
+
 /// On the `discuss_with` path a turn that said nothing is backstopped, so afkd is the
 /// last speaker and the card does not re-fire; no watermark is posted.
 #[test]
