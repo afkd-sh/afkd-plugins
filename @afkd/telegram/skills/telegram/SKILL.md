@@ -24,8 +24,10 @@ sets the env every script reads, so you pass no credential:
 - `TELEGRAM_BOT_TOKEN` — the bot's token.
 - `TELEGRAM_API_URL` — the Bot API's root.
 - `TELEGRAM_CHAT_ID` — the chat the update is placed by, else its sender (a `callback_query`
-  by its message's chat, a `poll_answer` by its `voter_chat`, else its user); every script acts
-  there unless you pass `--chat-id ID`. Unset for a `poll`, which has neither.
+  by its message's chat, a `poll_answer` by its `voter_chat`, else its user);
+  `send_message.py`, `set_message_reaction.py`, `send_document.py`, `edit_message_text.py` and
+  `delete_message.py` act in that chat unless you pass `--chat-id ID`, and `call.py` takes the
+  chat only as `chat_id` in its JSON parameters. Unset for a `poll`, which has neither.
 - `TELEGRAM_MESSAGE_ID` — the id of the message the update is about, which
   `send_message.py --reply` and `set_message_reaction.py` act on unless you pass
   `--message ID`. Set only for a message kind, a
@@ -107,11 +109,11 @@ https://core.telegram.org/bots/api documents them:
 !`"${CLAUDE_PLUGIN_ROOT}/skills/telegram/call.py" getMe`
 
 ```
-"${CLAUDE_PLUGIN_ROOT}/skills/telegram/call.py" sendGame '{"chat_id": 4711, "game_short_name": "lumberjack"}'
+"${CLAUDE_PLUGIN_ROOT}/skills/telegram/call.py" sendGame '{"chat_id": '"$TELEGRAM_CHAT_ID"', "game_short_name": "lumberjack"}'
 ```
 
 The parameters are `{}` when you pass none. It prints the result as JSON (the object or list
-Telegram answers, or `true`), sends no chat of its own (name `chat_id` in the parameters) and
+Telegram answers, or `true`), sends no chat of its own (name `chat_id` in the parameters, `$TELEGRAM_CHAT_ID` for the run's own chat) and
 no file part (a file parameter takes a file id or a URL). A method name that is not lowerCamel
 and parameters that are not a JSON object are refused, exit 2, before any request; Telegram's
 refusal is passed on, exit 1.
