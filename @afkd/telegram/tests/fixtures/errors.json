@@ -64,5 +64,21 @@
   "sticker_set_name_suffix": {"ok": false, "error_code": 400, "description": "Bad Request: sticker set name must end in \"_by_<bot username>\""},
   "sticker_not_in_set": {"ok": false, "error_code": 400, "description": "Bad Request: STICKER_INVALID"},
   "results_too_much": {"ok": false, "error_code": 400, "description": "Bad Request: RESULTS_TOO_MUCH"},
-  "button_type_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: BUTTON_TYPE_INVALID"}
+  "button_type_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: BUTTON_TYPE_INVALID"},
+  "stars_prices_count": {"ok": false, "error_code": 400, "description": "Bad Request: payments in Telegram Stars must have exactly one price"},
+  "stars_provider_token": {"ok": false, "error_code": 400, "description": "Bad Request: PAYMENT_PROVIDER_INVALID"},
+  "subscription_not_stars": {"ok": false, "error_code": 400, "description": "Bad Request: subscription_period requires payments in Telegram Stars"},
+  "shipping_options_missing": {"ok": false, "error_code": 400, "description": "Bad Request: shipping_options is required if ok is True"},
+  "error_message_missing": {"ok": false, "error_code": 400, "description": "Bad Request: error_message is required if ok is False"},
+  "charge_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: CHARGE_ID_INVALID"},
+  "charge_refunded": {"ok": false, "error_code": 400, "description": "Bad Request: CHARGE_ALREADY_REFUNDED"},
+  "balance_too_low": {"ok": false, "error_code": 400, "description": "Bad Request: BALANCE_TOO_LOW"},
+  "gift_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: invalid gift_id"},
+  "gift_receiver": {"ok": false, "error_code": 400, "description": "Bad Request: exactly one of user_id and chat_id must be specified"},
+  "premium_pair_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: invalid month_count or star_count for a Telegram Premium subscription"},
+  "unique_gift_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: STARGIFT_SLUG_INVALID"},
+  "business_connection_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: BUSINESS_CONNECTION_INVALID"},
+  "owned_gift_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: OWNED_GIFT_NOT_FOUND"},
+  "gift_not_regular": {"ok": false, "error_code": 400, "description": "Bad Request: the gift is not a regular gift"},
+  "gift_not_unique": {"ok": false, "error_code": 400, "description": "Bad Request: the gift is not a unique gift"}
 }

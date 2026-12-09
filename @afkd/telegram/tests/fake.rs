@@ -10,7 +10,7 @@ use std::net::TcpStream;
 
 use serde_json::{json, Value};
 
-use common::fake::{FakeTelegram, General, GROUP, PRIVATE, TOKEN};
+use common::fake::{recorded_gifts, FakeTelegram, General, GROUP, PRIVATE, TOKEN};
 
 /// One part of a multipart body: a field, or a file under a name.
 enum Part<'a> {
@@ -1516,4 +1516,800 @@ fn prepared_messages_and_buttons_are_held() {
         "Bad Request: user not found"
     );
     assert!(fake.invalid_requests().is_empty());
+}
+
+/// Anna, as a query carries her.
+fn anna() -> Value {
+    json!({"id": PRIVATE, "is_bot": false, "first_name": "Anna"})
+}
+
+const TOO_OLD: &str =
+    "Bad Request: query is too old and response timeout expired or query ID is invalid";
+
+/// An invoice is a message of the chat holding its `Invoice`, kept with its keyboard and the
+/// message it replies to; a link to one is minted and holds what it was made with.
+#[test]
+fn an_invoice_is_sent_and_a_link_is_minted() {
+    let fake = FakeTelegram::start();
+    fake.deliver(said(4711, None));
+    let pass = json!([{"label": "Drift pass", "amount": 100}]);
+    let (status, sent) = call(
+        &fake,
+        "sendInvoice",
+        json!({"chat_id": GROUP, "title": "Drift pass", "description": "A month of drifting",
+               "payload": "pass-1", "currency": "XTR", "prices": pass, "start_parameter": "drift",
+               "reply_parameters": {"message_id": 4711},
+               "reply_markup": {"inline_keyboard": [[{"text": "Pay", "pay": true}]]}}),
+    );
+    assert_eq!(status, 200, "{sent}");
+    let message = &sent["result"];
+    let id = message["message_id"].as_i64().unwrap();
+    assert_eq!(
+        message["invoice"],
+        json!({"title": "Drift pass", "description": "A month of drifting",
+               "start_parameter": "drift", "currency": "XTR", "total_amount": 100})
+    );
+    assert_eq!(message["reply_to_message"]["message_id"], 4711);
+    assert_eq!(
+        message["reply_markup"]["inline_keyboard"][0][0]["pay"],
+        true
+    );
+    assert_eq!(fake.message(GROUP, id).as_ref(), Some(message));
+
+    // The total is the sum of the prices, in any currency; tips are within the maximum.
+    let (status, sent) = call(
+        &fake,
+        "sendInvoice",
+        json!({"chat_id": GROUP, "title": "Print", "description": "A poster", "payload": "p-2",
+               "currency": "EUR", "provider_token": "381764678:TEST:1234",
+               "prices": [{"label": "Poster", "amount": 500}, {"label": "Tax", "amount": 125}],
+               "max_tip_amount": 300, "suggested_tip_amounts": [100, 200, 300]}),
+    );
+    assert_eq!(status, 200, "{sent}");
+    assert_eq!(sent["result"]["invoice"]["total_amount"], 625);
+    assert_eq!(sent["result"]["invoice"]["start_parameter"], "");
+
+    let made = json!({"business_connection_id": "bc-1", "title": "Drift pass",
+                      "description": "A month of drifting", "payload": "pass-1",
+                      "currency": "XTR", "prices": pass, "subscription_period": 2_592_000});
+    let (status, linked) = call(&fake, "createInvoiceLink", made.clone());
+    assert_eq!(status, 200, "{linked}");
+    let link = linked["result"].as_str().unwrap();
+    assert!(link.starts_with("https://t.me/$"), "{link}");
+    assert_eq!(fake.invoice_link(link), Some(made));
+    assert_eq!(fake.invoice_link("https://t.me/$nothing"), None);
+    let (_, again) = call(
+        &fake,
+        "createInvoiceLink",
+        json!({"title": "Drift pass", "description": "d", "payload": "p", "currency": "XTR",
+               "prices": pass}),
+    );
+    assert_ne!(again["result"].as_str(), Some(link));
+    assert!(
+        fake.invalid_requests().is_empty(),
+        "{:?}",
+        fake.invalid_requests()
+    );
+}
+
+/// A shipping query and a pre-checkout query the fake delivers are each answered once, with what
+/// Telegram needs of the answer.
+#[test]
+fn shipping_and_pre_checkout_queries_are_answered_once() {
+    let fake = FakeTelegram::start();
+    fake.deliver_update(
+        "shipping_query",
+        json!({"id": "sq-1", "from": anna(), "invoice_payload": "order-77",
+               "shipping_address": {"country_code": "SE", "state": "", "city": "Exampletown",
+                                    "street_line1": "1 Example Street", "street_line2": "",
+                                    "post_code": "111 51"}}),
+    );
+    fake.deliver_update(
+        "pre_checkout_query",
+        json!({"id": "pq-1", "from": anna(), "currency": "XTR", "total_amount": 100,
+               "invoice_payload": "order-77"}),
+    );
+    assert_eq!(fake.shipping_answer("sq-1"), None);
+    assert_eq!(fake.pre_checkout_answer("pq-1"), None);
+
+    // Answered `ok` a shipping query needs its options, and not `ok` it needs its message; a
+    // refused answer leaves the query unanswered.
+    for (body, said) in [
+        (
+            json!({"shipping_query_id": "sq-1", "ok": true}),
+            "Bad Request: shipping_options is required if ok is True",
+        ),
+        (
+            json!({"shipping_query_id": "sq-1", "ok": true, "shipping_options": []}),
+            "Bad Request: shipping_options is required if ok is True",
+        ),
+        (
+            json!({"shipping_query_id": "sq-1", "ok": false}),
+            "Bad Request: error_message is required if ok is False",
+        ),
+    ] {
+        assert_eq!(refusal(call(&fake, "answerShippingQuery", body)), said);
+    }
+    assert_eq!(
+        refusal(call(
+            &fake,
+            "answerPreCheckoutQuery",
+            json!({"pre_checkout_query_id": "pq-1", "ok": false})
+        )),
+        "Bad Request: error_message is required if ok is False"
+    );
+    assert_eq!(fake.shipping_answer("sq-1"), None);
+    assert_eq!(fake.pre_checkout_answer("pq-1"), None);
+
+    let options = json!([{"id": "post", "title": "Post",
+                          "prices": [{"label": "Postage", "amount": 500}]}]);
+    let shipping = json!({"shipping_query_id": "sq-1", "ok": true, "shipping_options": options});
+    assert_eq!(call(&fake, "answerShippingQuery", shipping.clone()).0, 200);
+    assert_eq!(fake.shipping_answer("sq-1"), Some(shipping.clone()));
+    assert_eq!(
+        refusal(call(&fake, "answerShippingQuery", shipping)),
+        TOO_OLD
+    );
+    let checkout = json!({"pre_checkout_query_id": "pq-1", "ok": false,
+                          "error_message": "Sold out"});
+    assert_eq!(
+        call(&fake, "answerPreCheckoutQuery", checkout.clone()).0,
+        200
+    );
+    assert_eq!(fake.pre_checkout_answer("pq-1"), Some(checkout.clone()));
+    assert_eq!(
+        refusal(call(&fake, "answerPreCheckoutQuery", checkout)),
+        TOO_OLD
+    );
+
+    // A query the fake did not issue, and one of the other kind, are too old.
+    let unknown = json!({"pre_checkout_query_id": "pq-2", "ok": true});
+    assert_eq!(
+        refusal(call(&fake, "answerPreCheckoutQuery", unknown)),
+        TOO_OLD
+    );
+    let crossed = json!({"pre_checkout_query_id": "sq-1", "ok": true});
+    assert_eq!(
+        refusal(call(&fake, "answerPreCheckoutQuery", crossed)),
+        TOO_OLD
+    );
+    assert!(fake.invalid_requests().is_empty());
+}
+
+/// The bot's Stars are a balance and a list of transactions that seeded payments grow, a refund
+/// pays back once, and a subscription's extension is canceled and re-enabled.
+#[test]
+fn stars_are_seeded_read_refunded_and_a_subscription_is_edited() {
+    let fake = FakeTelegram::start();
+    let (_, balance) = call(&fake, "getMyStarBalance", json!({}));
+    assert_eq!(balance["result"]["amount"], 0);
+    fake.seed_star_payment(PRIVATE, "ch-1", 100, false);
+    fake.seed_star_payment(PRIVATE, "ch-2", 250, true);
+    assert_eq!(fake.star_balance(), 350);
+    let (_, balance) = call(&fake, "getMyStarBalance", json!({}));
+    assert_eq!(balance["result"]["amount"], 350);
+
+    let (_, all) = call(&fake, "getStarTransactions", json!({}));
+    let ids = |answer: &Value| -> Vec<String> {
+        answer["result"]["transactions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(ids(&all), ["ch-1", "ch-2"]);
+    let first = &all["result"]["transactions"][0];
+    assert_eq!(first["source"]["transaction_type"], "invoice_payment");
+    assert_eq!(first["source"]["user"]["id"], PRIVATE);
+    assert!(first["source"].get("subscription_period").is_none());
+    assert_eq!(
+        all["result"]["transactions"][1]["source"]["subscription_period"],
+        2_592_000
+    );
+    let (_, page) = call(
+        &fake,
+        "getStarTransactions",
+        json!({"offset": 1, "limit": 1}),
+    );
+    assert_eq!(ids(&page), ["ch-2"]);
+    let (_, page) = call(&fake, "getStarTransactions", json!({"offset": 2}));
+    assert_eq!(ids(&page), Vec::<String>::new());
+
+    let refund = json!({"user_id": PRIVATE, "telegram_payment_charge_id": "ch-1"});
+    let (status, done) = call(&fake, "refundStarPayment", refund.clone());
+    assert_eq!((status, &done["result"]), (200, &json!(true)), "{done}");
+    assert_eq!(fake.star_balance(), 250);
+    assert!(fake.star_payment("ch-1").unwrap().refunded);
+    assert!(!fake.star_payment("ch-2").unwrap().refunded);
+    let held = fake.star_transactions();
+    assert_eq!(held.len(), 3);
+    assert_eq!(held[2]["id"], "ch-1");
+    assert_eq!(held[2]["receiver"]["user"]["id"], PRIVATE);
+    assert!(held[2].get("source").is_none());
+    assert_eq!(
+        refusal(call(&fake, "refundStarPayment", refund)),
+        "Bad Request: CHARGE_ALREADY_REFUNDED"
+    );
+    assert_eq!(fake.star_balance(), 250);
+
+    let cancel = json!({"user_id": PRIVATE, "telegram_payment_charge_id": "ch-2",
+                        "is_canceled": true});
+    assert_eq!(call(&fake, "editUserStarSubscription", cancel).0, 200);
+    assert!(fake.star_payment("ch-2").unwrap().is_canceled);
+    let enable = json!({"user_id": PRIVATE, "telegram_payment_charge_id": "ch-2",
+                        "is_canceled": false});
+    assert_eq!(call(&fake, "editUserStarSubscription", enable).0, 200);
+    assert!(!fake.star_payment("ch-2").unwrap().is_canceled);
+    assert_eq!(fake.star_payment("nothing"), None);
+    assert!(fake.invalid_requests().is_empty());
+}
+
+/// Telegram's refusals of invoices and charges, and the invoices it takes no part of, which the
+/// fake records as invalid.
+#[test]
+fn payments_are_refused_as_telegram_refuses_them() {
+    let fake = FakeTelegram::start();
+    let ask = |method: &str, body: Value| refusal(call(&fake, method, body));
+    let invoice = |currency: &str, prices: Value| {
+        json!({"chat_id": GROUP, "title": "Pass", "description": "A pass", "payload": "p",
+               "currency": currency, "prices": prices})
+    };
+    let two = json!([{"label": "A", "amount": 1}, {"label": "B", "amount": 2}]);
+    let one = json!([{"label": "A", "amount": 1}]);
+    assert_eq!(
+        ask("sendInvoice", invoice("XTR", two.clone())),
+        "Bad Request: payments in Telegram Stars must have exactly one price"
+    );
+    assert_eq!(call(&fake, "sendInvoice", invoice("EUR", two)).0, 200);
+    let mut with_token = invoice("XTR", one.clone());
+    with_token["provider_token"] = json!("381764678:TEST:1234");
+    assert_eq!(
+        ask("sendInvoice", with_token),
+        "Bad Request: PAYMENT_PROVIDER_INVALID"
+    );
+    let mut empty_token = invoice("XTR", one.clone());
+    empty_token["provider_token"] = json!("");
+    assert_eq!(call(&fake, "sendInvoice", empty_token).0, 200);
+    let mut elsewhere = invoice("XTR", one.clone());
+    elsewhere["chat_id"] = json!(5);
+    assert_eq!(ask("sendInvoice", elsewhere), "Bad Request: chat not found");
+
+    let link = |currency: &str, period: i64| {
+        json!({"title": "Pass", "description": "A pass", "payload": "p", "currency": currency,
+               "prices": one, "subscription_period": period})
+    };
+    assert_eq!(
+        ask("createInvoiceLink", link("XTR", 60)),
+        "Bad Request: SUBSCRIPTION_PERIOD_INVALID"
+    );
+    assert_eq!(
+        ask("createInvoiceLink", link("EUR", 2_592_000)),
+        "Bad Request: subscription_period requires payments in Telegram Stars"
+    );
+    assert_eq!(
+        call(&fake, "createInvoiceLink", link("XTR", 2_592_000)).0,
+        200
+    );
+    assert!(fake.invalid_requests().is_empty());
+
+    fake.seed_star_payment(PRIVATE, "ch-1", 100, false);
+    for (user, charge) in [(PRIVATE, "ch-9"), (5, "ch-1")] {
+        let body = json!({"user_id": user, "telegram_payment_charge_id": charge});
+        assert_eq!(
+            ask("refundStarPayment", body),
+            "Bad Request: CHARGE_ID_INVALID"
+        );
+        let body = json!({"user_id": user, "telegram_payment_charge_id": charge,
+                          "is_canceled": true});
+        assert_eq!(
+            ask("editUserStarSubscription", body),
+            "Bad Request: CHARGE_ID_INVALID"
+        );
+    }
+    // A payment that is no subscription has no extension to cancel.
+    let body = json!({"user_id": PRIVATE, "telegram_payment_charge_id": "ch-1",
+                      "is_canceled": true});
+    assert_eq!(
+        ask("editUserStarSubscription", body),
+        "Bad Request: CHARGE_ID_INVALID"
+    );
+    assert_eq!(fake.star_balance(), 100);
+    assert!(fake.invalid_requests().is_empty());
+
+    // Invalid whatever Telegram would answer.
+    let long = "x".repeat(33);
+    let mut titled = invoice("EUR", one.clone());
+    titled["title"] = json!(long);
+    let mut tipped = invoice("EUR", one.clone());
+    tipped["max_tip_amount"] = json!(100);
+    tipped["suggested_tip_amounts"] = json!([200]);
+    let mut unordered = invoice("EUR", one.clone());
+    unordered["max_tip_amount"] = json!(100);
+    unordered["suggested_tip_amounts"] = json!([50, 50]);
+    for (body, why) in [
+        (titled, "title is not 1-32 characters"),
+        (
+            invoice("EUR", json!([{"label": "A"}])),
+            "prices holds an item that is no LabeledPrice",
+        ),
+        (
+            invoice("EUR", json!([])),
+            "prices is not a non-empty list of LabeledPrice",
+        ),
+        (
+            invoice("euro", one.clone()),
+            "currency is not a three-letter code",
+        ),
+        (
+            tipped,
+            "suggested_tip_amounts is not at most 4 positive amounts, increasing, within \
+             max_tip_amount",
+        ),
+        (
+            unordered,
+            "suggested_tip_amounts is not at most 4 positive amounts, increasing, within \
+             max_tip_amount",
+        ),
+    ] {
+        assert_eq!(ask("sendInvoice", body), format!("Bad Request: {why}"));
+    }
+    let business = json!({"business_connection_id": "bc-1", "title": "Pass",
+                          "description": "A pass", "payload": "p", "currency": "EUR",
+                          "prices": one});
+    assert_eq!(
+        ask("createInvoiceLink", business),
+        "Bad Request: business_connection_id is for payments in Telegram Stars only"
+    );
+    assert_eq!(fake.invalid_requests().len(), 7);
+}
+
+/// A gift of the catalogue is paid for from the bot's balance and owned by its receiver, who
+/// is read back through the filters; a Premium subscription is paid and recorded.
+#[test]
+fn gifts_are_sent_paid_for_and_read_back() {
+    let fake = FakeTelegram::start();
+    let (_, listed) = call(&fake, "getAvailableGifts", json!({}));
+    assert_eq!(listed["result"]["gifts"], json!(recorded_gifts()));
+    let ids: Vec<String> = recorded_gifts()
+        .iter()
+        .map(|g| g["id"].as_str().unwrap().to_string())
+        .collect();
+    let (heart, bear, cake) = (&ids[0], &ids[1], &ids[2]);
+    fake.seed_star_payment(PRIVATE, "fund", 1000, false);
+
+    let entities = json!([{"type": "bold", "offset": 0, "length": 6}]);
+    let to_anna = |gift: &str, text: Option<&str>| {
+        let mut body = json!({"user_id": PRIVATE, "gift_id": gift});
+        if let Some(text) = text {
+            body["text"] = json!(text);
+            body["text_entities"] = entities.clone();
+        }
+        body
+    };
+    assert_eq!(call(&fake, "sendGift", to_anna(cake, None)).0, 200);
+    assert_eq!(fake.star_balance(), 750);
+    let (status, sent) = call(&fake, "sendGift", to_anna(heart, Some("Thanks a lot")));
+    assert_eq!((status, &sent["result"]), (200, &json!(true)), "{sent}");
+    assert_eq!(fake.star_balance(), 735);
+    let owned = fake.gifts(PRIVATE);
+    assert_eq!(owned.len(), 2);
+    assert_eq!(owned[1]["type"], "regular");
+    assert_eq!(owned[1]["gift"]["id"], json!(heart));
+    assert_eq!(owned[1]["text"], "Thanks a lot");
+    assert_eq!(owned[1]["entities"], entities);
+    assert!(owned[1]["send_date"].as_i64().unwrap() > 0);
+    assert!(owned[0].get("text").is_none());
+
+    // A chat owns a gift too, and its upgrade is paid with `pay_for_upgrade`.
+    let body = json!({"chat_id": GROUP, "gift_id": bear, "pay_for_upgrade": true});
+    assert_eq!(call(&fake, "sendGift", body).0, 200);
+    assert_eq!(fake.star_balance(), 610);
+    assert_eq!(fake.gifts(GROUP)[0]["prepaid_upgrade_star_count"], 100);
+    let spent = fake.star_transactions();
+    let last = spent.last().unwrap();
+    assert_eq!(
+        (last["amount"].clone(), last["receiver"]["type"].clone()),
+        (json!(125), json!("chat"))
+    );
+    assert_eq!(last["receiver"]["chat"]["id"], GROUP);
+    assert_eq!(
+        spent[spent.len() - 2]["receiver"]["transaction_type"],
+        "gift_purchase"
+    );
+    assert_eq!(spent[spent.len() - 2]["amount"], 15);
+
+    // A Premium subscription: only the three pairs, from the balance.
+    let months = |months: i64, stars: i64| {
+        json!({"user_id": PRIVATE, "month_count": months, "star_count": stars,
+               "text": "Enjoy", "text_entities": entities})
+    };
+    assert_eq!(
+        refusal(call(&fake, "giftPremiumSubscription", months(12, 2500))),
+        "Bad Request: BALANCE_TOO_LOW"
+    );
+    fake.seed_star_payment(PRIVATE, "fund-2", 2000, false);
+    assert_eq!(
+        call(&fake, "giftPremiumSubscription", months(12, 2500)).0,
+        200
+    );
+    assert_eq!(fake.star_balance(), 110);
+    assert_eq!(
+        fake.premium_gifts(),
+        [
+            json!({"user_id": PRIVATE, "month_count": 12, "star_count": 2500, "text": "Enjoy",
+                "entities": entities})
+        ]
+    );
+    let last = fake.star_transactions().pop().unwrap();
+    assert_eq!(last["receiver"]["premium_subscription_duration"], 12);
+    for (months_, stars) in [(3, 1000), (6, 1500)] {
+        fake.seed_star_payment(PRIVATE, &format!("fund-{months_}"), stars, false);
+        assert_eq!(
+            call(&fake, "giftPremiumSubscription", months(months_, stars)).0,
+            200
+        );
+    }
+    assert_eq!(fake.premium_gifts().len(), 3);
+
+    // Read back newest first, or dearest first, by what the filters leave and a page at a time.
+    let read = |method: &str, mut body: Value, more: Value| {
+        body.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        let (status, answer) = call(&fake, method, body);
+        assert_eq!(status, 200, "{answer}");
+        answer["result"].clone()
+    };
+    let got = |result: &Value| -> Vec<String> {
+        result["gifts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| g["gift"]["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let user = json!({"user_id": PRIVATE});
+    let result = read("getUserGifts", user.clone(), json!({}));
+    assert_eq!(
+        (got(&result), result["total_count"].clone()),
+        (vec![heart.clone(), cake.clone()], json!(2))
+    );
+    assert!(result.get("next_offset").is_none());
+    let result = read("getUserGifts", user.clone(), json!({"sort_by_price": true}));
+    assert_eq!(got(&result), [cake.clone(), heart.clone()]);
+    let result = read(
+        "getUserGifts",
+        user.clone(),
+        json!({"exclude_unlimited": true}),
+    );
+    assert_eq!(got(&result), [cake.as_str()]);
+    let result = read(
+        "getUserGifts",
+        user.clone(),
+        json!({"exclude_limited_non_upgradable": true}),
+    );
+    assert_eq!(got(&result), [heart.as_str()]);
+    let result = read(
+        "getUserGifts",
+        user.clone(),
+        json!({"exclude_limited_upgradable": true, "exclude_from_blockchain": true}),
+    );
+    assert_eq!(got(&result).len(), 2);
+    let result = read(
+        "getUserGifts",
+        user.clone(),
+        json!({"exclude_unique": true}),
+    );
+    assert_eq!(got(&result).len(), 2);
+    let result = read("getUserGifts", user.clone(), json!({"limit": 1}));
+    assert_eq!(
+        (
+            got(&result),
+            result["total_count"].clone(),
+            result["next_offset"].clone()
+        ),
+        (vec![heart.clone()], json!(2), json!("1"))
+    );
+    let result = read(
+        "getUserGifts",
+        user.clone(),
+        json!({"limit": 1, "offset": "1"}),
+    );
+    assert_eq!(got(&result), [cake.as_str()]);
+    assert!(result.get("next_offset").is_none());
+    let result = read("getUserGifts", user, json!({"offset": ""}));
+    assert_eq!(got(&result).len(), 2);
+
+    let chat = json!({"chat_id": GROUP});
+    assert_eq!(
+        got(&read("getChatGifts", chat.clone(), json!({}))),
+        [bear.as_str()]
+    );
+    assert!(got(&read(
+        "getChatGifts",
+        chat.clone(),
+        json!({"exclude_limited_upgradable": true})
+    ))
+    .is_empty());
+    assert!(got(&read(
+        "getChatGifts",
+        chat.clone(),
+        json!({"exclude_saved": true})
+    ))
+    .is_empty());
+    assert_eq!(
+        got(&read(
+            "getChatGifts",
+            chat.clone(),
+            json!({"exclude_unsaved": true})
+        ))
+        .len(),
+        1
+    );
+    // A private chat is its user's: it owns what the user does.
+    assert_eq!(
+        got(&read(
+            "getChatGifts",
+            json!({"chat_id": PRIVATE}),
+            json!({})
+        ))
+        .len(),
+        2
+    );
+
+    // A unique gift is seeded by its name.
+    let pepe = fake.seed_unique_gift("PlushPepe-1", "Plush Pepe", 1);
+    assert_eq!(pepe["name"], "PlushPepe-1");
+    assert_eq!(
+        (pepe["base_name"].clone(), pepe["number"].clone()),
+        (json!("Plush Pepe"), json!(1))
+    );
+    let (_, read) = call(&fake, "getUniqueGift", json!({"name": "PlushPepe-1"}));
+    assert_eq!(read["result"], pepe);
+    assert_eq!(fake.unique_gift("PlushPepe-1"), Some(pepe));
+    assert!(
+        fake.invalid_requests().is_empty(),
+        "{:?}",
+        fake.invalid_requests()
+    );
+}
+
+/// A business account's gifts are converted to Stars, upgraded and transferred, each changing
+/// what the account and the receiver hold.
+#[test]
+fn a_business_accounts_gifts_are_converted_upgraded_and_transferred() {
+    let fake = FakeTelegram::start();
+    let heart = recorded_gifts()[0].clone();
+    let bear = recorded_gifts()[1].clone();
+    let regular = |gift: &Value, convert: i64| {
+        json!({"type": "regular", "gift": gift, "send_date": 1_794_219_000,
+               "convert_star_count": convert, "can_be_upgraded": true, "is_saved": true,
+               "sender_user": anna()})
+    };
+    let pepe = fake.seed_unique_gift("PlushPepe-1", "Plush Pepe", 1);
+    let unique = json!({"type": "unique", "gift": pepe, "send_date": 1_794_219_100,
+                        "can_be_transferred": true, "is_saved": true});
+    fake.seed_business_gift("bc-1", "og-heart", regular(&heart, 10));
+    fake.seed_business_gift("bc-1", "og-bear", regular(&bear, 20));
+    fake.seed_business_gift("bc-1", "og-pepe", unique);
+    fake.seed_business_gift("bc-1", "og-bear-2", regular(&bear, 20));
+    let held = fake.business_gifts("bc-1");
+    assert_eq!(held.len(), 4);
+    assert_eq!(held[0]["owned_gift_id"], "og-heart");
+
+    let on = |method: &str, gift: &str, more: Value| {
+        let mut body = json!({"business_connection_id": "bc-1", "owned_gift_id": gift});
+        body.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        call(&fake, method, body)
+    };
+    // A regular gift is converted, and its Stars are the account's.
+    let (status, done) = on("convertGiftToStars", "og-heart", json!({}));
+    assert_eq!((status, &done["result"]), (200, &json!(true)), "{done}");
+    assert_eq!(fake.business_stars("bc-1"), 10);
+    assert_eq!(fake.business_stars("bc-2"), 0);
+    assert_eq!(fake.business_gifts("bc-1").len(), 3);
+    assert_eq!(
+        refusal(on("convertGiftToStars", "og-heart", json!({}))),
+        "Bad Request: OWNED_GIFT_NOT_FOUND"
+    );
+
+    // A regular gift is upgraded in its place, and the unique gift is known by its name.
+    let (status, _) = on(
+        "upgradeGift",
+        "og-bear",
+        json!({"keep_original_details": true, "star_count": 100}),
+    );
+    assert_eq!(status, 200);
+    let upgraded = fake.business_gifts("bc-1")[0].clone();
+    assert_eq!(upgraded["type"], "unique");
+    assert_eq!(upgraded["owned_gift_id"], "og-bear");
+    assert_eq!(upgraded["sender_user"], anna());
+    assert_eq!(upgraded["gift"]["gift_id"], bear["id"]);
+    let name = upgraded["gift"]["name"].as_str().unwrap();
+    assert_eq!(fake.unique_gift(name).as_ref(), Some(&upgraded["gift"]));
+    let (_, read) = call(&fake, "getUniqueGift", json!({"name": name}));
+    assert_eq!(read["result"], upgraded["gift"]);
+    // Without `keep_original_details` the sender is not kept.
+    assert_eq!(on("upgradeGift", "og-bear-2", json!({})).0, 200);
+    assert!(fake.business_gifts("bc-1")[2].get("sender_user").is_none());
+
+    // A unique gift is transferred to a chat, which then owns it.
+    let (status, _) = on(
+        "transferGift",
+        "og-pepe",
+        json!({"new_owner_chat_id": PRIVATE, "star_count": 25}),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(fake.business_gifts("bc-1").len(), 2);
+    let moved = fake.gifts(PRIVATE);
+    assert_eq!(moved.len(), 1);
+    assert_eq!(moved[0]["type"], "unique");
+    assert_eq!(moved[0]["gift"]["name"], "PlushPepe-1");
+    assert!(moved[0].get("owned_gift_id").is_none());
+    let (_, read) = call(&fake, "getUserGifts", json!({"user_id": PRIVATE}));
+    assert_eq!(read["result"]["gifts"][0]["gift"]["name"], "PlushPepe-1");
+    assert_eq!(
+        refusal(on(
+            "transferGift",
+            "og-pepe",
+            json!({"new_owner_chat_id": PRIVATE})
+        )),
+        "Bad Request: OWNED_GIFT_NOT_FOUND"
+    );
+    assert!(
+        fake.invalid_requests().is_empty(),
+        "{:?}",
+        fake.invalid_requests()
+    );
+}
+
+/// Telegram's refusals of gifts, and the requests it takes no part of, which the fake records
+/// as invalid.
+#[test]
+fn gifts_are_refused_as_telegram_refuses_them() {
+    let fake = FakeTelegram::start();
+    let heart = recorded_gifts()[0]["id"].as_str().unwrap().to_string();
+    let ask = |method: &str, body: Value| refusal(call(&fake, method, body));
+
+    for body in [
+        json!({"gift_id": heart}),
+        json!({"gift_id": heart, "user_id": PRIVATE, "chat_id": GROUP}),
+    ] {
+        assert_eq!(
+            ask("sendGift", body),
+            "Bad Request: exactly one of user_id and chat_id must be specified"
+        );
+    }
+    assert_eq!(
+        ask(
+            "sendGift",
+            json!({"user_id": PRIVATE, "gift_id": "nothing"})
+        ),
+        "Bad Request: invalid gift_id"
+    );
+    assert_eq!(
+        ask("sendGift", json!({"user_id": 5, "gift_id": heart})),
+        "Bad Request: user not found"
+    );
+    assert_eq!(
+        ask("sendGift", json!({"chat_id": 5, "gift_id": heart})),
+        "Bad Request: chat not found"
+    );
+    assert_eq!(
+        ask("sendGift", json!({"user_id": PRIVATE, "gift_id": heart})),
+        "Bad Request: BALANCE_TOO_LOW"
+    );
+    fake.seed_star_payment(PRIVATE, "fund", 20, false);
+    let body = json!({"user_id": PRIVATE, "gift_id": recorded_gifts()[1]["id"],
+                      "pay_for_upgrade": true});
+    assert_eq!(ask("sendGift", body), "Bad Request: BALANCE_TOO_LOW");
+    assert_eq!(fake.star_balance(), 20);
+    assert!(fake.gifts(PRIVATE).is_empty());
+
+    for (months, stars) in [(3, 1500), (4, 1000), (12, 1000), (6, 1000)] {
+        let body = json!({"user_id": PRIVATE, "month_count": months, "star_count": stars});
+        assert_eq!(
+            ask("giftPremiumSubscription", body),
+            "Bad Request: invalid month_count or star_count for a Telegram Premium subscription",
+            "{months}/{stars}"
+        );
+    }
+    let body = json!({"user_id": PRIVATE, "month_count": 3, "star_count": 1000});
+    assert_eq!(
+        ask("giftPremiumSubscription", body),
+        "Bad Request: BALANCE_TOO_LOW"
+    );
+    assert!(fake.premium_gifts().is_empty());
+    assert_eq!(
+        ask("getUniqueGift", json!({"name": "Nothing-1"})),
+        "Bad Request: STARGIFT_SLUG_INVALID"
+    );
+    assert_eq!(
+        ask("getUserGifts", json!({"user_id": 5})),
+        "Bad Request: user not found"
+    );
+    assert_eq!(
+        ask("getChatGifts", json!({"chat_id": 5})),
+        "Bad Request: chat not found"
+    );
+    assert!(fake.invalid_requests().is_empty());
+
+    // What an account does not own, and what a gift's kind does not allow.
+    let regular = json!({"type": "regular", "gift": recorded_gifts()[0], "send_date": 1});
+    let pepe = fake.seed_unique_gift("PlushPepe-1", "Plush Pepe", 1);
+    let unique = json!({"type": "unique", "gift": pepe, "send_date": 1});
+    fake.seed_business_gift("bc-1", "og-regular", regular);
+    fake.seed_business_gift("bc-1", "og-unique", unique);
+    let on = |method: &str, connection: &str, gift: &str| {
+        let mut body = json!({"business_connection_id": connection, "owned_gift_id": gift});
+        if method == "transferGift" {
+            body["new_owner_chat_id"] = json!(PRIVATE);
+        }
+        ask(method, body)
+    };
+    for method in ["convertGiftToStars", "upgradeGift", "transferGift"] {
+        assert_eq!(
+            on(method, "bc-1", "og-nothing"),
+            "Bad Request: OWNED_GIFT_NOT_FOUND",
+            "{method}"
+        );
+        assert_eq!(
+            on(method, "bc-2", "og-regular"),
+            "Bad Request: BUSINESS_CONNECTION_INVALID",
+            "{method}"
+        );
+    }
+    for method in ["convertGiftToStars", "upgradeGift"] {
+        assert_eq!(
+            on(method, "bc-1", "og-unique"),
+            "Bad Request: the gift is not a regular gift",
+            "{method}"
+        );
+    }
+    assert_eq!(
+        on("transferGift", "bc-1", "og-regular"),
+        "Bad Request: the gift is not a unique gift"
+    );
+    let body = json!({"business_connection_id": "bc-1", "owned_gift_id": "og-unique",
+                      "new_owner_chat_id": 5});
+    assert_eq!(ask("transferGift", body), "Bad Request: chat not found");
+    assert_eq!(fake.business_gifts("bc-1").len(), 2);
+    assert!(fake.gifts(PRIVATE).is_empty());
+    assert!(fake.invalid_requests().is_empty());
+
+    // Invalid whatever Telegram would answer.
+    let text = "x".repeat(129);
+    let long = json!({"user_id": PRIVATE, "gift_id": heart, "text": text});
+    assert_eq!(
+        ask("sendGift", long),
+        "Bad Request: text is over 128 characters"
+    );
+    for (body, why) in [
+        (
+            json!({"user_id": PRIVATE, "limit": 0}),
+            "limit is not 1-100",
+        ),
+        (
+            json!({"user_id": PRIVATE, "limit": 101}),
+            "limit is not 1-100",
+        ),
+        (
+            json!({"user_id": PRIVATE, "offset": "abc"}),
+            "offset is not one an answer gave",
+        ),
+    ] {
+        assert_eq!(ask("getUserGifts", body), format!("Bad Request: {why}"));
+    }
+    assert_eq!(
+        ask("getStarTransactions", json!({"limit": 101})),
+        "Bad Request: limit is not 1-100"
+    );
+    assert_eq!(
+        ask("getStarTransactions", json!({"offset": -1})),
+        "Bad Request: offset is not a number of transactions"
+    );
+    assert_eq!(fake.invalid_requests().len(), 6);
 }
