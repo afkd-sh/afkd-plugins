@@ -545,6 +545,41 @@ mod tests {
             ("convert_gift_to_stars", "convertGiftToStars"),
             ("upgrade_gift", "upgradeGift"),
             ("transfer_gift", "transferGift"),
+            ("get_business_connection", "getBusinessConnection"),
+            ("read_business_message", "readBusinessMessage"),
+            ("delete_business_messages", "deleteBusinessMessages"),
+            ("set_business_account_name", "setBusinessAccountName"),
+            (
+                "set_business_account_username",
+                "setBusinessAccountUsername",
+            ),
+            ("set_business_account_bio", "setBusinessAccountBio"),
+            (
+                "set_business_account_profile_photo",
+                "setBusinessAccountProfilePhoto",
+            ),
+            (
+                "remove_business_account_profile_photo",
+                "removeBusinessAccountProfilePhoto",
+            ),
+            (
+                "set_business_account_gift_settings",
+                "setBusinessAccountGiftSettings",
+            ),
+            (
+                "get_business_account_star_balance",
+                "getBusinessAccountStarBalance",
+            ),
+            (
+                "transfer_business_account_stars",
+                "transferBusinessAccountStars",
+            ),
+            ("get_business_account_gifts", "getBusinessAccountGifts"),
+            ("delete_business_account_gift", "deleteBusinessAccountGift"),
+            ("post_story", "postStory"),
+            ("repost_story", "repostStory"),
+            ("edit_story", "editStory"),
+            ("delete_story", "deleteStory"),
             ("send_sticker", "sendSticker"),
             ("get_sticker_set", "getStickerSet"),
             ("get_custom_emoji_stickers", "getCustomEmojiStickers"),
@@ -876,6 +911,86 @@ mod tests {
                 name: "jag.png".into(),
                 bytes: b"\x89PNG\r\n\x00\xfd".to_vec()
             }]
+        );
+    }
+
+    /// A story's content by path is the part `file0` its `photo` refers to as `attach://file0`,
+    /// so the call is a form; the enums and structs are sent as Telegram's words with no
+    /// field left nil, and a story by file id stays a JSON body.
+    #[test]
+    fn a_story_uploads_its_content_and_sends_its_enums_and_structs_as_telegram_takes_them() {
+        let dir = Dir::new("story");
+        let photo = dir.file("dag.jpg", b"\xff\xd8\xff\xe0JFIF");
+        let (fields, files) = form(
+            "post_story",
+            json!({"business_connection_id": "bc-1",
+                   "content": {"type": "Photo", "photo": photo, "video": null,
+                               "duration": null, "cover_frame_timestamp": null,
+                               "is_animation": null},
+                   "active_period": 86400, "caption": "*dagen*",
+                   "parse_mode": "Markdown_V2",
+                   "caption_entities": [{"type": "Bold", "offset": 0, "length": 5}],
+                   "areas": [{"position": {"x_percentage": 50.0, "y_percentage": 25.5,
+                                           "width_percentage": 20.0, "height_percentage": 10.0,
+                                           "rotation_angle": 0.0,
+                                           "corner_radius_percentage": 3.0},
+                              "type": {"type": "Link", "url": "https://example.com/dag",
+                                       "latitude": null, "address": null, "emoji": null}}],
+                   "post_to_chat_page": true, "protect_content": false}),
+        );
+        let json_of = |name: &str| -> Value {
+            let text = fields.iter().find(|(n, _)| n == name).unwrap();
+            serde_json::from_str(&text.1).unwrap()
+        };
+        let field = |name: &str| {
+            fields
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, v)| v.as_str())
+        };
+        assert_eq!(field("business_connection_id"), Some("bc-1"));
+        assert_eq!(field("active_period"), Some("86400"));
+        assert_eq!(field("caption"), Some("*dagen*"));
+        assert_eq!(field("parse_mode"), Some("MarkdownV2"));
+        assert_eq!(field("post_to_chat_page"), Some("true"));
+        assert_eq!(field("protect_content"), Some("false"));
+        assert_eq!(
+            json_of("content"),
+            json!({"type": "photo", "photo": "attach://file0"})
+        );
+        assert_eq!(
+            json_of("caption_entities"),
+            json!([{"type": "bold", "offset": 0, "length": 5}])
+        );
+        assert_eq!(
+            json_of("areas"),
+            json!([{"position": {"x_percentage": 50.0, "y_percentage": 25.5,
+                                 "width_percentage": 20.0, "height_percentage": 10.0,
+                                 "rotation_angle": 0.0, "corner_radius_percentage": 3.0},
+                    "type": {"type": "link", "url": "https://example.com/dag"}}])
+        );
+        assert_eq!(
+            files,
+            [FilePart {
+                field: "file0".into(),
+                name: "dag.jpg".into(),
+                bytes: b"\xff\xd8\xff\xe0JFIF".to_vec()
+            }]
+        );
+
+        assert_eq!(
+            json_body(
+                "edit_story",
+                json!({"business_connection_id": "bc-1", "story_id": 7,
+                       "content": {"type": "Video", "video": "BAACAgQ", "photo": null,
+                                   "duration": 4.5, "cover_frame_timestamp": null,
+                                   "is_animation": true},
+                       "parse_mode": "Html"})
+            ),
+            json!({"business_connection_id": "bc-1", "story_id": 7,
+                   "content": {"type": "video", "video": "BAACAgQ", "duration": 4.5,
+                               "is_animation": true},
+                   "parse_mode": "HTML"})
         );
     }
 
