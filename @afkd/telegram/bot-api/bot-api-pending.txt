@@ -1,6 +1,0 @@
-sendRichMessage
-sendRichMessageDraft
-setPassportDataErrors
-sendGame
-setGameScore
-getGameHighScores

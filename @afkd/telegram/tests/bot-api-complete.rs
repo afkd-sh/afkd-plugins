@@ -1,4 +1,4 @@
-//! The plugin covers the kept Bot API page whole, and says which of it it does not act on yet.
+//! The plugin covers the kept Bot API page whole: every method of it is an action.
 //!
 //! The page is `bot-api/bot-api-10.5.html`. It is read here by a scan of its own, and the Bot
 //! API's mapping (the type rules, the kinds, the fixed words) is written out here a second time,
@@ -7,10 +7,9 @@
 //!
 //! - **The manifest** is read by line. Every struct, field, enum and member the rules give is
 //!   there as the rules type it, and the manifest holds no struct, field or enum they do not give.
-//! - **The methods**: a method is done when the manifest has an action named for it in lower_snake
-//!   that takes `bot` first, and then its parameters and its `returns` are Telegram's, the result
-//!   read from the sentences of the method's description. Every other method is a line of
-//!   `bot-api/bot-api-pending.txt`, and a line of it is a method of the page that is not done.
+//! - **The methods**: every method of the page is an action of the manifest named for it in
+//!   lower_snake that takes `bot` first, and its parameters and its `returns` are Telegram's, the
+//!   result read from the sentences of the method's description. The test owes no method.
 //! - **The generator** finds its two outputs, the manifest block and `src/bot_api.json`, as the
 //!   page gives them.
 
@@ -19,7 +18,6 @@ use std::path::PathBuf;
 use std::process::Command;
 
 const PAGE: &str = include_str!("../bot-api/bot-api-10.5.html");
-const PENDING: &str = include_str!("../bot-api/bot-api-pending.txt");
 const MANIFEST: &str = include_str!("../afkd-plugin.toml");
 
 // ---------------------------------------------------------------------------------------
@@ -1343,65 +1341,62 @@ fn types_differ(want: &Expected, man: &Manifest) -> Vec<String> {
 }
 
 /// The methods the manifest has as an action named for them in lower_snake that takes `bot` first,
-/// with each of those's parameters against Telegram's, and the pending list against both.
-fn methods_differ(want: &Expected, man: &Manifest, pending: &[&str]) -> Vec<String> {
+/// with each of those's parameters and result against Telegram's. A method with no such action is
+/// a difference.
+fn methods_differ(want: &Expected, man: &Manifest) -> Vec<String> {
     let mut out = Vec::new();
-    let names: BTreeSet<&str> = want.methods.iter().map(|(n, _)| n.as_str()).collect();
-    for name in pending {
-        if !names.contains(name) {
-            out.push(format!("pending `{name}` is no method of the page"));
-        }
-    }
     for (method, params) in &want.methods {
         let action = lower_snake(method);
-        let done = man.actions.iter().find(|a| {
+        let found = man.actions.iter().find(|a| {
             a.name == action
                 && a.params
                     .first()
                     .is_some_and(|p| p.name == "bot" && p.ty == "Bot")
         });
-        let is_pending = pending.contains(&method.as_str());
-        match (done, is_pending) {
-            (None, false) => out.push(format!(
-                "method `{method}` is not in the pending list, and the manifest has no action `{action}` taking `bot`"
+        let Some(found) = found else {
+            out.push(format!(
+                "method `{method}` has no action `{action}` taking `bot`"
+            ));
+            continue;
+        };
+        match &want.returns[method] {
+            Err(why) => out.push(format!("`{method}`'s result cannot be read: {why}")),
+            Ok(returns) if *returns != found.returns => out.push(format!(
+                "`{action}` returns `{}`, Telegram's result is `{}`",
+                found.returns.as_deref().unwrap_or("nothing"),
+                returns.as_deref().unwrap_or("nothing")
             )),
-            (Some(_), true) => out.push(format!(
-                "pending `{method}` is done: the manifest has the action `{action}` taking `bot`"
-            )),
-            (Some(action_), false) => {
-                match &want.returns[method] {
-                    Err(why) => out.push(format!("`{method}`'s result cannot be read: {why}")),
-                    Ok(returns) if *returns != action_.returns => out.push(format!(
-                        "`{action}` returns `{}`, Telegram's result is `{}`",
-                        action_.returns.as_deref().unwrap_or("nothing"),
-                        returns.as_deref().unwrap_or("nothing")
-                    )),
-                    Ok(_) => {}
-                }
-                for (pname, ty, required) in params {
-                    match action_.params.iter().find(|p| p.name == *pname) {
-                        None => out.push(format!("`{action}` lacks the parameter `{pname}`, want `{ty}`")),
-                        Some(p) => {
-                            let got = p.ty.trim_end_matches('?');
-                            if got != ty {
-                                out.push(format!("`{action}.{pname}` is `{}`, want `{ty}`", p.ty));
-                            }
-                            if p.required != *required {
-                                out.push(format!("`{action}.{pname}` has required = {}, Telegram's is {required}", p.required));
-                            }
-                            if !p.named_only {
-                                out.push(format!("`{action}.{pname}` is not named-only"));
-                            }
-                        }
+            Ok(_) => {}
+        }
+        for (pname, ty, required) in params {
+            match found.params.iter().find(|p| p.name == *pname) {
+                None => out.push(format!(
+                    "`{action}` lacks the parameter `{pname}`, want `{ty}`"
+                )),
+                Some(p) => {
+                    let got = p.ty.trim_end_matches('?');
+                    if got != ty {
+                        out.push(format!("`{action}.{pname}` is `{}`, want `{ty}`", p.ty));
                     }
-                }
-                for p in action_.params.iter().skip(1) {
-                    if !params.iter().any(|(n, _, _)| *n == p.name) {
-                        out.push(format!("`{action}.{}` is no parameter of `{method}`", p.name));
+                    if p.required != *required {
+                        out.push(format!(
+                            "`{action}.{pname}` has required = {}, Telegram's is {required}",
+                            p.required
+                        ));
+                    }
+                    if !p.named_only {
+                        out.push(format!("`{action}.{pname}` is not named-only"));
                     }
                 }
             }
-            (None, true) => {}
+        }
+        for p in found.params.iter().skip(1) {
+            if !params.iter().any(|(n, _, _)| *n == p.name) {
+                out.push(format!(
+                    "`{action}.{}` is no parameter of `{method}`",
+                    p.name
+                ));
+            }
         }
     }
     out
@@ -1410,14 +1405,6 @@ fn methods_differ(want: &Expected, man: &Manifest, pending: &[&str]) -> Vec<Stri
 // ---------------------------------------------------------------------------------------
 // The tests
 // ---------------------------------------------------------------------------------------
-
-fn pending() -> Vec<&'static str> {
-    PENDING
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect()
-}
 
 fn expected_of_page() -> (Page, Expected) {
     let mut page = page();
@@ -1533,6 +1520,37 @@ fn the_rules_give_what_the_brief_names() {
     );
     assert_eq!(action("answer_callback_query").returns, None);
     assert_eq!(action("delete_ephemeral_message").returns, None);
+    // Rich messages, Passport and games: Telegram writes `Integer` for the `chat_id` of these
+    // three, so it is an `int` where the other sends take `Integer or String`.
+    for name in [
+        "set_game_score",
+        "get_game_high_scores",
+        "send_rich_message_draft",
+    ] {
+        assert_eq!(param(name, "chat_id").ty, "int", "{name}");
+    }
+    assert_eq!(param("send_rich_message", "chat_id").ty, "str");
+    assert_eq!(
+        param("send_rich_message", "rich_message").ty,
+        "InputRichMessage"
+    );
+    assert!(param("send_rich_message", "rich_message").required);
+    assert_eq!(
+        param("set_passport_data_errors", "errors").ty,
+        "list[PassportElementError]"
+    );
+    assert_eq!(
+        param("send_game", "reply_markup").ty,
+        "InlineKeyboardMarkup"
+    );
+    assert_eq!(
+        action("set_game_score").returns.as_deref(),
+        Some("Message?")
+    );
+    assert_eq!(
+        action("get_game_high_scores").returns.as_deref(),
+        Some("list[GameHighScore]")
+    );
 }
 
 #[test]
@@ -1550,63 +1568,47 @@ fn bot_is_a_struct_of_a_secret_token_and_a_base_url() {
 }
 
 #[test]
-fn a_method_is_done_only_as_an_action_named_for_it_taking_bot_and_is_pending_until_then() {
+fn every_method_is_an_action_named_for_it_taking_bot() {
     let (_, want) = expected_of_page();
-    let pending = pending();
     let man = read_manifest(MANIFEST);
-    let missing = methods_differ(&want, &man, &pending);
+    let missing = methods_differ(&want, &man);
     assert!(
         missing.is_empty(),
         "{} methods differ from the Bot API:\n{}",
         missing.len(),
         missing.join("\n")
     );
-    // The page's methods are listed in its order.
-    let all: Vec<&str> = want.methods.iter().map(|(n, _)| n.as_str()).collect();
-    let owed: Vec<&str> = all
-        .iter()
-        .copied()
-        .filter(|m| pending.contains(m))
-        .collect();
-    assert_eq!(
-        pending, owed,
-        "bot-api-pending.txt lists the methods in the page's order, once"
-    );
 }
 
 #[test]
-fn the_pending_list_checks_catch_a_done_method_and_one_that_is_not() {
+fn the_method_checks_catch_a_missing_bot_an_extra_parameter_and_a_wrong_result() {
     let (_, want) = expected_of_page();
     let get_me = "[[action]]\nname = \"get_me\"\nreturns = \"BotFullInfo\"\n\n  [[action.param]]\n  name = \"bot\"\n  type = \"Bot\"\n  required = true\n";
-    let man = read_manifest(get_me);
-    let all: Vec<&str> = want.methods.iter().map(|(n, _)| n.as_str()).collect();
-    // `get_me` takes `bot` and is not listed: done.
-    let rest: Vec<&str> = all.iter().copied().filter(|m| *m != "getMe").collect();
-    assert!(methods_differ(&want, &man, &rest).is_empty());
-    // Listed too: the list is stale.
-    let stale = methods_differ(&want, &man, &all);
-    assert_eq!(stale.len(), 1, "{stale:?}");
-    assert!(stale[0].contains("`getMe` is done"));
-    // Without `bot` it is no action for the method, so it is not done.
-    let man = read_manifest("[[action]]\nname = \"get_me\"\n");
-    let lacks = methods_differ(&want, &man, &rest);
-    assert_eq!(lacks.len(), 1, "{lacks:?}");
-    assert!(lacks[0].contains("`getMe` is not in the pending list"));
-    // A pending name the page lacks.
-    let mut unknown = all.clone();
-    unknown.push("getNothing");
-    assert!(methods_differ(&want, &read_manifest(""), &unknown)
-        .iter()
-        .any(|l| l.contains("`getNothing` is no method of the page")));
-    // A parameter Telegram's does not have, and one it types otherwise.
+    // The other methods show up too, so each leg looks for its own line among them.
+    let has = |lines: &[String], found: &str| lines.iter().any(|l| l.contains(found));
+    // `get_me` takes `bot` and returns Telegram's result: nothing names `getMe`.
+    let right = methods_differ(&want, &read_manifest(get_me));
+    assert!(
+        !has(&right, "`getMe`") && !has(&right, "`get_me"),
+        "{right:?}"
+    );
+    assert!(has(
+        &right,
+        "method `getChat` has no action `get_chat` taking `bot`"
+    ));
+    // Without `bot` it is no action for the method.
+    let lacks = methods_differ(&want, &read_manifest("[[action]]\nname = \"get_me\"\n"));
+    assert!(
+        has(&lacks, "method `getMe` has no action `get_me` taking `bot`"),
+        "{lacks:?}"
+    );
+    // A parameter Telegram's does not have.
     let man = read_manifest(&format!(
         "{get_me}\n  [[action.param]]\n  name = \"chat_id\"\n  type = \"int\"\n  named_only = true\n"
     ));
-    let extra = methods_differ(&want, &man, &rest);
+    let extra = methods_differ(&want, &man);
     assert!(
-        extra
-            .iter()
-            .any(|l| l.contains("`get_me.chat_id` is no parameter of `getMe`")),
+        has(&extra, "`get_me.chat_id` is no parameter of `getMe`"),
         "{extra:?}"
     );
     // A result that is not Telegram's, and one the action leaves out.
@@ -1620,9 +1622,8 @@ fn the_pending_list_checks_catch_a_done_method_and_one_that_is_not() {
             "`get_me` returns `nothing`, Telegram's result is `BotFullInfo`",
         ),
     ] {
-        let wrong = methods_differ(&want, &read_manifest(&action), &rest);
-        assert_eq!(wrong.len(), 1, "{wrong:?}");
-        assert!(wrong[0].contains(found), "{wrong:?}");
+        let wrong = methods_differ(&want, &read_manifest(&action));
+        assert!(has(&wrong, found), "{wrong:?}");
     }
 }
 
@@ -1803,6 +1804,20 @@ fn a_methods_result_is_read_from_its_sentences() {
     ] {
         assert_eq!(returns(nothing), None, "{nothing}");
     }
+    // Rich messages, Telegram Passport and games: a rich message or a game sent is a `Message`, a
+    // score set is the edited `Message` or `True`, the high scores a list; the draft and the
+    // Passport errors give `True`.
+    for (method, result) in [
+        ("sendRichMessage", "Message"),
+        ("sendGame", "Message"),
+        ("setGameScore", "Message?"),
+        ("getGameHighScores", "list[GameHighScore]"),
+    ] {
+        assert_eq!(returns(method).as_deref(), Some(result), "{method}");
+    }
+    for nothing in ["sendRichMessageDraft", "setPassportDataErrors"] {
+        assert_eq!(returns(nothing), None, "{nothing}");
+    }
     for nothing in [
         "setChatPhoto",
         "pinChatMessage",
@@ -1820,16 +1835,6 @@ fn a_methods_result_is_read_from_its_sentences() {
         "setUserEmojiStatus",
     ] {
         assert_eq!(returns(nothing), None, "{nothing}");
-    }
-}
-
-#[test]
-fn the_pending_names_are_one_per_line() {
-    for line in PENDING.lines() {
-        assert!(
-            !line.is_empty() && line.chars().all(|c| c.is_ascii_alphanumeric()),
-            "`{line}` is no method name"
-        );
     }
 }
 

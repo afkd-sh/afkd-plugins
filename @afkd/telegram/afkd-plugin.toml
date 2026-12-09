@@ -1,5 +1,5 @@
 name = "@afkd/telegram"
-version = "0.16.0"
+version = "0.17.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -12071,7 +12071,7 @@ name = "SendMediaGroupMedia"
   type = "bool?"
 
 # The Bot API's own methods, one action each, named in lower_snake: every one the page
-# has but the ones `bot-api-pending.txt` still lists.
+# has.
 
 [[action]]
 name = "get_updates"
@@ -19511,6 +19511,145 @@ doc = "Use this method to delete a sticker set that was created by the bot"
   required = true
 
 [[action]]
+name = "send_rich_message"
+doc = "Use this method to send rich messages"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot, supergroup"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "direct_messages_topic_id"
+  doc = "Identifier of the direct messages topic to which the message will be sent"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "ephemeral_message_parameters"
+  doc = "A JSON-serialized object containing the parameters of the ephemeral message to s"
+  type = "EphemeralMessageParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "rich_message"
+  doc = "The message to be sent"
+  type = "InputRichMessage"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "suggested_post_parameters"
+  doc = "A JSON-serialized object containing the parameters of the suggested post to send"
+  type = "SuggestedPostParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "Additional interface options"
+  type = "ReplyMarkup"
+  named_only = true
+
+[[action]]
+name = "send_rich_message_draft"
+doc = "Use this method to stream a partial rich message to a user while the message is"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target private chat"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "draft_id"
+  doc = "Unique identifier of the message draft"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "rich_message"
+  doc = "The partial message to be streamed"
+  type = "InputRichMessage"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "can_stop"
+  doc = "Pass True to show the user a button to stop further drafts"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "keep_on_stop"
+  doc = "Pass True to keep the draft in the chat when the button is pressed"
+  type = "bool"
+  named_only = true
+
+[[action]]
 name = "answer_inline_query"
 doc = "Use this method to send answers to an inline query"
 
@@ -20063,6 +20202,194 @@ doc = "Allows the bot to cancel or re-enable extension of a subscription paid in
   type = "bool"
   named_only = true
   required = true
+
+[[action]]
+name = "set_passport_data_errors"
+doc = "Informs a user that some of the Telegram Passport elements they provided contain"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "User identifier"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "errors"
+  doc = "A JSON-serialized Array describing the errors"
+  type = "list[PassportElementError]"
+  named_only = true
+  required = true
+
+[[action]]
+name = "send_game"
+doc = "Use this method to send a game"
+returns = "Message"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "business_connection_id"
+  doc = "Unique identifier of the business connection on behalf of which the message will"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Unique identifier for the target chat or username of the target bot in the forma"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "message_thread_id"
+  doc = "Unique identifier for the target message thread (topic) of a forum"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "game_short_name"
+  doc = "Short name of the game, serves as the unique identifier for the game"
+  type = "str"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "disable_notification"
+  doc = "Sends the message silently"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "protect_content"
+  doc = "Protects the contents of the sent message from forwarding and saving"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "allow_paid_broadcast"
+  doc = "Pass True to allow up to 1000 messages per second, ignoring broadcasting limits"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "message_effect_id"
+  doc = "Unique identifier of the message effect to be added to the message"
+  type = "str"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_parameters"
+  doc = "Description of the message to reply to"
+  type = "ReplyParameters"
+  named_only = true
+
+  [[action.param]]
+  name = "reply_markup"
+  doc = "A JSON-serialized object for an inline keyboard"
+  type = "InlineKeyboardMarkup"
+  named_only = true
+
+[[action]]
+name = "set_game_score"
+doc = "Use this method to set the score of the specified user in a game message"
+returns = "Message?"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "User identifier"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "score"
+  doc = "New score, must be non-negative"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "force"
+  doc = "Pass True if the high score is allowed to decrease"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "disable_edit_message"
+  doc = "Pass True if the game message should not be automatically edited to include the"
+  type = "bool"
+  named_only = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "inline_message_id"
+  doc = "Required if chat_id and message_id are not specified"
+  type = "str"
+  named_only = true
+
+[[action]]
+name = "get_game_high_scores"
+doc = "Use this method to get data for high score tables"
+returns = "list[GameHighScore]"
+
+  [[action.param]]
+  name = "bot"
+  doc = "The bot to call as"
+  type = "Bot"
+  required = true
+
+  [[action.param]]
+  name = "user_id"
+  doc = "Target user id"
+  type = "int"
+  named_only = true
+  required = true
+
+  [[action.param]]
+  name = "chat_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "message_id"
+  doc = "Required if inline_message_id is not specified"
+  type = "int"
+  named_only = true
+
+  [[action.param]]
+  name = "inline_message_id"
+  doc = "Required if chat_id and message_id are not specified"
+  type = "str"
+  named_only = true
 
 # The update a `service(telegram)` claims, Telegram's own `Update`: its id is the
 # update_id and its key `telegram:<bot id>/<update_id>`.

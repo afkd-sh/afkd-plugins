@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use common::fake::{png, recorded, utf16_len, FakeTelegram, GROUP, PRIVATE, TOKEN};
+use common::fake::{png, recorded, utf16_len, FakeTelegram, BOT_ID, GROUP, PRIVATE, TOKEN};
 use common::TempDir;
 
 /// The message the run works: Anna's photo in the group, captioned and replying to an earlier
@@ -191,7 +191,7 @@ fn sent_ids(out: &str) -> Vec<i64> {
 fn send_splits_a_long_text_and_prints_every_message() {
     let t = chat();
     let text = long_text();
-    let out = ok(&t.run("send.py", &[&text]));
+    let out = ok(&t.run("send_message.py", &[&text]));
     let ids = sent_ids(&out);
     assert_eq!(ids.len(), 2, "{out}");
     let parts = t.texts();
@@ -201,7 +201,10 @@ fn send_splits_a_long_text_and_prints_every_message() {
         assert_eq!(t.message(*id)["text"], part.as_str());
     }
     assert!(out.contains(&format!("to chat {GROUP}")), "{out}");
-    let elsewhere = ok(&t.run("send.py", &["hej 👋", "--chat-id", &PRIVATE.to_string()]));
+    let elsewhere = ok(&t.run(
+        "send_message.py",
+        &["hej 👋", "--chat-id", &PRIVATE.to_string()],
+    ));
     let id = sent_ids(&elsewhere)[0];
     assert_eq!(
         t.fake.message(PRIVATE, id).expect("sent")["text"],
@@ -218,7 +221,7 @@ fn send_waits_out_a_rate_limit_five_tries_in_all() {
     let t = chat();
     t.fake.rate_limit("sendMessage", 2, 1);
     let start = Instant::now();
-    let out = ok(&t.run("send.py", &["deployed ✓"]));
+    let out = ok(&t.run("send_message.py", &["deployed ✓"]));
     assert!(
         start.elapsed() >= Duration::from_secs(2),
         "both waits were waited"
@@ -229,20 +232,21 @@ fn send_waits_out_a_rate_limit_five_tries_in_all() {
     t.fake.rate_limit("sendMessage", 6, 0);
     let before = t.fake.calls("sendMessage").len();
     refused(
-        &t.run("send.py", &["again"]),
+        &t.run("send_message.py", &["again"]),
         1,
-        "send: Telegram still rate-limited the bot after 5 tries",
+        "send_message: Telegram still rate-limited the bot after 5 tries",
     );
     assert_eq!(t.fake.calls("sendMessage").len() - before, 5);
     t.done();
 }
 
-/// A reply replies to the run's message, or to `--message`; a long one replies with its first
-/// part only.
+/// A reply (`--reply`) replies to the run's message, or to `--message`; a long one replies with
+/// its first part only; `--message` without `--reply` and a reply with no message to reply to are
+/// refused before any request.
 #[test]
-fn reply_replies_to_the_run_s_message_or_another() {
+fn send_message_replies_to_the_run_s_message_or_another() {
     let t = chat();
-    let out = ok(&t.run("reply.py", &["見ました — on it 👀"]));
+    let out = ok(&t.run("send_message.py", &["--reply", "見ました — on it 👀"]));
     let id = sent_ids(&out)[0];
     let sent = t.fake.calls("sendMessage");
     assert_eq!(
@@ -252,7 +256,10 @@ fn reply_replies_to_the_run_s_message_or_another() {
     assert_eq!(t.message(id)["reply_to_message"]["message_id"], MESSAGE);
 
     t.fake.deliver(recorded(GROUP, 4712));
-    let out = ok(&t.run("reply.py", &[&long_text(), "--message", "4712"]));
+    let out = ok(&t.run(
+        "send_message.py",
+        &["--reply", &long_text(), "--message", "4712"],
+    ));
     assert_eq!(sent_ids(&out).len(), 2);
     let sent = t.fake.calls("sendMessage");
     assert_eq!(
@@ -263,11 +270,18 @@ fn reply_replies_to_the_run_s_message_or_another() {
         sent[2].params.get("reply_parameters").is_none(),
         "only the first part replies"
     );
+    let before = t.fake.seen().len();
     refused(
-        &t.run("reply.py", &["x", "--message", "47x"]),
+        &t.run("send_message.py", &["--reply", "x", "--message", "47x"]),
         2,
         "--message is '47x', not a message id",
     );
+    refused(
+        &t.run("send_message.py", &["x", "--message", "4712"]),
+        2,
+        "--message names the message --reply replies to",
+    );
+    assert_eq!(t.fake.seen().len(), before, "nothing was sent");
     t.done();
 }
 
@@ -275,19 +289,19 @@ fn reply_replies_to_the_run_s_message_or_another() {
 #[test]
 fn react_sets_takes_off_and_passes_telegram_s_refusal_on() {
     let t = chat();
-    let out = ok(&t.run("react.py", &["👍"]));
+    let out = ok(&t.run("set_message_reaction.py", &["👍"]));
     assert!(out.contains("reacted 👍 to message 4711"), "{out}");
     assert_eq!(t.fake.reaction(GROUP, MESSAGE), ["👍"]);
-    ok(&t.run("react.py", &[""]));
+    ok(&t.run("set_message_reaction.py", &[""]));
     assert!(t.fake.reaction(GROUP, MESSAGE).is_empty());
     assert_eq!(
         t.fake.calls("setMessageReaction")[1].params["reaction"],
         json!([])
     );
     refused(
-        &t.run("react.py", &["✅"]),
+        &t.run("set_message_reaction.py", &["✅"]),
         1,
-        "react: Telegram refused it: Bad Request: REACTION_INVALID",
+        "set_message_reaction: Telegram refused it: Bad Request: REACTION_INVALID",
     );
     t.done();
 }
@@ -297,29 +311,41 @@ fn react_sets_takes_off_and_passes_telegram_s_refusal_on() {
 #[test]
 fn edit_replaces_a_text_or_a_caption() {
     let t = chat();
-    let id = sent_ids(&ok(&t.run("send.py", &["deploying …"])))[0];
-    let out = ok(&t.run("edit.py", &[&id.to_string(), "deployed ✓ — 完了"]));
+    let id = sent_ids(&ok(&t.run("send_message.py", &["deploying …"])))[0];
+    let out = ok(&t.run(
+        "edit_message_text.py",
+        &[&id.to_string(), "deployed ✓ — 完了"],
+    ));
     assert!(out.contains(&format!("edited message {id}")), "{out}");
     assert_eq!(t.message(id)["text"], "deployed ✓ — 完了");
 
     let report = t.scratch.path().join("report.txt");
     std::fs::write(&report, "all green\n").unwrap();
     let file = sent_ids(&ok(&t.run(
-        "send_file.py",
+        "send_document.py",
         &[report.to_str().unwrap(), "--caption", "the report"],
     )))[0];
-    ok(&t.run("edit.py", &[&file.to_string(), "the report, final"]));
+    ok(&t.run(
+        "edit_message_text.py",
+        &[&file.to_string(), "the report, final"],
+    ));
     assert_eq!(t.message(file)["caption"], "the report, final");
     assert_eq!(t.fake.calls("editMessageCaption").len(), 1);
 
     let before = t.fake.seen().len();
     refused(
-        &t.run("edit.py", &[&id.to_string(), &"x".repeat(4097)]),
+        &t.run(
+            "edit_message_text.py",
+            &[&id.to_string(), &"x".repeat(4097)],
+        ),
         1,
         "4097 UTF-16 units, over the 4096",
     );
     refused(
-        &t.run("edit.py", &[&file.to_string(), &"x".repeat(2000)]),
+        &t.run(
+            "edit_message_text.py",
+            &[&file.to_string(), &"x".repeat(2000)],
+        ),
         1,
         "2000 UTF-16 units, over the 1024 a caption holds",
     );
@@ -335,8 +361,8 @@ fn edit_replaces_a_text_or_a_caption() {
 #[test]
 fn delete_deletes_the_message() {
     let t = chat();
-    let id = sent_ids(&ok(&t.run("send.py", &["oops"])))[0];
-    let out = ok(&t.run("delete.py", &[&id.to_string()]));
+    let id = sent_ids(&ok(&t.run("send_message.py", &["oops"])))[0];
+    let out = ok(&t.run("delete_message.py", &[&id.to_string()]));
     assert!(out.contains(&format!("deleted message {id}")), "{out}");
     assert!(t.fake.message(GROUP, id).is_none());
     t.done();
@@ -347,7 +373,7 @@ fn delete_deletes_the_message() {
 /// Each kind goes to its own method, its bytes exactly as on disk under its own name and the
 /// part named for the kind, with the caption under it.
 #[test]
-fn send_file_sends_every_kind_with_its_exact_bytes() {
+fn send_document_sends_every_kind_with_its_exact_bytes() {
     let t = chat();
     let path = t.scratch.path().join("dashboard — 監視.png");
     std::fs::write(&path, png()).unwrap();
@@ -359,7 +385,7 @@ fn send_file_sends_every_kind_with_its_exact_bytes() {
         ("voice", "sendVoice"),
     ] {
         let out = ok(&t.run(
-            "send_file.py",
+            "send_document.py",
             &[
                 path.to_str().unwrap(),
                 "--kind",
@@ -381,7 +407,7 @@ fn send_file_sends_every_kind_with_its_exact_bytes() {
         assert_eq!(seen[0].params["caption"], "監視 ✓");
         assert_eq!(t.message(id)["caption"], "監視 ✓");
     }
-    ok(&t.run("send_file.py", &[path.to_str().unwrap()]));
+    ok(&t.run("send_document.py", &[path.to_str().unwrap()]));
     let documents = t.fake.calls("sendDocument");
     assert!(
         documents[1].params.get("caption").is_none(),
@@ -393,7 +419,7 @@ fn send_file_sends_every_kind_with_its_exact_bytes() {
 /// A caption over the cap, a missing file and a photo over its cap are refused before
 /// anything is sent.
 #[test]
-fn send_file_refuses_before_uploading() {
+fn send_document_refuses_before_uploading() {
     let t = chat();
     let path = t.scratch.path().join("report.txt");
     std::fs::write(&path, "all green\n").unwrap();
@@ -402,17 +428,20 @@ fn send_file_refuses_before_uploading() {
     file.set_len(10 * 1024 * 1024 + 1).unwrap();
     let path = path.to_str().unwrap();
     refused(
-        &t.run("send_file.py", &[path, "--caption", &"😀".repeat(513)]),
+        &t.run("send_document.py", &[path, "--caption", &"😀".repeat(513)]),
         1,
         "the caption is 1026 UTF-16 units, over the 1024 Telegram takes",
     );
     refused(
-        &t.run("send_file.py", &["/nonexistent/report.txt"]),
+        &t.run("send_document.py", &["/nonexistent/report.txt"]),
         1,
         "/nonexistent/report.txt is not a file",
     );
     refused(
-        &t.run("send_file.py", &[big.to_str().unwrap(), "--kind", "photo"]),
+        &t.run(
+            "send_document.py",
+            &[big.to_str().unwrap(), "--kind", "photo"],
+        ),
         1,
         "is 10485761 bytes, over the 10485760 bytes Telegram takes in a photo",
     );
@@ -424,12 +453,12 @@ fn send_file_refuses_before_uploading() {
 /// a bot may fetch is Telegram's refusal, passed on, and a path whose directory is not there
 /// is refused before any request.
 #[test]
-fn fetch_file_writes_the_file_s_bytes() {
+fn get_file_writes_the_file_s_bytes() {
     let t = chat();
     t.fake.seed_file("BQACAgQAAxkBAAIBPWcS_log", &png());
     let to = t.scratch.path().join("deploy — ログ.log");
     let out = ok(&t.run(
-        "fetch_file.py",
+        "get_file.py",
         &["BQACAgQAAxkBAAIBPWcS_log", to.to_str().unwrap()],
     ));
     assert_eq!(out.trim(), to.to_str().unwrap());
@@ -439,23 +468,119 @@ fn fetch_file_writes_the_file_s_bytes() {
     let big = t.scratch.path().join("big.mp4");
     refused(
         &t.run(
-            "fetch_file.py",
+            "get_file.py",
             &["BAACAgQAAxkBAAIBbig", big.to_str().unwrap()],
         ),
         1,
-        "fetch_file: Telegram refused it: Bad Request: file is too big",
+        "get_file: Telegram refused it: Bad Request: file is too big",
     );
     assert!(!big.exists());
     let before = t.fake.seen().len();
     refused(
         &t.run(
-            "fetch_file.py",
+            "get_file.py",
             &["BQACAgQAAxkBAAIBPWcS_log", "/nonexistent/dir/x.log"],
         ),
         1,
         "the directory of /nonexistent/dir/x.log does not exist",
     );
     assert_eq!(t.fake.seen().len(), before);
+    t.done();
+}
+
+// --- any method ------------------------------------------------------------------------
+
+/// The JSON a `call.py` run printed.
+fn printed(out: &Output) -> Value {
+    serde_json::from_str(&ok(out)).expect("a JSON result")
+}
+
+/// `call.py` calls a method by its Bot API name with its parameters as JSON, and prints the
+/// result as JSON: an object, a list, or `true`. Telegram's refusal is passed on with exit 1; a
+/// method name that is not lowerCamel and parameters that are not a JSON object are refused with
+/// exit 2, each before any request.
+#[test]
+fn call_calls_any_method_by_its_name_and_prints_the_result() {
+    let t = chat();
+    // No parameters: `{}`.
+    let me = printed(&t.run("call.py", &["getMe"]));
+    assert_eq!(me["id"], BOT_ID);
+    assert_eq!(me["is_bot"], true);
+    assert!(t.fake.calls("getMe")[0].params.is_empty());
+
+    // A game of a method no script is named for, sent and scored, and the scores read back.
+    t.fake.seed_game("lumberjack");
+    let game = json!({"chat_id": GROUP, "game_short_name": "lumberjack"}).to_string();
+    let sent = printed(&t.run("call.py", &["sendGame", &game]));
+    let id = sent["message_id"].as_i64().unwrap();
+    assert_eq!(sent["game"]["title"], "Lumberjack");
+    assert_eq!(t.message(id)["game"]["title"], "Lumberjack");
+    assert_eq!(
+        Value::Object(t.fake.calls("sendGame")[0].params.clone()),
+        json!({"chat_id": GROUP, "game_short_name": "lumberjack"}),
+        "the parameters go as they were written"
+    );
+    let at = json!({"user_id": PRIVATE, "chat_id": GROUP, "message_id": id});
+    let score = json!({"user_id": PRIVATE, "score": 10, "chat_id": GROUP, "message_id": id});
+    let set = printed(&t.run("call.py", &["setGameScore", &score.to_string()]));
+    assert_eq!(set["game"]["text"], "1. Anna - 10");
+    let scores = printed(&t.run("call.py", &["getGameHighScores", &at.to_string()]));
+    assert_eq!(scores.as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        (
+            scores[0]["position"].clone(),
+            scores[0]["user"]["id"].clone(),
+            scores[0]["score"].clone()
+        ),
+        (json!(1), json!(PRIVATE), json!(10))
+    );
+    // A method that answers `true`.
+    let draft = json!({"chat_id": GROUP, "draft_id": 3, "rich_message": {"markdown": "par"}});
+    let done = printed(&t.run("call.py", &["sendRichMessageDraft", &draft.to_string()]));
+    assert_eq!(done, json!(true));
+    assert_eq!(t.fake.draft(GROUP, 3), Some(draft));
+
+    // Telegram's refusal is passed on.
+    refused(
+        &t.run(
+            "call.py",
+            &["sendMessage", r#"{"chat_id": -1, "text": "x"}"#],
+        ),
+        1,
+        "call: Telegram refused it: Bad Request: chat not found",
+    );
+
+    // Refused before any request.
+    let before = t.fake.seen().len();
+    for name in [
+        "send_message",
+        "SendMessage",
+        "send message",
+        "1st",
+        "../getMe",
+        "",
+    ] {
+        refused(
+            &t.run("call.py", &[name]),
+            2,
+            "is not a Bot API method's name (lowerCamel)",
+        );
+    }
+    for params in ["[1]", "\"text\"", "null", "7", "true"] {
+        refused(
+            &t.run("call.py", &["sendMessage", params]),
+            2,
+            "the parameters are not a JSON object",
+        );
+    }
+    for params in ["{", "chat_id=1", ""] {
+        refused(
+            &t.run("call.py", &["sendMessage", params]),
+            2,
+            "the parameters are not JSON",
+        );
+    }
+    assert_eq!(t.fake.seen().len(), before, "nothing was sent");
     t.done();
 }
 
@@ -467,25 +592,39 @@ fn fetch_file_writes_the_file_s_bytes() {
 fn a_missing_credential_or_a_placeholder_is_refused_before_any_request() {
     let t = chat();
     refused(
-        &t.run_with("send.py", &["hej"], &[("TELEGRAM_BOT_TOKEN", None)]),
+        &t.run_with("send_message.py", &["hej"], &[("TELEGRAM_BOT_TOKEN", None)]),
         1,
         "TELEGRAM_BOT_TOKEN must be set in the environment",
     );
     refused(
-        &t.run_with("react.py", &["👍"], &[("TELEGRAM_CHAT_ID", None)]),
+        &t.run_with(
+            "set_message_reaction.py",
+            &["👍"],
+            &[("TELEGRAM_CHAT_ID", None)],
+        ),
         1,
         "no chat (set TELEGRAM_CHAT_ID or pass --chat-id)",
     );
     refused(
-        &t.run_with("reply.py", &["hej"], &[("TELEGRAM_MESSAGE_ID", None)]),
+        &t.run_with(
+            "send_message.py",
+            &["--reply", "hej"],
+            &[("TELEGRAM_MESSAGE_ID", None)],
+        ),
         1,
         "no message (set TELEGRAM_MESSAGE_ID or pass --message)",
     );
     for (script, args) in [
-        ("send.py", vec!["<REPLACE WITH YOUR MESSAGE>"]),
-        ("reply.py", vec!["<REPLACE WITH YOUR REPLY>"]),
-        ("edit.py", vec!["4712", "<REPLACE WITH THE NEW TEXT>"]),
-        ("send_file.py", vec!["<REPLACE WITH THE FILE'S PATH>"]),
+        ("send_message.py", vec!["<REPLACE WITH YOUR MESSAGE>"]),
+        (
+            "send_message.py",
+            vec!["--reply", "<REPLACE WITH YOUR REPLY>"],
+        ),
+        (
+            "edit_message_text.py",
+            vec!["4712", "<REPLACE WITH THE NEW TEXT>"],
+        ),
+        ("send_document.py", vec!["<REPLACE WITH THE FILE'S PATH>"]),
     ] {
         refused(
             &t.run(script, &args),
@@ -525,13 +664,13 @@ fn every_script_has_a_leg_and_a_skill_section() {
     assert_eq!(
         scripts,
         [
-            "delete.py",
-            "edit.py",
-            "fetch_file.py",
-            "react.py",
-            "reply.py",
-            "send.py",
-            "send_file.py"
+            "call.py",
+            "delete_message.py",
+            "edit_message_text.py",
+            "get_file.py",
+            "send_document.py",
+            "send_message.py",
+            "set_message_reaction.py"
         ],
         "one script per action of the plugin's"
     );
