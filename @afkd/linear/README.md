@@ -48,14 +48,13 @@ $ tools/pack-release linear /tmp/afkd-release @afkd/linear/target/release/afkd-l
 $ afk install /tmp/afkd-release/afkd-linear
 ```
 
-The configs below are written in the afk language of **afkd 0.2.704 or newer**, the
-first that writes a top-level agent as a block, `agent(claude) { … }`; an older afkd still
-runs the plugin, but refuses the examples when they load.
+The configs below are written in the afk language of **afkd 0.2.875 or newer**, which lets a
+slot head leave its parameters' types to its kind, `on_done proc(run, workspace, issue,
+outcome)`; an older afkd still runs the plugin, but refuses the examples when they load.
 
 A config file uses the plugin by importing it, and then names it by its leaf, `linear`:
 
 ```conf
-import "afkd"
 import "std:duration"
 import "std:env"
 import "@afkd/linear"
@@ -71,13 +70,13 @@ develop :: service(linear) {
   max_attempts 2
   every        1m~3m
 
-  on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {
+  on_claim proc(workspace, issue) {
     match linear.update_issue(workspace, issue, state="In Progress") {
       Ok(_) => { }
       Err(e) => fail("linear.update_issue: #{e.message}")
     }
   }
-  on_done proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {
+  on_done proc(run, workspace, issue, outcome) {
     match linear.update_issue(workspace, issue, state="In Review") {
       Ok(_) => { }
       Err(e) => fail("linear.update_issue: #{e.message}")
@@ -87,13 +86,13 @@ develop :: service(linear) {
       Err(e) => fail("linear.create_comment: #{e.message}")
     }
   }
-  on_park proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {
+  on_park proc(run, workspace, issue, outcome) {
     match linear.create_comment(workspace, issue, "parked after #{duration.to_str(outcome.duration)}: waiting for a reply.") {
       Ok(_) => { }
       Err(e) => fail("linear.create_comment: #{e.message}")
     }
   }
-  on_fail proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {
+  on_fail proc(run, workspace, issue, outcome) {
     match linear.update_issue(workspace, issue, state="Backlog", priority=High) {
       Ok(_) => { }
       Err(e) => fail("linear.update_issue: #{e.message}")
@@ -101,7 +100,7 @@ develop :: service(linear) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) { task() }
+  on_run proc(run, workspace, issue) { task() }
 }
 ```
 
@@ -202,16 +201,16 @@ of plugin linear`, hint `write service(linear)`). afkd labels its errors `@afkd/
 
 The service's slots are code ([reference §10.3](https://afkd.sh/docs/reference/#103-slots)), each a `proc`
 passed the run (all but `on_claim`, which runs before one exists), the workspace, the claimed
-issue, and after the run its outcome — by position, and a slot writes every one of them, in
-order, each with its type:
+issue, and after the run its outcome — by position, and a slot names every one of them, in
+order, and leaves its type to the kind:
 
 | Slot | Runs |
 |------|------|
-| `on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue)` | the run itself |
-| `on_claim proc(workspace: linear.Workspace, issue: linear.Issue)` | once the issue is claimed, before the run |
-| `on_done proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome)` | after a run that finished |
-| `on_park proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome)` | after a run that ended waiting on a human reply |
-| `on_fail proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome)` | after a run that failed |
+| `on_run proc(run, workspace, issue)` | the run itself |
+| `on_claim proc(workspace, issue)` | once the issue is claimed, before the run |
+| `on_done proc(run, workspace, issue, outcome)` | after a run that finished |
+| `on_park proc(run, workspace, issue, outcome)` | after a run that ended waiting on a human reply |
+| `on_fail proc(run, workspace, issue, outcome)` | after a run that failed |
 
 `run` is an `afkd.Run` (`id`, `scratch_dir`) and `outcome` an `afkd.Outcome` (`duration`,
 `error`). `workspace` is the [`linear.Workspace`](#linearworkspace) the service's credential
@@ -238,7 +237,6 @@ token is fetched again before it expires: the app is then the actor on every com
 `"me"` names the app. Exactly one of the two is written.
 
 ```conf
-import "afkd"
 import "std:env"
 import "@afkd/linear"
 
@@ -250,7 +248,7 @@ triage :: service(linear) {
   only_delegate "me"
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {
+  on_run proc(run, workspace, issue) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -293,7 +291,6 @@ resumed issue handed back is not kept in place but goes back to the state it was
 from.
 
 ```conf
-import "afkd"
 import "std:env"
 import "@afkd/linear"
 
@@ -306,7 +303,7 @@ implement :: service(linear) {
   only_priority Urgent, High
   skip_labels   "Blocked", "needs design — ask 陳大文"
 
-  on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {
+  on_claim proc(workspace, issue) {
     match linear.update_issue(workspace, issue, state="In Progress", at=Top) {
       Ok(_) => { }
       Err(e) => fail("linear.update_issue: #{e.message}")
@@ -314,7 +311,7 @@ implement :: service(linear) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {
+  on_run proc(run, workspace, issue) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -328,7 +325,6 @@ computer gets its own app**: `"me"` is the app, so two afkd on one app both read
 the app holds as their own, and both fetch and renew a token for that one app.
 
 ```conf
-import "afkd"
 import "std:env"
 import "@afkd/linear"
 
@@ -339,7 +335,7 @@ develop :: service(linear) {
   claim_from    "Todo"
   only_delegate "me", "none"
 
-  on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {
+  on_claim proc(workspace, issue) {
     match linear.update_issue(workspace, issue, delegate="me") {
       Ok(_) => { }
       Err(e) => fail("linear.update_issue: #{e.message}")
@@ -347,7 +343,7 @@ develop :: service(linear) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {
+  on_run proc(run, workspace, issue) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -366,7 +362,6 @@ each read when the slot calls and embedded after the text, and `files` and `down
 read them back; see [the writes](#the-writes) and [the reads](#the-reads).
 
 ```conf
-import "afkd"
 import "std:env"
 import "std:int"
 import "@afkd/linear"
@@ -376,7 +371,7 @@ develop :: service(linear) {
   team       "ENG"
   claim_from "Todo"
 
-  on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {
+  on_claim proc(workspace, issue) {
     match linear.files(workspace, issue) {
       Ok(urls) => {
         for i, url in urls {
@@ -389,7 +384,7 @@ develop :: service(linear) {
       Err(e) => fail("linear.files: #{e.message}")
     }
   }
-  on_fail proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {
+  on_fail proc(run, workspace, issue, outcome) {
     match linear.create_comment(
       workspace,
       issue,
@@ -402,7 +397,7 @@ develop :: service(linear) {
   }
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {
+  on_run proc(run, workspace, issue) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -418,7 +413,6 @@ are bookkeeping, not speech, so neither moves the boundary. If a turn's agent po
 the plugin posts one terse comment so the issue does not fire again on the next poll.
 
 ```conf
-import "afkd"
 import "std:env"
 import "@afkd/linear"
 
@@ -429,7 +423,7 @@ groom :: service(linear) {
   discuss_with [ "chen@acme.example", "me" ]
 
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {
+  on_run proc(run, workspace, issue) {
     $ cat $AFKD_SCRATCH_DIR/task/README.md
   }
 }
@@ -462,7 +456,6 @@ it sat.
 A **multi-step** run must stop at the ask itself, so nothing runs past the question:
 
 ```conf
-import "afkd"
 import "ai:claude"
 import "std:duration"
 import "std:env"
@@ -480,13 +473,13 @@ widgets :: service(linear) {
   team       "ENG"
   claim_from "Todo"
 
-  on_claim proc(workspace: linear.Workspace, issue: linear.Issue) {
+  on_claim proc(workspace, issue) {
     match linear.update_issue(workspace, issue, state="In Progress") {
       Ok(_) => { }
       Err(e) => fail("linear.update_issue: #{e.message}")
     }
   }
-  on_park proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue, outcome: afkd.Outcome) {
+  on_park proc(run, workspace, issue, outcome) {
     match linear.create_comment(workspace, issue, "parked after #{duration.to_str(outcome.duration)} — waiting on you") {
       Ok(_) => { }
       Err(e) => fail("linear.create_comment: #{e.message}")
@@ -495,7 +488,7 @@ widgets :: service(linear) {
 
   jail     unconfined
   work_dir "/srv/acme/widgets"
-  on_run proc(run: afkd.Run, workspace: linear.Workspace, issue: linear.Issue) {
+  on_run proc(run, workspace, issue) {
     _ = ask builder("build the issue; ask through the linear skill if unclear")
     if fs.is_file("#{run.scratch_dir}/park") { fail("parked: awaiting a human reply") }
     // reviewer and commit steps below never run when the agent asked
@@ -519,7 +512,6 @@ service's run, from another plugin's service and from a `service(linear)`'s slot
 outside the plugin's own services, a read is a child afkd starts for that one call.
 
 ```conf
-import "afkd"
 import "std:env"
 import "svc:interval"
 import "@afkd/linear"
@@ -530,7 +522,7 @@ standup :: service(interval) {
   every    1h
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     match linear.issues(ACME, team=[ "ENG", "OPS" ], state=[ "Todo" ], order=[ Priority, Created ]) {
       Ok(issues) => {
         for issue in issues {
@@ -716,7 +708,6 @@ is queued: a request Linear rate limits, answers with a 5xx or does not answer i
 again within the call's deadline, as a read's is.
 
 ```conf
-import "afkd"
 import "std:env"
 import "svc:interval"
 import "@afkd/linear"
@@ -727,7 +718,7 @@ triage :: service(interval) {
   every    1h
   work_dir "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run) {
+  on_run proc(run) {
     match linear.issues(ACME, team=[ "ENG" ], state=[ "Triage" ], priority=[ Urgent ]) {
       Ok(issues) => {
         for issue in issues {
