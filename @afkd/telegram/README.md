@@ -385,7 +385,8 @@ ops :: service(telegram) {
 
 A rich message is written in one of `html`, `markdown` or `blocks`, and a game is sent by its
 short name. A button under a game sends a `callback_query` whose `game_short_name` is set, and
-the run then sets the player's score on the game's message and reads the table back. The
+the run then sets the player's score on the game's message, with `force=true` so a second
+press does not fail as `BOT_SCORE_NOT_MODIFIED`, and reads the table back. The
 `chat_id` of `set_game_score` and `get_game_high_scores` is an `int`, as Telegram writes it:
 
 ```conf
@@ -425,6 +426,7 @@ arcade :: service(telegram) {
           bot,
           user_id=pressed.from.id,
           score=120,
+          force=true,
           chat_id=under.chat.id,
           message_id=under.message_id,
         ) {
@@ -741,7 +743,7 @@ the edited `Message`, or `nil` for a message edited by its `inline_message_id`. 
 `media` of `edit_message_media` and of `edit_ephemeral_message_media` is uploaded as
 `attach://`, as a media group's is. The test fake keeps the keyboard of a message it holds,
 takes one off or changes it as an edit says, lets a test press a button, and holds each query
-it issued to being answered once. The remaining methods are still pending.
+it issued to being answered once. The remaining methods were still pending.
 
 **0.9.0** made the twenty-two sending and profile methods left in the first
 batch actions: `forward_message`, `forward_messages`, `copy_message`, `copy_messages`,
@@ -750,7 +752,7 @@ batch actions: `forward_message`, `forward_messages`, `copy_message`, `copy_mess
 `send_poll`, `send_checklist`, `send_dice`, `send_message_draft`, `send_chat_action`,
 `get_user_profile_photos`, `get_user_profile_audios` and `set_user_emoji_status`. A path in
 the `media` of a media group, of paid media or of a poll is uploaded now, as `attach://`, and
-`send_poll` takes its `type` as a `PollType` (`Regular`, `Quiz`). The remaining methods are
+`send_poll` takes its `type` as a `PollType` (`Regular`, `Quiz`). The remaining methods were
 still pending.
 
 **0.8.0** widened `service(telegram)` from messages to every kind of update, and
@@ -764,7 +766,7 @@ since `allowed_updates` is the filter of what the service takes.
 below, and dropped what they replaced: the seven hand-written actions (`send`, `send_file`,
 `reply`, `react`, `edit`, `delete`, `fetch_file`, which cut a long text, took a
 `telegram.Message` and read the bot from a settings file) and the plugin's `[config]` token and
-`base_url`. A call is made as the `telegram.Bot` it passes, and the rest of the methods are
+`base_url`. A call is made as the `telegram.Bot` it passes, and the rest of the methods were
 still pending.
 
 ## The types
