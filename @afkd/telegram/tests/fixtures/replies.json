@@ -674,5 +674,146 @@
   "answerInlineQuery": {"ok": true, "result": true},
   "answerWebAppQuery": {"ok": true, "result": {"inline_message_id": "AgAAAFgqBwDuWebApp7PQ"}},
   "savePreparedInlineMessage": {"ok": true, "result": {"id": "PXtq3JmN5vQdW2c8", "expiration_date": 1794222400}},
-  "savePreparedKeyboardButton": {"ok": true, "result": {"id": "KbB9wLr2TnY6eHs4"}}
+  "savePreparedKeyboardButton": {"ok": true, "result": {"id": "KbB9wLr2TnY6eHs4"}},
+  "sendInvoice": {
+    "ok": true,
+    "result": {
+      "message_id": 4801,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794219000,
+      "invoice": {"title": "Drift pass", "description": "A month of drifting", "start_parameter": "drift-pass", "currency": "XTR", "total_amount": 100}
+    }
+  },
+  "createInvoiceLink": {"ok": true, "result": "https://t.me/$AAAAAHmZkWzDQwAAdK5NbLxO6tY"},
+  "answerShippingQuery": {"ok": true, "result": true},
+  "answerPreCheckoutQuery": {"ok": true, "result": true},
+  "getMyStarBalance": {"ok": true, "result": {"amount": 2500}},
+  "getStarTransactions": {
+    "ok": true,
+    "result": {
+      "transactions": [
+        {
+          "id": "stxn_AQAD7Hq1",
+          "amount": 100,
+          "date": 1794219100,
+          "source": {
+            "type": "user",
+            "transaction_type": "invoice_payment",
+            "user": {"id": 111111111, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "language_code": "sv"},
+            "invoice_payload": "drift-pass-1"
+          }
+        },
+        {
+          "id": "stxn_AQAD9Kd2",
+          "amount": 15,
+          "date": 1794219200,
+          "receiver": {
+            "type": "user",
+            "transaction_type": "gift_purchase",
+            "user": {"id": 111111111, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "language_code": "sv"},
+            "gift": {
+              "id": "5170145012310081615",
+              "sticker": {"width": 512, "height": 512, "emoji": "💝", "is_animated": true, "is_video": false, "type": "regular", "file_id": "CAACAgIAAxkBAAISgFcvHeart", "file_unique_id": "AgADy1wAAp", "file_size": 11204},
+              "star_count": 15
+            }
+          }
+        }
+      ]
+    }
+  },
+  "refundStarPayment": {"ok": true, "result": true},
+  "editUserStarSubscription": {"ok": true, "result": true},
+  "getAvailableGifts": {
+    "ok": true,
+    "result": {
+      "gifts": [
+        {
+          "id": "5170145012310081615",
+          "sticker": {"width": 512, "height": 512, "emoji": "💝", "is_animated": true, "is_video": false, "type": "regular", "file_id": "CAACAgIAAxkBAAISgFcvHeart", "file_unique_id": "AgADy1wAAp", "file_size": 11204},
+          "star_count": 15
+        },
+        {
+          "id": "5168103777563050263",
+          "sticker": {"width": 512, "height": 512, "emoji": "🧸", "is_animated": true, "is_video": false, "type": "regular", "file_id": "CAACAgIAAxkBAAISgVcvBear", "file_unique_id": "AgADy1wAAq", "file_size": 12031},
+          "star_count": 25,
+          "upgrade_star_count": 100,
+          "total_count": 10000,
+          "remaining_count": 4200
+        },
+        {
+          "id": "5170250947678437525",
+          "sticker": {"width": 512, "height": 512, "emoji": "🎂", "is_animated": true, "is_video": false, "type": "regular", "file_id": "CAACAgIAAxkBAAISglcvCake", "file_unique_id": "AgADy1wAAr", "file_size": 13310},
+          "star_count": 250,
+          "total_count": 1000,
+          "remaining_count": 120
+        }
+      ]
+    }
+  },
+  "sendGift": {"ok": true, "result": true},
+  "giftPremiumSubscription": {"ok": true, "result": true},
+  "getUserGifts": {
+    "ok": true,
+    "result": {
+      "total_count": 2,
+      "gifts": [
+        {
+          "type": "regular",
+          "gift": {
+            "id": "5170145012310081615",
+            "sticker": {"width": 512, "height": 512, "emoji": "💝", "is_animated": true, "is_video": false, "type": "regular", "file_id": "CAACAgIAAxkBAAISgFcvHeart", "file_unique_id": "AgADy1wAAp", "file_size": 11204},
+            "star_count": 15
+          },
+          "send_date": 1794219300,
+          "text": "Thanks for the help"
+        },
+        {
+          "type": "unique",
+          "gift": {
+            "gift_id": "5168103777563050263",
+            "base_name": "Plush Bear",
+            "name": "PlushBear-4711",
+            "number": 4711,
+            "model": {"name": "Honey", "sticker": {"width": 512, "height": 512, "emoji": "🧸", "is_animated": true, "is_video": false, "type": "regular", "file_id": "CAACAgIAAxkBAAISg1cvModel", "file_unique_id": "AgADy1wAAs", "file_size": 12400}, "rarity_per_mille": 20},
+            "symbol": {"name": "Star", "sticker": {"width": 512, "height": 512, "emoji": "⭐", "is_animated": true, "is_video": false, "type": "regular", "file_id": "CAACAgIAAxkBAAISg1cvSymbol", "file_unique_id": "AgADy1wAAt", "file_size": 9800}, "rarity_per_mille": 15},
+            "backdrop": {"name": "Pine", "colors": {"center_color": 3302979, "edge_color": 2123049, "symbol_color": 12632256, "text_color": 16777215}, "rarity_per_mille": 25}
+          },
+          "send_date": 1794219400
+        }
+      ]
+    }
+  },
+  "getChatGifts": {
+    "ok": true,
+    "result": {
+      "total_count": 1,
+      "gifts": [
+        {
+          "type": "regular",
+          "gift": {
+            "id": "5170145012310081615",
+            "sticker": {"width": 512, "height": 512, "emoji": "💝", "is_animated": true, "is_video": false, "type": "regular", "file_id": "CAACAgIAAxkBAAISgFcvHeart", "file_unique_id": "AgADy1wAAp", "file_size": 11204},
+            "star_count": 15
+          },
+          "send_date": 1794219300
+        }
+      ]
+    }
+  },
+  "getUniqueGift": {
+    "ok": true,
+    "result": {
+      "gift_id": "5168103777563050263",
+      "base_name": "Plush Bear",
+      "name": "PlushBear-4711",
+      "number": 4711,
+      "model": {"name": "Honey", "sticker": {"width": 512, "height": 512, "emoji": "🧸", "is_animated": true, "is_video": false, "type": "regular", "file_id": "CAACAgIAAxkBAAISg1cvModel", "file_unique_id": "AgADy1wAAs", "file_size": 12400}, "rarity_per_mille": 20},
+      "symbol": {"name": "Star", "sticker": {"width": 512, "height": 512, "emoji": "⭐", "is_animated": true, "is_video": false, "type": "regular", "file_id": "CAACAgIAAxkBAAISg1cvSymbol", "file_unique_id": "AgADy1wAAt", "file_size": 9800}, "rarity_per_mille": 15},
+      "backdrop": {"name": "Pine", "colors": {"center_color": 3302979, "edge_color": 2123049, "symbol_color": 12632256, "text_color": 16777215}, "rarity_per_mille": 25}
+    }
+  },
+  "convertGiftToStars": {"ok": true, "result": true},
+  "upgradeGift": {"ok": true, "result": true},
+  "transferGift": {"ok": true, "result": true}
 }

@@ -882,9 +882,16 @@ mod tests {
     #[test]
     fn the_methods_read_whole() {
         let schema = schema().unwrap();
-        assert_eq!(schema.methods.len(), 154);
+        assert_eq!(schema.methods.len(), 171);
         let returns = |action: &str| schema.methods[action].returns.as_ref().map(|r| &r.ty);
         for (action, ty) in [
+            ("send_invoice", "Message"),
+            ("get_my_star_balance", "StarAmount"),
+            ("get_star_transactions", "StarTransactions"),
+            ("get_available_gifts", "Gifts"),
+            ("get_user_gifts", "OwnedGifts"),
+            ("get_chat_gifts", "OwnedGifts"),
+            ("get_unique_gift", "UniqueGift"),
             ("send_sticker", "Message"),
             ("get_sticker_set", "StickerSet"),
             ("upload_sticker_file", "File"),
@@ -898,7 +905,17 @@ mod tests {
             returns("get_custom_emoji_stickers"),
             Some(&Ty::List(Box::new(Ty::Struct("Sticker".into()))))
         );
+        assert_eq!(returns("create_invoice_link"), Some(&Ty::Str));
         for action in [
+            "answer_shipping_query",
+            "answer_pre_checkout_query",
+            "refund_star_payment",
+            "edit_user_star_subscription",
+            "send_gift",
+            "gift_premium_subscription",
+            "convert_gift_to_stars",
+            "upgrade_gift",
+            "transfer_gift",
             "create_new_sticker_set",
             "add_sticker_to_set",
             "set_sticker_position_in_set",
@@ -984,6 +1001,11 @@ mod tests {
         };
         assert_eq!(param_ty("send_chat_action", "action"), Some(Ty::Str));
         assert_eq!(
+            param_ty("send_gift", "text_parse_mode"),
+            Some(Ty::Enum("ParseMode".into()))
+        );
+        assert_eq!(param_ty("send_invoice", "photo_url"), Some(Ty::Str));
+        assert_eq!(
             param_ty("send_poll", "type"),
             Some(Ty::Enum("PollType".into()))
         );
@@ -1016,6 +1038,8 @@ mod tests {
         );
         assert_eq!(file("send_live_photo", "photo"), Some(FileParam::PathOrId));
         assert_eq!(file("send_message", "text"), None);
+        assert_eq!(file("send_invoice", "photo_url"), None);
+        assert_eq!(file("create_invoice_link", "photo_url"), None);
         assert_eq!(
             file("upload_sticker_file", "sticker"),
             Some(FileParam::Path)

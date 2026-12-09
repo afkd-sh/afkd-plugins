@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use common::fake::{
-    custom_emoji_id, png, recorded, recorded_update, FakeTelegram, Webhook, BOT_ID, ELSEWHERE,
-    GROUP, PRIVATE, TOKEN,
+    custom_emoji_id, png, recorded, recorded_gifts, recorded_update, FakeTelegram, Webhook, BOT_ID,
+    ELSEWHERE, GROUP, PRIVATE, TOKEN,
 };
 use common::{Plugin, TempDir, MAX_LINE};
 
@@ -8989,5 +8989,1138 @@ fn a_prepared_keyboard_button_is_saved_only_when_it_asks_for_something() {
         json!({"user_id": 424242, "button": bound("KeyboardButton", users)}),
     );
     assert_eq!(stranger, refused("save_prepared_keyboard_button", NO_USER));
+    end(plugin, &fake);
+}
+
+// ---- Payments, Telegram Stars and gifts.
+
+/// What an invoice in Stars with more than one price is refused with.
+const STARS_PRICES: &str = "payments in Telegram Stars must have exactly one price";
+
+/// What an invoice in Stars with a payment provider's token is refused with.
+const STARS_PROVIDER: &str = "PAYMENT_PROVIDER_INVALID";
+
+/// What a subscription period other than 30 days is refused with.
+const PERIOD_INVALID: &str = "SUBSCRIPTION_PERIOD_INVALID";
+
+/// What a subscription in a currency that is no Stars is refused with.
+const PERIOD_NOT_STARS: &str = "subscription_period requires payments in Telegram Stars";
+
+/// What a shipping query answered `ok` without options is refused with.
+const NO_SHIPPING_OPTIONS: &str = "shipping_options is required if ok is True";
+
+/// What a query not answered `ok`, and with no message, is refused with.
+const NO_ERROR_MESSAGE: &str = "error_message is required if ok is False";
+
+/// What a charge the bot does not hold is refused with.
+const NO_CHARGE: &str = "CHARGE_ID_INVALID";
+
+/// What a charge already refunded is refused with.
+const CHARGE_REFUNDED: &str = "CHARGE_ALREADY_REFUNDED";
+
+/// What a payment from a balance that is too low is refused with.
+const LOW_BALANCE: &str = "BALANCE_TOO_LOW";
+
+/// What a gift that is not in the catalogue is refused with.
+const NO_GIFT: &str = "invalid gift_id";
+
+/// What a gift sent to neither or to both of a user and a chat is refused with.
+const GIFT_RECEIVER: &str = "exactly one of user_id and chat_id must be specified";
+
+/// What a Premium subscription of a months and Stars pair Telegram does not sell is refused with.
+const PREMIUM_PAIR: &str = "invalid month_count or star_count for a Telegram Premium subscription";
+
+/// What a unique gift of a name nobody holds is refused with.
+const NO_UNIQUE_GIFT: &str = "STARGIFT_SLUG_INVALID";
+
+/// What a business connection the fake never saw is refused with.
+const NO_CONNECTION: &str = "BUSINESS_CONNECTION_INVALID";
+
+/// What a gift a business account does not own is refused with.
+const NO_OWNED_GIFT: &str = "OWNED_GIFT_NOT_FOUND";
+
+/// What converting or upgrading a unique gift is refused with.
+const NOT_REGULAR: &str = "the gift is not a regular gift";
+
+/// What transferring a regular gift is refused with.
+const NOT_UNIQUE: &str = "the gift is not a unique gift";
+
+/// Anna, as a payment query carries her.
+fn payer() -> Value {
+    json!({"id": PRIVATE, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist",
+           "username": "annal", "language_code": "sv"})
+}
+
+/// A pre-checkout query of `id` for `total` Stars.
+fn pre_checkout(id: &str, total: i64) -> Value {
+    json!({"id": id, "from": payer(), "currency": "XTR", "total_amount": total,
+           "invoice_payload": "pass-1"})
+}
+
+/// A call of `action` that carries a token Telegram does not know, which it refuses with a 401:
+/// the refusal of the reads that have none of their own.
+fn unauthorized(plugin: &mut Plugin, fake: &FakeTelegram, action: &str) {
+    let reply = plugin.act(
+        action,
+        json!({"bot": {"token": "1:wrong", "base_url": fake.base_url()}}),
+    );
+    assert_eq!(
+        reply,
+        json!({"ok": false,
+               "error": format!("{action}: Telegram refused it (error_code 401): Unauthorized")})
+    );
+}
+
+/// The ids of the gifts of an `OwnedGifts`, in order.
+fn owned_ids(owned: &Value) -> Vec<String> {
+    owned["gifts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["gift"]["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// The `id` of the catalogue gift at `at`: the heart (unlimited), the bear (limited, upgradable)
+/// and the cake (limited, not upgradable).
+fn gift_id(at: usize) -> String {
+    recorded_gifts()[at]["id"].as_str().unwrap().to_string()
+}
+
+/// `send_invoice` takes every kind of optional: scalars, a list of `LabeledPrice`s, a list of
+/// integers, and the structs `suggested_post_parameters`, `reply_parameters` and `reply_markup`.
+/// It gives the `Message` that holds the `Invoice`, whose total is the sum of the prices, and
+/// refuses what Telegram refuses.
+#[test]
+fn send_invoice_takes_every_kind_of_optional() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let prices = json!([{"label": "Poster", "amount": 500}, {"label": "Tax", "amount": 125}]);
+    let markup = json!({"inline_keyboard": [[
+        {"text": "Pay", "pay": true},
+        {"text": "Terms", "url": "https://example.com/terms"},
+    ]]});
+    let reply = act(
+        &mut plugin,
+        &fake,
+        "send_invoice",
+        json!({
+            "chat_id": chat,
+            "title": "Poster",
+            "description": "A poster of a drift",
+            "payload": "poster-1",
+            "currency": "EUR",
+            "prices": bound("list[LabeledPrice]", prices.clone()),
+            "message_thread_id": 7,
+            "direct_messages_topic_id": 9,
+            "provider_token": "381764678:TEST:1234",
+            "max_tip_amount": 500,
+            "suggested_tip_amounts": [100, 300, 500],
+            "start_parameter": "poster",
+            "provider_data": "{\"receipt\":1}",
+            "photo_url": "https://example.com/poster.jpg",
+            "photo_size": 20480,
+            "photo_width": 640,
+            "photo_height": 480,
+            "need_name": true,
+            "need_phone_number": true,
+            "need_email": true,
+            "need_shipping_address": true,
+            "send_phone_number_to_provider": false,
+            "send_email_to_provider": true,
+            "is_flexible": true,
+            "disable_notification": true,
+            "protect_content": true,
+            "allow_paid_broadcast": true,
+            "message_effect_id": "5104841245755180586",
+            "suggested_post_parameters":
+                bound("SuggestedPostParameters", json!({"send_date": 1794300000})),
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "reply_markup": bound("InlineKeyboardMarkup", markup.clone()),
+        }),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let call = fake.calls("sendInvoice").pop().unwrap();
+    assert_eq!(call.content_type, "application/json");
+    assert!(call.files.is_empty());
+    assert_eq!(
+        Value::Object(call.params),
+        json!({
+            "chat_id": chat,
+            "title": "Poster",
+            "description": "A poster of a drift",
+            "payload": "poster-1",
+            "currency": "EUR",
+            "prices": prices,
+            "message_thread_id": 7,
+            "direct_messages_topic_id": 9,
+            "provider_token": "381764678:TEST:1234",
+            "max_tip_amount": 500,
+            "suggested_tip_amounts": [100, 300, 500],
+            "start_parameter": "poster",
+            "provider_data": "{\"receipt\":1}",
+            "photo_url": "https://example.com/poster.jpg",
+            "photo_size": 20480,
+            "photo_width": 640,
+            "photo_height": 480,
+            "need_name": true,
+            "need_phone_number": true,
+            "need_email": true,
+            "need_shipping_address": true,
+            "send_phone_number_to_provider": false,
+            "send_email_to_provider": true,
+            "is_flexible": true,
+            "disable_notification": true,
+            "protect_content": true,
+            "allow_paid_broadcast": true,
+            "message_effect_id": "5104841245755180586",
+            "suggested_post_parameters": {"send_date": 1794300000},
+            "reply_parameters": {"message_id": 4711},
+            "reply_markup": markup,
+        })
+    );
+    let message = &reply["value"];
+    assert_typed("Message", message);
+    assert_eq!(
+        message["invoice"],
+        json!({"title": "Poster", "description": "A poster of a drift",
+               "start_parameter": "poster", "currency": "EUR", "total_amount": 625})
+    );
+    assert_eq!(message["reply_to_message"]["message_id"], 4711);
+    assert_eq!(
+        message["reply_markup"]["inline_keyboard"][0][0]["pay"],
+        true
+    );
+    let held = fake
+        .message(GROUP, message["message_id"].as_i64().unwrap())
+        .unwrap();
+    assert_eq!(held["invoice"]["total_amount"], 625);
+    assert_eq!(held["reply_markup"], markup);
+
+    // In Stars, with one price and the empty token Telegram asks for.
+    let stars = act(
+        &mut plugin,
+        &fake,
+        "send_invoice",
+        json!({"chat_id": chat, "title": "Pass", "description": "A month", "payload": "pass-1",
+               "currency": "XTR", "provider_token": "",
+               "prices": bound("list[LabeledPrice]", json!([{"label": "Pass", "amount": 100}]))}),
+    );
+    assert_eq!(stars["ok"], true, "{stars}");
+    assert_typed("Message", &stars["value"]);
+    assert_eq!(stars["value"]["invoice"]["total_amount"], 100);
+    assert_eq!(stars["value"]["invoice"]["start_parameter"], "");
+
+    // Refused: more than one price or a token in Stars, and a chat the bot is not in.
+    let stars_with = |chat: &str, token: &str, prices: Value| {
+        json!({"chat_id": chat, "title": "Pass", "description": "A month", "payload": "pass-1",
+               "currency": "XTR", "provider_token": token,
+               "prices": bound("list[LabeledPrice]", prices)})
+    };
+    let two = json!([{"label": "Pass", "amount": 100}, {"label": "Tip", "amount": 5}]);
+    let one = json!([{"label": "Pass", "amount": 100}]);
+    for (args, why) in [
+        (stars_with(&chat, "", two), STARS_PRICES),
+        (
+            stars_with(&chat, "381764678:TEST:1234", one.clone()),
+            STARS_PROVIDER,
+        ),
+        (stars_with("-100999", "", one), NO_CHAT),
+    ] {
+        let refused_call = act(&mut plugin, &fake, "send_invoice", args);
+        assert_eq!(refused_call, refused("send_invoice", why));
+    }
+    end(plugin, &fake);
+}
+
+/// `create_invoice_link` gives the link as a `str`, takes a business connection, a subscription
+/// period and every optional of an invoice, and refuses a period other than 30 days or one
+/// without Stars.
+#[test]
+fn create_invoice_link_gives_the_link() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let price = json!([{"label": "Pass", "amount": 100}]);
+    let made = json!({
+        "business_connection_id": "bc-1",
+        "title": "Pass",
+        "description": "A month of drifting",
+        "payload": "pass-1",
+        "currency": "XTR",
+        "prices": price,
+        "subscription_period": 2_592_000,
+        "max_tip_amount": 0,
+        "suggested_tip_amounts": [],
+        "provider_data": "{\"plan\":\"month\"}",
+        "photo_url": "https://example.com/pass.jpg",
+        "photo_size": 4096,
+        "photo_width": 320,
+        "photo_height": 240,
+        "need_name": true,
+        "need_phone_number": false,
+        "need_email": true,
+        "need_shipping_address": false,
+        "send_phone_number_to_provider": false,
+        "send_email_to_provider": false,
+        "is_flexible": false,
+    });
+    let mut args = made.clone();
+    args["prices"] = bound("list[LabeledPrice]", price.clone());
+    let reply = act(&mut plugin, &fake, "create_invoice_link", args);
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(sent(&fake, "createInvoiceLink"), made);
+    assert_eq!(
+        fake.calls("createInvoiceLink").pop().unwrap().content_type,
+        "application/json"
+    );
+    let link = reply["value"].as_str().expect("the link is a str");
+    assert!(link.starts_with("https://t.me/$"), "{link}");
+    assert_eq!(fake.invoice_link(link), Some(made));
+
+    let again = act(
+        &mut plugin,
+        &fake,
+        "create_invoice_link",
+        json!({"title": "Pass", "description": "d", "payload": "p", "currency": "XTR",
+               "prices": bound("list[LabeledPrice]", price.clone())}),
+    );
+    assert_ne!(again["value"], reply["value"]);
+    assert_eq!(
+        sent(&fake, "createInvoiceLink"),
+        json!({"title": "Pass", "description": "d", "payload": "p", "currency": "XTR",
+               "prices": price})
+    );
+
+    let with = |currency: &str, period: i64| {
+        json!({"title": "Pass", "description": "d", "payload": "p", "currency": currency,
+               "prices": bound("list[LabeledPrice]", price.clone()),
+               "subscription_period": period})
+    };
+    for (args, why) in [
+        (with("XTR", 60), PERIOD_INVALID),
+        (with("EUR", 2_592_000), PERIOD_NOT_STARS),
+    ] {
+        let refused_call = act(&mut plugin, &fake, "create_invoice_link", args);
+        assert_eq!(refused_call, refused("create_invoice_link", why));
+    }
+    end(plugin, &fake);
+}
+
+/// `answer_shipping_query` answers a shipping query the fake delivered once: `ok` with a list of
+/// `ShippingOption`s, or not `ok` with a message; and refuses an id it did not issue, a second
+/// answer, and an answer without what its `ok` needs.
+#[test]
+fn answer_shipping_query_answers_once_with_options_or_a_message() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let query = recorded_update("shipping_query");
+    let id = query["id"].as_str().unwrap().to_string();
+    let (second, third) = ("2260918473510284762", "2260918473510284763");
+    for other in [second, third] {
+        let mut copy = query.clone();
+        copy["id"] = json!(other);
+        fake.deliver_update("shipping_query", copy);
+    }
+    fake.deliver_update("shipping_query", query);
+    assert_eq!(fake.shipping_answer(&id), None);
+
+    let options = json!([
+        {"id": "post", "title": "Post", "prices": [{"label": "Postage", "amount": 500}]},
+        {"id": "air", "title": "Air", "prices": [{"label": "Postage", "amount": 1500},
+                                                  {"label": "Insurance", "amount": 200}]},
+    ]);
+    let answered = act(
+        &mut plugin,
+        &fake,
+        "answer_shipping_query",
+        json!({"shipping_query_id": id, "ok": true,
+               "shipping_options": bound("list[ShippingOption]", options.clone())}),
+    );
+    assert_eq!(answered, json!({"ok": true}), "{answered}");
+    let wanted = json!({"shipping_query_id": id, "ok": true, "shipping_options": options});
+    assert_eq!(sent(&fake, "answerShippingQuery"), wanted);
+    assert_eq!(fake.shipping_answer(&id), Some(wanted));
+
+    let declined = act(
+        &mut plugin,
+        &fake,
+        "answer_shipping_query",
+        json!({"shipping_query_id": second, "ok": false,
+               "error_message": "Sorry, we do not ship there"}),
+    );
+    assert_eq!(declined, json!({"ok": true}), "{declined}");
+    let wanted = json!({"shipping_query_id": second, "ok": false,
+                        "error_message": "Sorry, we do not ship there"});
+    assert_eq!(sent(&fake, "answerShippingQuery"), wanted);
+    assert_eq!(fake.shipping_answer(second), Some(wanted));
+
+    // Once: a second answer and an id the fake never issued are too old.
+    for query_id in [id.as_str(), second, "no-such-query"] {
+        let again = act(
+            &mut plugin,
+            &fake,
+            "answer_shipping_query",
+            json!({"shipping_query_id": query_id, "ok": false, "error_message": "No"}),
+        );
+        assert_eq!(
+            again,
+            refused("answer_shipping_query", QUERY_TOO_OLD),
+            "{query_id}"
+        );
+    }
+    // `ok` needs options and not `ok` needs a message; the query stays unanswered.
+    for (args, why) in [
+        (
+            json!({"shipping_query_id": third, "ok": true}),
+            NO_SHIPPING_OPTIONS,
+        ),
+        (
+            json!({"shipping_query_id": third, "ok": true,
+                   "shipping_options": bound("list[ShippingOption]", json!([]))}),
+            NO_SHIPPING_OPTIONS,
+        ),
+        (
+            json!({"shipping_query_id": third, "ok": false}),
+            NO_ERROR_MESSAGE,
+        ),
+    ] {
+        let refused_call = act(&mut plugin, &fake, "answer_shipping_query", args);
+        assert_eq!(refused_call, refused("answer_shipping_query", why));
+    }
+    assert_eq!(fake.shipping_answer(third), None);
+    end(plugin, &fake);
+}
+
+/// `answer_pre_checkout_query` answers a pre-checkout query the fake delivered once, `ok` or
+/// not `ok` with a message, and refuses a second answer, an id the fake did not issue, and a
+/// refusal with no message.
+#[test]
+fn answer_pre_checkout_query_answers_once() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    for id in ["pq-1", "pq-2", "pq-3"] {
+        fake.deliver_update("pre_checkout_query", pre_checkout(id, 100));
+    }
+    assert_eq!(fake.pre_checkout_answer("pq-1"), None);
+
+    let approved = act(
+        &mut plugin,
+        &fake,
+        "answer_pre_checkout_query",
+        json!({"pre_checkout_query_id": "pq-1", "ok": true}),
+    );
+    assert_eq!(approved, json!({"ok": true}), "{approved}");
+    let wanted = json!({"pre_checkout_query_id": "pq-1", "ok": true});
+    assert_eq!(sent(&fake, "answerPreCheckoutQuery"), wanted);
+    assert_eq!(fake.pre_checkout_answer("pq-1"), Some(wanted));
+
+    let declined = act(
+        &mut plugin,
+        &fake,
+        "answer_pre_checkout_query",
+        json!({"pre_checkout_query_id": "pq-2", "ok": false, "error_message": "Sold out"}),
+    );
+    assert_eq!(declined, json!({"ok": true}), "{declined}");
+    let wanted = json!({"pre_checkout_query_id": "pq-2", "ok": false,
+                        "error_message": "Sold out"});
+    assert_eq!(sent(&fake, "answerPreCheckoutQuery"), wanted);
+    assert_eq!(fake.pre_checkout_answer("pq-2"), Some(wanted));
+
+    for query_id in ["pq-1", "pq-2", "no-such-query"] {
+        let again = act(
+            &mut plugin,
+            &fake,
+            "answer_pre_checkout_query",
+            json!({"pre_checkout_query_id": query_id, "ok": true}),
+        );
+        assert_eq!(
+            again,
+            refused("answer_pre_checkout_query", QUERY_TOO_OLD),
+            "{query_id}"
+        );
+    }
+    let silent = act(
+        &mut plugin,
+        &fake,
+        "answer_pre_checkout_query",
+        json!({"pre_checkout_query_id": "pq-3", "ok": false}),
+    );
+    assert_eq!(
+        silent,
+        refused("answer_pre_checkout_query", NO_ERROR_MESSAGE)
+    );
+    assert_eq!(fake.pre_checkout_answer("pq-3"), None);
+    end(plugin, &fake);
+}
+
+/// `get_my_star_balance` gives the `StarAmount` of the bot's balance and `get_star_transactions`
+/// the `StarTransactions` it holds, from an `offset` at most a `limit` of them; a token Telegram
+/// does not know is refused.
+#[test]
+fn the_balance_and_the_transactions_of_the_bot_are_read() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let empty = act(&mut plugin, &fake, "get_my_star_balance", json!({}));
+    assert_eq!(empty["ok"], true, "{empty}");
+    assert_typed("StarAmount", &empty["value"]);
+    assert_eq!(empty["value"]["amount"], 0);
+    assert_eq!(sent(&fake, "getMyStarBalance"), json!({}));
+
+    fake.seed_star_payment(PRIVATE, "ch-1", 100, false);
+    fake.seed_star_payment(PRIVATE, "ch-2", 250, true);
+    fake.seed_star_payment(424242, "ch-3", 40, false);
+    let balance = act(&mut plugin, &fake, "get_my_star_balance", json!({}));
+    assert_typed("StarAmount", &balance["value"]);
+    assert_eq!(balance["value"]["amount"], 390);
+    assert_eq!(balance["value"]["amount"], fake.star_balance());
+
+    let all = act(&mut plugin, &fake, "get_star_transactions", json!({}));
+    assert_eq!(all["ok"], true, "{all}");
+    assert_eq!(sent(&fake, "getStarTransactions"), json!({}));
+    assert_typed("StarTransactions", &all["value"]);
+    let ids = |reply: &Value| -> Vec<String> {
+        reply["value"]["transactions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(ids(&all), ["ch-1", "ch-2", "ch-3"]);
+    assert_eq!(all["value"]["transactions"][1]["amount"], 250);
+
+    let page = act(
+        &mut plugin,
+        &fake,
+        "get_star_transactions",
+        json!({"offset": 1, "limit": 1}),
+    );
+    assert_eq!(
+        sent(&fake, "getStarTransactions"),
+        json!({"offset": 1, "limit": 1})
+    );
+    assert_typed("StarTransactions", &page["value"]);
+    assert_eq!(ids(&page), ["ch-2"]);
+    unauthorized(&mut plugin, &fake, "get_my_star_balance");
+    unauthorized(&mut plugin, &fake, "get_star_transactions");
+    end(plugin, &fake);
+}
+
+/// `refund_star_payment` refunds a payment the fake holds, once, and takes its Stars off the
+/// balance; a charge it does not hold, or one of another user, is refused.
+#[test]
+fn refund_star_payment_refunds_a_held_charge_once() {
+    let fake = FakeTelegram::start();
+    fake.seed_star_payment(PRIVATE, "ch-1", 100, false);
+    fake.seed_star_payment(PRIVATE, "ch-2", 250, false);
+    let mut plugin = child();
+    let args = json!({"user_id": PRIVATE, "telegram_payment_charge_id": "ch-1"});
+
+    let refunded = act(&mut plugin, &fake, "refund_star_payment", args.clone());
+    assert_eq!(refunded, json!({"ok": true}), "{refunded}");
+    assert_eq!(sent(&fake, "refundStarPayment"), args);
+    assert!(fake.star_payment("ch-1").unwrap().refunded);
+    assert!(!fake.star_payment("ch-2").unwrap().refunded);
+    assert_eq!(fake.star_balance(), 250);
+    let last = fake.star_transactions().pop().unwrap();
+    assert_eq!(
+        (last["id"].clone(), last["amount"].clone()),
+        (json!("ch-1"), json!(100))
+    );
+
+    assert_eq!(
+        act(&mut plugin, &fake, "refund_star_payment", args),
+        refused("refund_star_payment", CHARGE_REFUNDED)
+    );
+    for (user, charge) in [(PRIVATE, "ch-9"), (424242, "ch-2")] {
+        let args = json!({"user_id": user, "telegram_payment_charge_id": charge});
+        assert_eq!(
+            act(&mut plugin, &fake, "refund_star_payment", args),
+            refused("refund_star_payment", NO_CHARGE),
+            "{user} {charge}"
+        );
+    }
+    assert_eq!(fake.star_balance(), 250);
+    end(plugin, &fake);
+}
+
+/// `edit_user_star_subscription` cancels and re-enables the extension of a subscription the fake
+/// holds; a charge that is no subscription, or not held, is refused.
+#[test]
+fn edit_user_star_subscription_cancels_and_re_enables_a_subscription() {
+    let fake = FakeTelegram::start();
+    fake.seed_star_payment(PRIVATE, "sub-1", 250, true);
+    fake.seed_star_payment(PRIVATE, "ch-1", 100, false);
+    let mut plugin = child();
+    for canceled in [true, false] {
+        let args = json!({"user_id": PRIVATE, "telegram_payment_charge_id": "sub-1",
+                          "is_canceled": canceled});
+        let edited = act(
+            &mut plugin,
+            &fake,
+            "edit_user_star_subscription",
+            args.clone(),
+        );
+        assert_eq!(edited, json!({"ok": true}), "{edited}");
+        assert_eq!(sent(&fake, "editUserStarSubscription"), args);
+        assert_eq!(fake.star_payment("sub-1").unwrap().is_canceled, canceled);
+    }
+    for charge in ["ch-1", "nothing"] {
+        let args = json!({"user_id": PRIVATE, "telegram_payment_charge_id": charge,
+                          "is_canceled": true});
+        assert_eq!(
+            act(&mut plugin, &fake, "edit_user_star_subscription", args),
+            refused("edit_user_star_subscription", NO_CHARGE),
+            "{charge}"
+        );
+    }
+    assert!(!fake.star_payment("ch-1").unwrap().is_canceled);
+    end(plugin, &fake);
+}
+
+/// `get_available_gifts` gives the `Gifts` of the catalogue, and a token Telegram does not know
+/// is refused.
+#[test]
+fn get_available_gifts_gives_the_catalogue() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let listed = act(&mut plugin, &fake, "get_available_gifts", json!({}));
+    assert_eq!(listed["ok"], true, "{listed}");
+    assert_eq!(sent(&fake, "getAvailableGifts"), json!({}));
+    assert_typed("Gifts", &listed["value"]);
+    let gifts = listed["value"]["gifts"].as_array().unwrap();
+    assert_eq!(gifts.len(), 3);
+    assert_eq!(gifts[1]["id"], gift_id(1));
+    assert_eq!(gifts[1]["star_count"], 25);
+    assert_eq!(gifts[1]["upgrade_star_count"], 100);
+    unauthorized(&mut plugin, &fake, "get_available_gifts");
+    end(plugin, &fake);
+}
+
+/// `send_gift` sends a gift to a user, with `text_parse_mode` as Telegram's word, and to a chat,
+/// with `text_entities` and `pay_for_upgrade`; the bot pays for it and the receiver owns it. It
+/// refuses neither or both of a user and a chat, a gift outside the catalogue, a user or a chat
+/// it does not know, and a balance that is too low.
+#[test]
+fn send_gift_pays_from_the_balance_and_the_receiver_owns_the_gift() {
+    let fake = FakeTelegram::start();
+    fake.seed_star_payment(PRIVATE, "fund", 200, false);
+    let mut plugin = child();
+    let (heart, bear, cake) = (gift_id(0), gift_id(1), gift_id(2));
+
+    let to_user = act(
+        &mut plugin,
+        &fake,
+        "send_gift",
+        json!({"user_id": PRIVATE, "gift_id": heart, "text": "<b>Thanks</b>!",
+               "text_parse_mode": "Html"}),
+    );
+    assert_eq!(to_user, json!({"ok": true}), "{to_user}");
+    assert_eq!(
+        sent(&fake, "sendGift"),
+        json!({"user_id": PRIVATE, "gift_id": heart, "text": "<b>Thanks</b>!",
+               "text_parse_mode": "HTML"})
+    );
+    assert_eq!(fake.star_balance(), 185);
+    let owned = fake.gifts(PRIVATE);
+    assert_eq!(owned.len(), 1);
+    assert_eq!(owned[0]["type"], "regular");
+    assert_eq!(owned[0]["gift"]["id"], json!(heart));
+    assert_eq!(owned[0]["text"], "<b>Thanks</b>!");
+
+    let to_chat = act(
+        &mut plugin,
+        &fake,
+        "send_gift",
+        json!({"chat_id": GROUP.to_string(), "gift_id": bear, "pay_for_upgrade": true,
+               "text": "Bold!",
+               "text_entities": bound("list[MessageEntity]",
+                                      json!([{"type": "Bold", "offset": 0, "length": 4}]))}),
+    );
+    assert_eq!(to_chat, json!({"ok": true}), "{to_chat}");
+    assert_eq!(
+        sent(&fake, "sendGift"),
+        json!({"chat_id": GROUP.to_string(), "gift_id": bear, "pay_for_upgrade": true,
+               "text": "Bold!", "text_entities": [{"type": "bold", "offset": 0, "length": 4}]})
+    );
+    assert_eq!(fake.star_balance(), 60);
+    let owned = fake.gifts(GROUP);
+    assert_eq!(owned.len(), 1);
+    assert_eq!(owned[0]["prepaid_upgrade_star_count"], 100);
+    assert_eq!(
+        owned[0]["entities"],
+        json!([{"type": "bold", "offset": 0, "length": 4}])
+    );
+    let spent = fake.star_transactions();
+    let last = spent.last().unwrap();
+    assert_eq!(last["amount"], 125);
+    assert_eq!(last["receiver"]["chat"]["id"], GROUP);
+
+    for (args, why) in [
+        (json!({"gift_id": heart}), GIFT_RECEIVER),
+        (
+            json!({"user_id": PRIVATE, "chat_id": GROUP.to_string(), "gift_id": heart}),
+            GIFT_RECEIVER,
+        ),
+        (json!({"user_id": PRIVATE, "gift_id": "nothing"}), NO_GIFT),
+        (json!({"user_id": 424242, "gift_id": heart}), NO_USER),
+        (json!({"chat_id": "-100999", "gift_id": heart}), NO_CHAT),
+        (json!({"user_id": PRIVATE, "gift_id": cake}), LOW_BALANCE),
+    ] {
+        let refused_call = act(&mut plugin, &fake, "send_gift", args);
+        assert_eq!(refused_call, refused("send_gift", why));
+    }
+    assert_eq!(fake.star_balance(), 60);
+    assert_eq!(fake.gifts(PRIVATE).len(), 1);
+    end(plugin, &fake);
+}
+
+/// `gift_premium_subscription` pays one of the three pairs from the balance and records it, with
+/// `text_parse_mode` as Telegram's word and `text_entities`; it refuses another pair, a user it
+/// does not know and a balance that is too low.
+#[test]
+fn gift_premium_subscription_pays_one_of_the_three_pairs() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let args = |months: i64, stars: i64| json!({"user_id": PRIVATE, "month_count": months, "star_count": stars});
+    assert_eq!(
+        act(
+            &mut plugin,
+            &fake,
+            "gift_premium_subscription",
+            args(3, 1000)
+        ),
+        refused("gift_premium_subscription", LOW_BALANCE)
+    );
+    fake.seed_star_payment(PRIVATE, "fund", 4000, false);
+
+    let mut with_mode = args(3, 1000);
+    with_mode["text"] = json!("<i>Enjoy</i>");
+    with_mode["text_parse_mode"] = json!("Html");
+    let gifted = act(&mut plugin, &fake, "gift_premium_subscription", with_mode);
+    assert_eq!(gifted, json!({"ok": true}), "{gifted}");
+    assert_eq!(
+        sent(&fake, "giftPremiumSubscription"),
+        json!({"user_id": PRIVATE, "month_count": 3, "star_count": 1000,
+               "text": "<i>Enjoy</i>", "text_parse_mode": "HTML"})
+    );
+    assert_eq!(fake.star_balance(), 3000);
+
+    let mut with_entities = args(12, 2500);
+    with_entities["text"] = json!("Enjoy");
+    with_entities["text_entities"] = bound(
+        "list[MessageEntity]",
+        json!([{"type": "Italic", "offset": 0, "length": 5}]),
+    );
+    let gifted = act(
+        &mut plugin,
+        &fake,
+        "gift_premium_subscription",
+        with_entities,
+    );
+    assert_eq!(gifted, json!({"ok": true}), "{gifted}");
+    assert_eq!(
+        sent(&fake, "giftPremiumSubscription"),
+        json!({"user_id": PRIVATE, "month_count": 12, "star_count": 2500, "text": "Enjoy",
+               "text_entities": [{"type": "italic", "offset": 0, "length": 5}]})
+    );
+    assert_eq!(fake.star_balance(), 500);
+    let held = fake.premium_gifts();
+    assert_eq!(held.len(), 2);
+    assert_eq!(held[1]["month_count"], 12);
+    assert_eq!(
+        held[1]["entities"],
+        json!([{"type": "italic", "offset": 0, "length": 5}])
+    );
+    assert_eq!(
+        fake.star_transactions().last().unwrap()["receiver"]["premium_subscription_duration"],
+        12
+    );
+
+    for (months, stars) in [(3, 1500), (4, 1000), (12, 1000)] {
+        assert_eq!(
+            act(
+                &mut plugin,
+                &fake,
+                "gift_premium_subscription",
+                args(months, stars)
+            ),
+            refused("gift_premium_subscription", PREMIUM_PAIR),
+            "{months}/{stars}"
+        );
+    }
+    let stranger = json!({"user_id": 424242, "month_count": 3, "star_count": 1000});
+    assert_eq!(
+        act(&mut plugin, &fake, "gift_premium_subscription", stranger),
+        refused("gift_premium_subscription", NO_USER)
+    );
+    assert_eq!(
+        act(
+            &mut plugin,
+            &fake,
+            "gift_premium_subscription",
+            args(6, 1500)
+        ),
+        refused("gift_premium_subscription", LOW_BALANCE)
+    );
+    assert_eq!(fake.premium_gifts().len(), 2);
+    end(plugin, &fake);
+}
+
+/// `get_user_gifts` gives the `OwnedGifts` of a user with every filter, `sort_by_price`, an
+/// `offset` and a `limit`; a user the bot does not know is refused.
+#[test]
+fn get_user_gifts_reads_the_gifts_of_a_user() {
+    let fake = FakeTelegram::start();
+    fake.seed_star_payment(PRIVATE, "fund", 1000, false);
+    let mut plugin = child();
+    let (heart, bear, cake) = (gift_id(0), gift_id(1), gift_id(2));
+    for gift in [&heart, &cake, &bear] {
+        let sent_gift = act(
+            &mut plugin,
+            &fake,
+            "send_gift",
+            json!({"user_id": PRIVATE, "gift_id": gift}),
+        );
+        assert_eq!(sent_gift["ok"], true, "{sent_gift}");
+    }
+
+    // Newest first, with only the user.
+    let all = act(
+        &mut plugin,
+        &fake,
+        "get_user_gifts",
+        json!({"user_id": PRIVATE}),
+    );
+    assert_eq!(all["ok"], true, "{all}");
+    assert_eq!(sent(&fake, "getUserGifts"), json!({"user_id": PRIVATE}));
+    assert_typed("OwnedGifts", &all["value"]);
+    assert_eq!(all["value"]["total_count"], 3);
+    assert_eq!(
+        owned_ids(&all["value"]),
+        [bear.clone(), cake.clone(), heart.clone()]
+    );
+
+    // Every optional: the flags that exclude, dearest first, from an offset, a page.
+    let every = json!({"user_id": PRIVATE, "exclude_unlimited": true,
+                       "exclude_limited_upgradable": false,
+                       "exclude_limited_non_upgradable": false,
+                       "exclude_from_blockchain": true, "exclude_unique": true,
+                       "sort_by_price": true, "offset": "0", "limit": 10});
+    let read = act(&mut plugin, &fake, "get_user_gifts", every.clone());
+    assert_eq!(sent(&fake, "getUserGifts"), every);
+    assert_typed("OwnedGifts", &read["value"]);
+    assert_eq!(read["value"]["total_count"], 2);
+    assert_eq!(owned_ids(&read["value"]), [cake.clone(), bear.clone()]);
+
+    let first = act(
+        &mut plugin,
+        &fake,
+        "get_user_gifts",
+        json!({"user_id": PRIVATE, "sort_by_price": true, "limit": 1}),
+    );
+    assert_eq!(owned_ids(&first["value"]), [cake.as_str()]);
+    assert_eq!(first["value"]["total_count"], 3);
+    let next = first["value"]["next_offset"]
+        .as_str()
+        .expect("more to read");
+    let second = act(
+        &mut plugin,
+        &fake,
+        "get_user_gifts",
+        json!({"user_id": PRIVATE, "sort_by_price": true, "limit": 1, "offset": next}),
+    );
+    assert_eq!(owned_ids(&second["value"]), [bear.as_str()]);
+    for (exclude, left) in [
+        (
+            "exclude_limited_upgradable",
+            vec![cake.clone(), heart.clone()],
+        ),
+        (
+            "exclude_limited_non_upgradable",
+            vec![bear.clone(), heart.clone()],
+        ),
+    ] {
+        let read = act(
+            &mut plugin,
+            &fake,
+            "get_user_gifts",
+            json!({"user_id": PRIVATE, exclude: true}),
+        );
+        assert_eq!(owned_ids(&read["value"]), left, "{exclude}");
+    }
+    assert_eq!(
+        act(
+            &mut plugin,
+            &fake,
+            "get_user_gifts",
+            json!({"user_id": 424242})
+        ),
+        refused("get_user_gifts", NO_USER)
+    );
+    end(plugin, &fake);
+}
+
+/// `get_chat_gifts` gives the `OwnedGifts` of a chat with the filters of a user's and the two
+/// that are a chat's, `exclude_saved` and `exclude_unsaved`; a chat the bot is not in is refused.
+#[test]
+fn get_chat_gifts_reads_the_gifts_of_a_chat() {
+    let fake = FakeTelegram::start();
+    fake.seed_star_payment(PRIVATE, "fund", 1000, false);
+    let mut plugin = child();
+    let chat = GROUP.to_string();
+    let (heart, bear) = (gift_id(0), gift_id(1));
+    for gift in [&heart, &bear] {
+        let sent_gift = act(
+            &mut plugin,
+            &fake,
+            "send_gift",
+            json!({"chat_id": chat, "gift_id": gift}),
+        );
+        assert_eq!(sent_gift["ok"], true, "{sent_gift}");
+    }
+
+    let all = act(
+        &mut plugin,
+        &fake,
+        "get_chat_gifts",
+        json!({"chat_id": chat}),
+    );
+    assert_eq!(all["ok"], true, "{all}");
+    assert_eq!(sent(&fake, "getChatGifts"), json!({"chat_id": chat}));
+    assert_typed("OwnedGifts", &all["value"]);
+    assert_eq!(owned_ids(&all["value"]), [bear.clone(), heart.clone()]);
+
+    let every = json!({"chat_id": chat, "exclude_unsaved": false, "exclude_saved": false,
+                       "exclude_unlimited": true, "exclude_limited_upgradable": false,
+                       "exclude_limited_non_upgradable": true, "exclude_from_blockchain": true,
+                       "exclude_unique": true, "sort_by_price": true, "offset": "",
+                       "limit": 5});
+    let read = act(&mut plugin, &fake, "get_chat_gifts", every.clone());
+    assert_eq!(sent(&fake, "getChatGifts"), every);
+    assert_typed("OwnedGifts", &read["value"]);
+    assert_eq!(owned_ids(&read["value"]), [bear.as_str()]);
+    assert_eq!(read["value"]["total_count"], 1);
+
+    // Gifts sent to a chat are on its profile page: the saved are kept, the unsaved are none.
+    let saved = act(
+        &mut plugin,
+        &fake,
+        "get_chat_gifts",
+        json!({"chat_id": chat, "exclude_unsaved": true}),
+    );
+    assert_eq!(owned_ids(&saved["value"]).len(), 2);
+    let unsaved = act(
+        &mut plugin,
+        &fake,
+        "get_chat_gifts",
+        json!({"chat_id": chat, "exclude_saved": true}),
+    );
+    assert_typed("OwnedGifts", &unsaved["value"]);
+    assert_eq!(unsaved["value"]["total_count"], 0);
+    assert_eq!(
+        act(
+            &mut plugin,
+            &fake,
+            "get_chat_gifts",
+            json!({"chat_id": "-100999"})
+        ),
+        refused("get_chat_gifts", NO_CHAT)
+    );
+    end(plugin, &fake);
+}
+
+/// `get_unique_gift` gives the `UniqueGift` of a name the fake holds; a name nobody holds is
+/// refused.
+#[test]
+fn get_unique_gift_gives_the_unique_gift_of_a_name() {
+    let fake = FakeTelegram::start();
+    let pepe = fake.seed_unique_gift("PlushPepe-1", "Plush Pepe", 1);
+    let mut plugin = child();
+    let read = act(
+        &mut plugin,
+        &fake,
+        "get_unique_gift",
+        json!({"name": "PlushPepe-1"}),
+    );
+    assert_eq!(read["ok"], true, "{read}");
+    assert_eq!(sent(&fake, "getUniqueGift"), json!({"name": "PlushPepe-1"}));
+    assert_typed("UniqueGift", &read["value"]);
+    assert_eq!(read["value"]["name"], "PlushPepe-1");
+    assert_eq!(read["value"]["base_name"], "Plush Pepe");
+    assert_eq!(read["value"]["number"], 1);
+    assert_eq!(fake.unique_gift("PlushPepe-1"), Some(pepe));
+    assert_eq!(
+        act(
+            &mut plugin,
+            &fake,
+            "get_unique_gift",
+            json!({"name": "Nothing-1"})
+        ),
+        refused("get_unique_gift", NO_UNIQUE_GIFT)
+    );
+    end(plugin, &fake);
+}
+
+/// A business account of `connection` that owns two regular gifts, `regular` and `regular_two`
+/// (each converts to 10 Stars, and has a sender), and a unique one, `unique`.
+fn business_account(fake: &FakeTelegram, connection: &str) {
+    let gifts = recorded_gifts();
+    let regular = |gift: &Value| {
+        json!({"type": "regular", "gift": gift, "send_date": 1_794_219_000,
+               "convert_star_count": 10, "can_be_upgraded": true, "is_saved": true,
+               "sender_user": payer()})
+    };
+    let pepe = fake.seed_unique_gift("PlushPepe-1", "Plush Pepe", 1);
+    fake.seed_business_gift(connection, "regular", regular(&gifts[0]));
+    fake.seed_business_gift(connection, "regular_two", regular(&gifts[1]));
+    fake.seed_business_gift(
+        connection,
+        "unique",
+        json!({"type": "unique", "gift": pepe, "send_date": 1_794_219_100,
+               "can_be_transferred": true, "is_saved": true}),
+    );
+}
+
+/// `convert_gift_to_stars` converts a regular gift of a business account to Stars, which the
+/// account then has; a unique gift, one the account does not own, and a connection the fake never
+/// saw are refused.
+#[test]
+fn convert_gift_to_stars_converts_a_regular_gift() {
+    let fake = FakeTelegram::start();
+    business_account(&fake, "bc-1");
+    let mut plugin = child();
+    let args = |connection: &str, gift: &str| json!({"business_connection_id": connection, "owned_gift_id": gift});
+    let converted = act(
+        &mut plugin,
+        &fake,
+        "convert_gift_to_stars",
+        args("bc-1", "regular"),
+    );
+    assert_eq!(converted, json!({"ok": true}), "{converted}");
+    assert_eq!(sent(&fake, "convertGiftToStars"), args("bc-1", "regular"));
+    assert_eq!(fake.business_stars("bc-1"), 10);
+    let held = fake.business_gifts("bc-1");
+    assert_eq!(held.len(), 2);
+    assert!(held.iter().all(|g| g["owned_gift_id"] != "regular"));
+
+    for (args, why) in [
+        (args("bc-1", "regular"), NO_OWNED_GIFT),
+        (args("bc-1", "unique"), NOT_REGULAR),
+        (args("bc-2", "regular_two"), NO_CONNECTION),
+    ] {
+        let refused_call = act(&mut plugin, &fake, "convert_gift_to_stars", args);
+        assert_eq!(refused_call, refused("convert_gift_to_stars", why));
+    }
+    assert_eq!(fake.business_gifts("bc-1").len(), 2);
+    assert_eq!(fake.business_stars("bc-1"), 10);
+    end(plugin, &fake);
+}
+
+/// `upgrade_gift` upgrades a regular gift of a business account to a unique one, with
+/// `keep_original_details` and a `star_count`; a unique gift, one the account does not own, and
+/// a connection the fake never saw are refused.
+#[test]
+fn upgrade_gift_upgrades_a_regular_gift_to_a_unique_one() {
+    let fake = FakeTelegram::start();
+    business_account(&fake, "bc-1");
+    let mut plugin = child();
+    let args = json!({"business_connection_id": "bc-1", "owned_gift_id": "regular_two",
+                      "keep_original_details": true, "star_count": 100});
+    let upgraded = act(&mut plugin, &fake, "upgrade_gift", args.clone());
+    assert_eq!(upgraded, json!({"ok": true}), "{upgraded}");
+    assert_eq!(sent(&fake, "upgradeGift"), args);
+    let held = fake.business_gifts("bc-1");
+    assert_eq!(held[1]["type"], "unique");
+    assert_eq!(held[1]["owned_gift_id"], "regular_two");
+    assert_eq!(held[1]["sender_user"], payer());
+    assert_eq!(held[1]["gift"]["gift_id"], gift_id(1));
+    let name = held[1]["gift"]["name"].as_str().unwrap();
+    assert_eq!(fake.unique_gift(name).as_ref(), Some(&held[1]["gift"]));
+    let read = act(&mut plugin, &fake, "get_unique_gift", json!({"name": name}));
+    assert_typed("UniqueGift", &read["value"]);
+
+    // Without `keep_original_details` the sender goes.
+    let plain = json!({"business_connection_id": "bc-1", "owned_gift_id": "regular"});
+    assert_eq!(
+        act(&mut plugin, &fake, "upgrade_gift", plain.clone()),
+        json!({"ok": true})
+    );
+    assert_eq!(sent(&fake, "upgradeGift"), plain);
+    assert!(fake.business_gifts("bc-1")[0].get("sender_user").is_none());
+
+    for (connection, gift, why) in [
+        ("bc-1", "unique", NOT_REGULAR),
+        ("bc-1", "regular_two", NOT_REGULAR),
+        ("bc-1", "nothing", NO_OWNED_GIFT),
+        ("bc-2", "regular", NO_CONNECTION),
+    ] {
+        let args = json!({"business_connection_id": connection, "owned_gift_id": gift});
+        assert_eq!(
+            act(&mut plugin, &fake, "upgrade_gift", args),
+            refused("upgrade_gift", why),
+            "{connection} {gift}"
+        );
+    }
+    end(plugin, &fake);
+}
+
+/// `transfer_gift` transfers a unique gift of a business account to a chat, which then owns it,
+/// with a `star_count`; a regular gift, one the account does not own, a connection the fake never
+/// saw and a chat it does not know are refused.
+#[test]
+fn transfer_gift_moves_a_unique_gift_to_a_chat() {
+    let fake = FakeTelegram::start();
+    business_account(&fake, "bc-1");
+    let mut plugin = child();
+    let args = json!({"business_connection_id": "bc-1", "owned_gift_id": "unique",
+                      "new_owner_chat_id": PRIVATE, "star_count": 25});
+    let moved = act(&mut plugin, &fake, "transfer_gift", args.clone());
+    assert_eq!(moved, json!({"ok": true}), "{moved}");
+    assert_eq!(sent(&fake, "transferGift"), args);
+    assert_eq!(fake.business_gifts("bc-1").len(), 2);
+    let owned = fake.gifts(PRIVATE);
+    assert_eq!(owned.len(), 1);
+    assert_eq!(owned[0]["type"], "unique");
+    assert_eq!(owned[0]["gift"]["name"], "PlushPepe-1");
+    assert!(owned[0].get("owned_gift_id").is_none());
+    let read = act(
+        &mut plugin,
+        &fake,
+        "get_user_gifts",
+        json!({"user_id": PRIVATE}),
+    );
+    assert_typed("OwnedGifts", &read["value"]);
+    assert_eq!(read["value"]["gifts"][0]["gift"]["name"], "PlushPepe-1");
+
+    for (connection, gift, why) in [
+        ("bc-1", "regular", NOT_UNIQUE),
+        ("bc-1", "unique", NO_OWNED_GIFT),
+        ("bc-2", "regular", NO_CONNECTION),
+    ] {
+        let args = json!({"business_connection_id": connection, "owned_gift_id": gift,
+                          "new_owner_chat_id": PRIVATE});
+        assert_eq!(
+            act(&mut plugin, &fake, "transfer_gift", args),
+            refused("transfer_gift", why),
+            "{connection} {gift}"
+        );
+    }
+    // The chat that is to own it must be one the bot knows; the gift stays with the account.
+    fake.seed_business_gift(
+        "bc-1",
+        "unique_two",
+        json!({"type": "unique", "gift": fake.unique_gift("PlushPepe-1").unwrap(),
+               "send_date": 1}),
+    );
+    let args = json!({"business_connection_id": "bc-1", "owned_gift_id": "unique_two",
+                      "new_owner_chat_id": 5});
+    assert_eq!(
+        act(&mut plugin, &fake, "transfer_gift", args),
+        refused("transfer_gift", NO_CHAT)
+    );
+    assert_eq!(fake.business_gifts("bc-1").len(), 3);
     end(plugin, &fake);
 }

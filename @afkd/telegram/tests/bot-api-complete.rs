@@ -1740,6 +1740,33 @@ fn a_methods_result_is_read_from_its_sentences() {
     ] {
         assert_eq!(returns(nothing), None, "{nothing}");
     }
+    // Payments, Telegram Stars and gifts: an invoice sent is a `Message`, its link a string, the
+    // reads give their objects; the answers, refunds and gift moves give `True`.
+    for (method, result) in [
+        ("sendInvoice", "Message"),
+        ("createInvoiceLink", "str"),
+        ("getMyStarBalance", "StarAmount"),
+        ("getStarTransactions", "StarTransactions"),
+        ("getAvailableGifts", "Gifts"),
+        ("getUserGifts", "OwnedGifts"),
+        ("getChatGifts", "OwnedGifts"),
+        ("getUniqueGift", "UniqueGift"),
+    ] {
+        assert_eq!(returns(method).as_deref(), Some(result), "{method}");
+    }
+    for nothing in [
+        "answerShippingQuery",
+        "answerPreCheckoutQuery",
+        "refundStarPayment",
+        "editUserStarSubscription",
+        "sendGift",
+        "giftPremiumSubscription",
+        "convertGiftToStars",
+        "upgradeGift",
+        "transferGift",
+    ] {
+        assert_eq!(returns(nothing), None, "{nothing}");
+    }
     for nothing in [
         "setChatPhoto",
         "pinChatMessage",
