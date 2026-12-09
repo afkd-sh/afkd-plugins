@@ -595,11 +595,21 @@ give the `Message`, `get_game_high_scores` a `list[GameHighScore]` and `set_game
 and `set_passport_data_errors` give nothing. The rules need no new case. The `chat_id` of
 `send_rich_message_draft`, `set_game_score` and `get_game_high_scores` is an `int`, since
 Telegram writes `Integer` there, and that of `send_rich_message` and `send_game` a `str`. The
-`type` of an `InputRichMessageMedia`'s `media` and of a `PassportElementError` is a `str`, its
-kinds told apart by `source`, an enum. A path in the `media` of an `InputRichMessageMedia` is
-uploaded as a part and sent as `attach://file<n>`, while a file id stays as it is. The test fake
-holds the rich messages and drafts a bot sent, the Passport errors per user, the games a test
-seeded and the score each user holds on a game message or an inline message. The page is now
+`media` of an `InputRichMessageMedia` is an `InputRichMessageMediaMedia`, whose `type`
+(`"photo"`) is a `str`. A `PassportElementError` is one struct for every kind Telegram has,
+told apart by `source`, an enum (`Data`, `Front_Side`, `Selfie` and the rest), and the `type`
+of the element it names (`"passport"`, `"address"`) is a `str`. A path in the `media` of an
+`InputRichMessageMedia` is uploaded as a part and sent as `attach://file<n>`, while a file id
+stays as it is. The release is breaking for the `telegram` skill, since its scripts are now
+named for the Bot API method each calls: `send.py` and `reply.py` become `send_message.py`,
+with `--reply` to answer the run's message; `react.py` becomes `set_message_reaction.py`,
+`send_file.py` `send_document.py`, `edit.py` `edit_message_text.py`, `delete.py`
+`delete_message.py` and `fetch_file.py` `get_file.py`. An agent's prompt or `allowed-tools`
+naming an old script must name its replacement. The new `call.py METHOD [JSON]` calls any
+other Bot API method by its lowerCamel name, takes the parameters as a JSON object and prints
+Telegram's result as JSON. The test fake holds the rich messages and drafts a bot sent, the
+Passport errors per user, the games a test seeded and the score each user holds on a game
+message or an inline message. The page is now
 complete, and `bot-api-pending.txt`, which listed the methods a release left for a later one, is
 deleted.
 
