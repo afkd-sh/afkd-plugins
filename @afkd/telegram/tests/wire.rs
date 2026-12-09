@@ -11217,8 +11217,9 @@ fn rich(rich: Value) -> Value {
 
 /// `send_rich_message` takes every kind of optional: `html` with a media item by path is a form
 /// whose `rich_message` field refers to the part `file0`; `blocks` by file id is a JSON body with
-/// the block types as Telegram's words; the topic, the reply, an inline keyboard, the flags, the
-/// effect and an ephemeral reply to a callback query go as Telegram takes them. It gives the
+/// the block types as Telegram's words; the business connection, the topic, the direct messages
+/// topic, the reply, the suggested post, an inline keyboard, the flags, the effect and an
+/// ephemeral reply to a callback query go as Telegram takes them. It gives the
 /// `Message`, which the fake holds beside the `InputRichMessage` it was sent from.
 #[test]
 fn send_rich_message_sends_html_with_media_by_path_and_blocks_by_file_id() {
@@ -11243,10 +11244,14 @@ fn send_rich_message_sends_html_with_media_by_path_and_blocks_by_file_id() {
                 "html": html, "is_rtl": false, "skip_entity_detection": true,
                 "media": [{"id": "shot", "media": {"type": "photo", "media": path}}],
             })),
+            "business_connection_id": "bc-1",
             "message_thread_id": 7,
+            "direct_messages_topic_id": 9,
             "disable_notification": true, "protect_content": false,
             "allow_paid_broadcast": true, "message_effect_id": "5104841245755180586",
             "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "suggested_post_parameters": bound(
+                "SuggestedPostParameters", json!({"send_date": 1794300000})),
             "reply_markup": bound("ReplyMarkup", json!({"inline_keyboard": [[
                 {"text": "Open", "url": "https://example.com/log"},
             ]]})),
@@ -11257,7 +11262,9 @@ fn send_rich_message_sends_html_with_media_by_path_and_blocks_by_file_id() {
     assert_eq!(call.content_type, "multipart/form-data");
     for (name, value) in [
         ("chat_id", chat.as_str()),
+        ("business_connection_id", "bc-1"),
         ("message_thread_id", "7"),
+        ("direct_messages_topic_id", "9"),
         ("disable_notification", "true"),
         ("protect_content", "false"),
         ("allow_paid_broadcast", "true"),
@@ -11272,6 +11279,10 @@ fn send_rich_message_sends_html_with_media_by_path_and_blocks_by_file_id() {
     assert_eq!(
         json_field(&fake, method, "reply_parameters"),
         json!({"message_id": 4711})
+    );
+    assert_eq!(
+        json_field(&fake, method, "suggested_post_parameters"),
+        json!({"send_date": 1794300000})
     );
     assert_eq!(
         json_field(&fake, method, "reply_markup"),
@@ -11460,10 +11471,10 @@ fn send_rich_message_draft_holds_the_draft_and_gives_nothing() {
     end(plugin, &fake);
 }
 
-/// `set_passport_data_errors` takes a list of `PassportElementError` of the `Data`, `Front_Side`,
-/// `Files` and `Unspecified` kinds, each with its `source` as Telegram's word and the hash fields
-/// its kind takes, and gives nothing; the fake holds them for the user, and a user the bot has
-/// not met is Telegram's refusal.
+/// `set_passport_data_errors` takes a list of `PassportElementError` of all nine kinds of
+/// `PassportElementErrorSource`, each with its `source` as Telegram's word and the hash fields its
+/// kind takes, and gives nothing; the fake holds them for the user, and a user the bot has not
+/// met is Telegram's refusal.
 #[test]
 fn set_passport_data_errors_takes_every_kind_of_error_and_gives_nothing() {
     let fake = FakeTelegram::start();
@@ -11477,6 +11488,17 @@ fn set_passport_data_errors_takes_every_kind_of_error_and_gives_nothing() {
          "message": "A page is missing"},
         {"source": "Unspecified", "type": "address", "element_hash": "YmF6",
          "message": "Check it again"},
+        {"source": "Reverse_Side", "type": "identity_card", "file_hash": "cXV4",
+         "message": "The back is cut off"},
+        {"source": "Selfie", "type": "passport", "file_hash": "cXV1eA==",
+         "message": "The face is covered"},
+        {"source": "File", "type": "rental_agreement", "file_hash": "Y29yZ2U=",
+         "message": "The file does not open"},
+        {"source": "Translation_File", "type": "driver_license", "file_hash": "Z3JhdWx0",
+         "message": "The translation is unsigned"},
+        {"source": "Translation_Files", "type": "bank_statement",
+         "file_hashes": ["Z2FycGx5", "d2FsZG8="],
+         "message": "A translated page is missing"},
     ]);
     let args = json!({"user_id": PRIVATE,
                       "errors": bound("list[PassportElementError]", errors)});
@@ -11492,6 +11514,17 @@ fn set_passport_data_errors_takes_every_kind_of_error_and_gives_nothing() {
          "message": "A page is missing"},
         {"source": "unspecified", "type": "address", "element_hash": "YmF6",
          "message": "Check it again"},
+        {"source": "reverse_side", "type": "identity_card", "file_hash": "cXV4",
+         "message": "The back is cut off"},
+        {"source": "selfie", "type": "passport", "file_hash": "cXV1eA==",
+         "message": "The face is covered"},
+        {"source": "file", "type": "rental_agreement", "file_hash": "Y29yZ2U=",
+         "message": "The file does not open"},
+        {"source": "translation_file", "type": "driver_license", "file_hash": "Z3JhdWx0",
+         "message": "The translation is unsigned"},
+        {"source": "translation_files", "type": "bank_statement",
+         "file_hashes": ["Z2FycGx5", "d2FsZG8="],
+         "message": "A translated page is missing"},
     ]);
     assert_eq!(
         sent(&fake, "setPassportDataErrors"),
