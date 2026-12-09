@@ -998,8 +998,7 @@ def write_outputs(m):
     for name, fields in m.structs.items():
         out += struct_lines(m, name, fields)
     out += [
-        "# The Bot API's own methods, one action each, named in lower_snake: every one the page",
-        "# has.",
+        "# The Bot API's own methods, one action each, named in lower_snake: every one the page has.",
         "",
     ]
     schema_methods = {}

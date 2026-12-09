@@ -3348,6 +3348,187 @@ ops :: service(telegram) {{
         Ok() => {{ }}
         Err(e) => fail("telegram.delete_story: #{{e.message}}")
       }}
+      match telegram.send_rich_message(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        direct_messages_topic_id=9,
+        rich_message=telegram.InputRichMessage{{
+          html: "<h1>Release notes</h1><p>The <b>build</b> is green: <img id='shot'></p>",
+          media: [
+            telegram.InputRichMessageMedia{{
+              id: "shot",
+              media: telegram.InputRichMessageMediaMedia{{ type: "photo", media: "/srv/acme/widgets/shot.png" }},
+            }},
+          ],
+          is_rtl: false,
+          skip_entity_detection: true,
+        }},
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        suggested_post_parameters=telegram.SuggestedPostParameters{{ send_date: 1794300000 }},
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.ReplyMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Open", url: "https://example.com/log" }} ] ],
+        }},
+      ) {{
+        Ok(sent) => {{
+          $ echo #{{int.to_str(sent.message_id)}} #{{int.to_str(sent.chat.id)}}
+        }}
+        Err(e) => fail("telegram.send_rich_message: #{{e.message}}")
+      }}
+      match telegram.send_rich_message(
+        BOT,
+        chat_id=chat,
+        rich_message=telegram.InputRichMessage{{
+          blocks: [
+            telegram.InputRichBlock{{ type: Divider }},
+            telegram.InputRichBlock{{
+              type: Photo,
+              photo: telegram.InputMediaPhoto{{ type: Photo, media: "CgACAgQAAxkDAAIrich" }},
+            }},
+          ],
+        }},
+      ) {{
+        Ok(sent) => {{
+          $ echo #{{int.to_str(sent.message_id)}}
+        }}
+        Err(e) => fail("telegram.send_rich_message: #{{e.message}}")
+      }}
+      match telegram.send_rich_message(
+        BOT,
+        chat_id=chat,
+        ephemeral_message_parameters=telegram.EphemeralMessageParameters{{ receiver_user_id: 111111111 }},
+        rich_message=telegram.InputRichMessage{{ markdown: "*only you* see this" }},
+      ) {{
+        Ok(sent) => {{
+          $ echo #{{int.to_str(sent.message_id)}}
+        }}
+        Err(e) => fail("telegram.send_rich_message: #{{e.message}}")
+      }}
+      match telegram.send_rich_message_draft(
+        BOT,
+        chat_id=message.chat.id,
+        message_thread_id=7,
+        draft_id=3,
+        rich_message=telegram.InputRichMessage{{ markdown: "Thinking about **it**" }},
+        can_stop=true,
+        keep_on_stop=true,
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.send_rich_message_draft: #{{e.message}}")
+      }}
+      match telegram.set_passport_data_errors(
+        BOT,
+        user_id=111111111,
+        errors=[
+          telegram.PassportElementError{{
+            source: Data,
+            type: "passport",
+            field_name: "birth_date",
+            data_hash: "Zm9v",
+            message: "The date looks wrong",
+          }},
+          telegram.PassportElementError{{
+            source: Front_Side,
+            type: "driver_license",
+            file_hash: "YmFy",
+            message: "The scan is blurry",
+          }},
+          telegram.PassportElementError{{
+            source: Files,
+            type: "utility_bill",
+            file_hashes: [ "YQ==", "Yg==" ],
+            message: "A page is missing",
+          }},
+          telegram.PassportElementError{{
+            source: Unspecified,
+            type: "address",
+            element_hash: "YmF6",
+            message: "Check it again",
+          }},
+        ],
+      ) {{
+        Ok() => {{ }}
+        Err(e) => fail("telegram.set_passport_data_errors: #{{e.message}}")
+      }}
+      match telegram.send_game(
+        BOT,
+        business_connection_id="bc-1",
+        chat_id=chat,
+        message_thread_id=7,
+        game_short_name="lumberjack",
+        disable_notification=true,
+        protect_content=false,
+        allow_paid_broadcast=false,
+        message_effect_id="5104841245755180586",
+        reply_parameters=telegram.ReplyParameters{{ message_id: message.message_id }},
+        reply_markup=telegram.InlineKeyboardMarkup{{
+          inline_keyboard: [ [ telegram.InlineKeyboardButton{{ text: "Play", callback_game: true }} ] ],
+        }},
+      ) {{
+        Ok(game) => {{
+          $ echo #{{int.to_str(game.message_id)}} #{{int.to_str(game.chat.id)}}
+        }}
+        Err(e) => fail("telegram.send_game: #{{e.message}}")
+      }}
+      match telegram.set_game_score(
+        BOT,
+        user_id=111111111,
+        score=120,
+        force=true,
+        disable_edit_message=false,
+        chat_id=message.chat.id,
+        message_id=message.message_id,
+      ) {{
+        Ok(edited) => {{
+          scored := edited
+          if scored != nil {{
+            $ echo #{{int.to_str(scored.message_id)}}
+          }}
+        }}
+        Err(e) => fail("telegram.set_game_score: #{{e.message}}")
+      }}
+      match telegram.set_game_score(
+        BOT,
+        user_id=111111111,
+        score=90,
+        force=false,
+        disable_edit_message=true,
+        inline_message_id="BQAAAAxinline",
+      ) {{
+        Ok(edited) => {{
+          scored := edited
+          if scored != nil {{
+            $ echo #{{int.to_str(scored.message_id)}}
+          }}
+        }}
+        Err(e) => fail("telegram.set_game_score: #{{e.message}}")
+      }}
+      match telegram.get_game_high_scores(
+        BOT,
+        user_id=111111111,
+        chat_id=message.chat.id,
+        message_id=message.message_id,
+      ) {{
+        Ok(rows) => {{
+          for row in rows {{
+            $ echo #{{int.to_str(row.position)}} #{{row.user.first_name}} #{{int.to_str(row.score)}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_game_high_scores: #{{e.message}}")
+      }}
+      match telegram.get_game_high_scores(BOT, user_id=111111111, inline_message_id="BQAAAAxinline") {{
+        Ok(rows) => {{
+          for row in rows {{
+            $ echo #{{int.to_str(row.position)}} #{{int.to_str(row.score)}}
+          }}
+        }}
+        Err(e) => fail("telegram.get_game_high_scores: #{{e.message}}")
+      }}
       match telegram.get_me(BOT) {{
         Ok(me) => {{
           $ echo #{{int.to_str(me.id)}}

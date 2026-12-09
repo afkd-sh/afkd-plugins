@@ -12070,8 +12070,7 @@ name = "SendMediaGroupMedia"
   name = "supports_streaming"
   type = "bool?"
 
-# The Bot API's own methods, one action each, named in lower_snake: every one the page
-# has.
+# The Bot API's own methods, one action each, named in lower_snake: every one the page has.
 
 [[action]]
 name = "get_updates"
