@@ -1186,12 +1186,11 @@ parameter is Telegram's, by Telegram's name and named-only (`chat_id="-100123456
   the `BusinessConnection` with the `rights` the account granted the bot, and every other call
   needs the one right it names (`can_read_messages`, `can_edit_name`, `can_view_gifts_and_stars`
   and the rest), and a call without it is Telegram's refusal as the error.
-  `read_business_message` marks the message
-  `message_id` of the private chat `chat_id`, an `int`, as read. `delete_business_messages`
-  deletes the `message_ids`, a `list[int]` of one to a hundred messages of one chat.
-  `set_business_account_name` takes a `first_name` and a `last_name`,
-  `set_business_account_username` a `username` and `set_business_account_bio` a `bio`; a
-  `last_name`, `username` or `bio` that is left out or empty is cleared.
+  `read_business_message` marks the message `message_id` of the private chat `chat_id`, an `int`,
+  as read. `delete_business_messages` deletes the `message_ids`, a `list[int]` of one to a
+  hundred messages of one chat. `set_business_account_name` takes a `first_name` and a
+  `last_name`, `set_business_account_username` a `username` and `set_business_account_bio` a
+  `bio`; a `last_name`, `username` or `bio` that is left out or empty is cleared.
   `set_business_account_profile_photo` takes an `InputProfilePhoto` as the bot's own is taken,
   a path uploaded and anything else sent as it is, and `is_public=true` makes it the public
   photo, which stays visible when the account hides its main one;
@@ -1219,9 +1218,8 @@ parameter is Telegram's, by Telegram's name and named-only (`chat_id="-100123456
   are cleared; `delete_story` deletes one, and `repost_story` posts one the bot posted on the
   account of the chat `from_chat_id`, an `int`, as `from_story_id` on this one, for its own
   `active_period`; both accounts must have granted `can_manage_stories`. `edit_story` and
-  `repost_story` give
-  the `Story`, and `delete_story` nothing. A story the account does not hold is
-  `STORY_ID_INVALID`, and a period Telegram does not take is the error.
+  `repost_story` give the `Story`, and `delete_story` nothing. A story the account does not hold
+  is `STORY_ID_INVALID`, and a period Telegram does not take is the error.
 - **`download_file(bot, file_path, to)`** writes the bytes a `File`'s `file_path` names, from
   `get_file`, to the absolute path `to`, whose directory must exist. Telegram hands a bot
   files of up to 20 MB, and refuses a larger one.
@@ -1598,19 +1596,18 @@ the bot holds, with the transactions that moved them and the payments behind the
 each refund names, and whether a subscription is canceled); the gifts a user or a chat owns,
 which share one list for a user and its private chat; the gifts of a business account, which
 a test seeds and which belong to the account described next; and the unique gifts a name
-stands for. It
-answers as Telegram does where Telegram refuses: an invoice in Stars with more than one price
-or a `provider_token` that is not empty, a `subscription_period` without Stars or other than
-30 days, a shipping query answered `ok` with no options or not `ok` with no message, a charge
-it does not hold (`CHARGE_ID_INVALID`) or has refunded (`CHARGE_ALREADY_REFUNDED`), a gift of
-none of the catalogue, a gift to a user and a chat at once, a Premium subscription of none of
-the three pairs, a Star balance too low to pay a gift or a subscription, a gift converted that
-is not regular or transferred that is not unique, a gift of a business account it does not
-hold, and a query answered already or too old. The wire suite calls each of the seventeen
-actions with its required parameters and every optional, holds the body the fake got and the
-value given back (nothing, the `Message`, the `str` link, the `StarAmount`, the
-`StarTransactions`, the `Gifts`, the `OwnedGifts`, the `UniqueGift`) and the state the fake
-holds afterwards, and checks one refusal of each kind.
+stands for. It answers as Telegram does where Telegram refuses: an invoice in Stars with more
+than one price or a `provider_token` that is not empty, a `subscription_period` without Stars or
+other than 30 days, a shipping query answered `ok` with no options or not `ok` with no message,
+a charge it does not hold (`CHARGE_ID_INVALID`) or has refunded (`CHARGE_ALREADY_REFUNDED`), a
+gift of none of the catalogue, a gift to a user and a chat at once, a Premium subscription of
+none of the three pairs, a Star balance too low to pay a gift or a subscription, a gift converted
+that is not regular or transferred that is not unique, a gift of a business account it does not
+hold, and a query answered already or too old. The wire suite calls each of the seventeen actions
+with its required parameters and every optional, holds the body the fake got and the value given
+back (nothing, the `Message`, the `str` link, the `StarAmount`, the `StarTransactions`, the
+`Gifts`, the `OwnedGifts`, the `UniqueGift`) and the state the fake holds afterwards, and
+checks one refusal of each kind.
 
 The fake holds business accounts and stories too, each account under the connection a test
 seeds (the user it is of, the business bot rights granted to the bot and its Stars): the
