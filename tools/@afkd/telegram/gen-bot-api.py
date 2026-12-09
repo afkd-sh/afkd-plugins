@@ -69,11 +69,16 @@ VERSION = "10.5"
 BEGIN = "# @bot-api begin\n"
 END = "# @bot-api end\n"
 
-# The words afkd's lexer reserves, which no declared name may be.
+# The words afkd reserves (`afkd_lang::reserved_words`), which no declared name may be.
 KEYWORDS = {
-    "package", "import", "proc", "if", "else", "for", "in", "return", "break", "continue",
-    "with", "jailed", "parallel", "struct", "enum", "true", "false", "nil", "self", "mut", "ask",
+    "package", "import", "proc", "if", "else", "match", "for", "in", "return", "break",
+    "continue", "with", "jailed", "parallel", "struct", "enum", "true", "false", "nil", "self",
+    "mut", "ask", "test", "agent", "jail", "queue", "unqueue", "service", "sh", "exec", "len",
+    "int", "float", "fail", "inspect", "ok",
 }  # fmt: skip
+# The parameters Telegram names for a reserved word, and the name an action takes them by
+# instead. The binary sends the parameter as Telegram's own.
+RENAMED = {"ok": "is_ok"}
 # The fields Telegram tells kinds apart by, and so the ones a recurring set of words is named
 # for its first type and not for the field alone.
 GENERIC = {"type", "status", "source"}
@@ -951,12 +956,13 @@ def action_lines(m, method):
     ]
     params = []
     for f in method.params:
-        if f.name in KEYWORDS or f.name == "bot" or not lower_snake(f.name):
+        name = RENAMED.get(f.name, f.name)
+        if name in KEYWORDS or name == "bot" or not lower_snake(name):
             raise Fail(f"`{method.name}.{f.name}` cannot be an action parameter")
         ty = afkd_type(m, f.ty, False).rstrip("?")
         out += [
             "  [[action.param]]",
-            f"  name = {toml_str(f.name)}",
+            f"  name = {toml_str(name)}",
             f"  doc = {toml_str(doc_of(f.doc, f.name))}",
             f"  type = {toml_str(ty)}",
             "  named_only = true",
@@ -964,7 +970,9 @@ def action_lines(m, method):
         if not f.optional:
             out.append("  required = true")
         out.append("")
-        param = {"name": f.name, "type": ty}
+        param = {"name": name, "type": ty}
+        if name != f.name:
+            param["wire"] = f.name
         if f.ty[0] == "file":
             param["file"] = "path"
         elif f.ty[0] == "file_or_str":

@@ -9308,9 +9308,10 @@ fn create_invoice_link_gives_the_link() {
     end(plugin, &fake);
 }
 
-/// `answer_shipping_query` answers a shipping query the fake delivered once: `ok` with a list of
-/// `ShippingOption`s, or not `ok` with a message; and refuses an id it did not issue, a second
-/// answer, and an answer without what its `ok` needs.
+/// `answer_shipping_query` answers a shipping query the fake delivered once: `is_ok` with a list
+/// of `ShippingOption`s, or not with a message; and refuses an id it did not issue, a second
+/// answer, and an answer without what its `is_ok` needs. The body it sends names `is_ok` as
+/// Telegram's `ok`.
 #[test]
 fn answer_shipping_query_answers_once_with_options_or_a_message() {
     let fake = FakeTelegram::start();
@@ -9335,7 +9336,7 @@ fn answer_shipping_query_answers_once_with_options_or_a_message() {
         &mut plugin,
         &fake,
         "answer_shipping_query",
-        json!({"shipping_query_id": id, "ok": true,
+        json!({"shipping_query_id": id, "is_ok": true,
                "shipping_options": bound("list[ShippingOption]", options.clone())}),
     );
     assert_eq!(answered, json!({"ok": true}), "{answered}");
@@ -9347,7 +9348,7 @@ fn answer_shipping_query_answers_once_with_options_or_a_message() {
         &mut plugin,
         &fake,
         "answer_shipping_query",
-        json!({"shipping_query_id": second, "ok": false,
+        json!({"shipping_query_id": second, "is_ok": false,
                "error_message": "Sorry, we do not ship there"}),
     );
     assert_eq!(declined, json!({"ok": true}), "{declined}");
@@ -9362,7 +9363,7 @@ fn answer_shipping_query_answers_once_with_options_or_a_message() {
             &mut plugin,
             &fake,
             "answer_shipping_query",
-            json!({"shipping_query_id": query_id, "ok": false, "error_message": "No"}),
+            json!({"shipping_query_id": query_id, "is_ok": false, "error_message": "No"}),
         );
         assert_eq!(
             again,
@@ -9373,16 +9374,16 @@ fn answer_shipping_query_answers_once_with_options_or_a_message() {
     // `ok` needs options and not `ok` needs a message; the query stays unanswered.
     for (args, why) in [
         (
-            json!({"shipping_query_id": third, "ok": true}),
+            json!({"shipping_query_id": third, "is_ok": true}),
             NO_SHIPPING_OPTIONS,
         ),
         (
-            json!({"shipping_query_id": third, "ok": true,
+            json!({"shipping_query_id": third, "is_ok": true,
                    "shipping_options": bound("list[ShippingOption]", json!([]))}),
             NO_SHIPPING_OPTIONS,
         ),
         (
-            json!({"shipping_query_id": third, "ok": false}),
+            json!({"shipping_query_id": third, "is_ok": false}),
             NO_ERROR_MESSAGE,
         ),
     ] {
@@ -9393,8 +9394,8 @@ fn answer_shipping_query_answers_once_with_options_or_a_message() {
     end(plugin, &fake);
 }
 
-/// `answer_pre_checkout_query` answers a pre-checkout query the fake delivered once, `ok` or
-/// not `ok` with a message, and refuses a second answer, an id the fake did not issue, and a
+/// `answer_pre_checkout_query` answers a pre-checkout query the fake delivered once, `is_ok` or
+/// not with a message, and refuses a second answer, an id the fake did not issue, and a
 /// refusal with no message.
 #[test]
 fn answer_pre_checkout_query_answers_once() {
@@ -9409,7 +9410,7 @@ fn answer_pre_checkout_query_answers_once() {
         &mut plugin,
         &fake,
         "answer_pre_checkout_query",
-        json!({"pre_checkout_query_id": "pq-1", "ok": true}),
+        json!({"pre_checkout_query_id": "pq-1", "is_ok": true}),
     );
     assert_eq!(approved, json!({"ok": true}), "{approved}");
     let wanted = json!({"pre_checkout_query_id": "pq-1", "ok": true});
@@ -9420,7 +9421,7 @@ fn answer_pre_checkout_query_answers_once() {
         &mut plugin,
         &fake,
         "answer_pre_checkout_query",
-        json!({"pre_checkout_query_id": "pq-2", "ok": false, "error_message": "Sold out"}),
+        json!({"pre_checkout_query_id": "pq-2", "is_ok": false, "error_message": "Sold out"}),
     );
     assert_eq!(declined, json!({"ok": true}), "{declined}");
     let wanted = json!({"pre_checkout_query_id": "pq-2", "ok": false,
@@ -9433,7 +9434,7 @@ fn answer_pre_checkout_query_answers_once() {
             &mut plugin,
             &fake,
             "answer_pre_checkout_query",
-            json!({"pre_checkout_query_id": query_id, "ok": true}),
+            json!({"pre_checkout_query_id": query_id, "is_ok": true}),
         );
         assert_eq!(
             again,
@@ -9445,7 +9446,7 @@ fn answer_pre_checkout_query_answers_once() {
         &mut plugin,
         &fake,
         "answer_pre_checkout_query",
-        json!({"pre_checkout_query_id": "pq-3", "ok": false}),
+        json!({"pre_checkout_query_id": "pq-3", "is_ok": false}),
     );
     assert_eq!(
         silent,

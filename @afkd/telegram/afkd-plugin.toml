@@ -19351,7 +19351,7 @@ doc = "If you sent an invoice requesting a shipping address and the parameter is
   required = true
 
   [[action.param]]
-  name = "ok"
+  name = "is_ok"
   doc = "Pass True if delivery to the specified address is possible and False if there ar"
   type = "bool"
   named_only = true
@@ -19387,7 +19387,7 @@ doc = "Once the user has confirmed their payment and shipping details, the Bot A
   required = true
 
   [[action.param]]
-  name = "ok"
+  name = "is_ok"
   doc = "Specify True if everything is alright (goods are available, etc.) and the bot is"
   type = "bool"
   named_only = true

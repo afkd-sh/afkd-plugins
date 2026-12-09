@@ -681,8 +681,10 @@ $ python3 -I tools/@afkd/telegram/gen-bot-api.py [--check | --methods]
 The rules, which the generator holds to:
 
 - **Names are Telegram's.** A struct is the type's name and a field the field's, as the
-  Bot API writes them. A field named for one of afkd's keywords, or not lower_snake, fails the
-  generator, naming it.
+  Bot API writes them. A field named for one of afkd's reserved words, or not lower_snake,
+  fails the generator, naming it. So does a method's parameter, but for `ok` of
+  `answer_shipping_query` and `answer_pre_checkout_query`, which an action takes as `is_ok`
+  and sends as Telegram's `ok` (`"wire": "ok"` in `src/bot_api.json`).
 - **Scalars.** `Integer` is `int`, `Float` `float`, `Boolean` and `True` `bool`, `String`
   `str`. `Integer or String` and `InputFile or String` are `str`, and so is a plain
   `InputFile`, which is no struct. `Array of X` is `list[X]`.
@@ -1112,9 +1114,10 @@ its id as a string, or `@channel` for a public channel.
   Stars only. A service that
   lists `Shipping_Query` or `Pre_Checkout_Query` in `allowed_updates` gets each as
   `update.shipping_query` or `update.pre_checkout_query`, and answers it once, by its `id`:
-  `answer_shipping_query` with `ok=true` and its `shipping_options`, a
-  `list[telegram.ShippingOption]`, or `ok=false` and an `error_message`, and
-  `answer_pre_checkout_query` with `ok=true`, or `ok=false` and an `error_message`. Both give
+  `answer_shipping_query` with `is_ok=true` and its `shipping_options`, a
+  `list[telegram.ShippingOption]`, or `is_ok=false` and an `error_message`, and
+  `answer_pre_checkout_query` with `is_ok=true`, or `is_ok=false` and an `error_message`
+  (`is_ok` is Telegram's `ok`, which afkd reserves as a name, and is sent as `ok`). Both give
   nothing; a second answer, or one too late, is Telegram's refusal as the error.
 - **Telegram Stars.** `get_my_star_balance` gives the `StarAmount` the bot holds, and
   `get_star_transactions` the `StarTransactions`, from an `offset` and up to a `limit` of 100.
@@ -1337,7 +1340,7 @@ shop :: service(telegram) {
   on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
     query := update.pre_checkout_query
     if query != nil {
-      match telegram.answer_pre_checkout_query(bot, pre_checkout_query_id=query.id, ok=true) {
+      match telegram.answer_pre_checkout_query(bot, pre_checkout_query_id=query.id, is_ok=true) {
         Ok() => { }
         Err(e) => fail("telegram.answer_pre_checkout_query: #{e.message}")
       }

@@ -2995,7 +2995,7 @@ ops :: service(telegram) {{
       match telegram.answer_shipping_query(
         BOT,
         shipping_query_id="2260918473510284761",
-        ok=true,
+        is_ok=true,
         shipping_options=[
           telegram.ShippingOption{{
             id: "post",
@@ -3007,15 +3007,15 @@ ops :: service(telegram) {{
         Ok() => {{ }}
         Err(e) => fail("telegram.answer_shipping_query: #{{e.message}}")
       }}
-      match telegram.answer_shipping_query(BOT, shipping_query_id="2260918473510284762", ok=false, error_message="We do not ship there") {{
+      match telegram.answer_shipping_query(BOT, shipping_query_id="2260918473510284762", is_ok=false, error_message="We do not ship there") {{
         Ok() => {{ }}
         Err(e) => fail("telegram.answer_shipping_query: #{{e.message}}")
       }}
-      match telegram.answer_pre_checkout_query(BOT, pre_checkout_query_id="pq-1", ok=true) {{
+      match telegram.answer_pre_checkout_query(BOT, pre_checkout_query_id="pq-1", is_ok=true) {{
         Ok() => {{ }}
         Err(e) => fail("telegram.answer_pre_checkout_query: #{{e.message}}")
       }}
-      match telegram.answer_pre_checkout_query(BOT, pre_checkout_query_id="pq-2", ok=false, error_message="Sold out") {{
+      match telegram.answer_pre_checkout_query(BOT, pre_checkout_query_id="pq-2", is_ok=false, error_message="Sold out") {{
         Ok() => {{ }}
         Err(e) => fail("telegram.answer_pre_checkout_query: #{{e.message}}")
       }}

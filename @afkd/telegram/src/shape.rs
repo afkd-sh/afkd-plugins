@@ -78,7 +78,11 @@ pub(crate) enum FileParam {
 /// One parameter of an action, after `bot`.
 #[derive(Debug)]
 pub(crate) struct Param {
+    /// The parameter's name in the manifest, which a call names it by.
     pub(crate) name: String,
+    /// The name Telegram knows it by, which the request body names it by: the same as `name`
+    /// but for a parameter afkd reserves the name of (`ok` is `is_ok`).
+    pub(crate) wire: String,
     pub(crate) ty: Ty,
     /// Set for a parameter that takes a file.
     pub(crate) file: Option<FileParam>,
@@ -245,8 +249,10 @@ fn read_schema(text: &str) -> Result<Schema, String> {
     for (action, def) in object("methods")? {
         let mut params = Vec::new();
         for param in def["params"].as_array().ok_or("a method with no params")? {
+            let name = param["name"].as_str().unwrap_or("").to_string();
             params.push(Param {
-                name: param["name"].as_str().unwrap_or("").to_string(),
+                wire: param["wire"].as_str().unwrap_or(&name).to_string(),
+                name,
                 ty: parse_ty(param["type"].as_str().unwrap_or(""), &schema)?.0,
                 file: match param["file"].as_str() {
                     Some("path") => Some(FileParam::Path),
@@ -1010,6 +1016,19 @@ mod tests {
             Some(Ty::Enum("PollType".into()))
         );
         assert_eq!(param_ty("send_message_draft", "chat_id"), Some(Ty::Int));
+        // A parameter afkd reserves the name of is renamed in the manifest, and sent as
+        // Telegram's own.
+        let wire = |action: &str, param: &str| {
+            schema.methods[action]
+                .params
+                .iter()
+                .find(|p| p.name == param)
+                .map(|p| p.wire.as_str())
+        };
+        assert_eq!(wire("answer_shipping_query", "is_ok"), Some("ok"));
+        assert_eq!(wire("answer_pre_checkout_query", "is_ok"), Some("ok"));
+        assert_eq!(wire("answer_pre_checkout_query", "ok"), None);
+        assert_eq!(wire("send_message", "text"), Some("text"));
         let get = &schema.methods["get_updates"];
         assert_eq!(get.method, "getUpdates");
         assert_eq!(
