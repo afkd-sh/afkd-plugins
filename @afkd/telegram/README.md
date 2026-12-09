@@ -1322,7 +1322,6 @@ A service that answers each pre-checkout query of a purchase, and invoices the u
 for it in Telegram Stars:
 
 ```conf
-import "afkd"
 import "std:int"
 import "@afkd/telegram"
 
@@ -1332,7 +1331,7 @@ shop :: service(telegram) {
   allowed_updates Message, Pre_Checkout_Query
   work_dir        "/srv/acme/widgets"
 
-  on_run proc(run: afkd.Run, bot: telegram.Bot, update: telegram.Update) {
+  on_run proc(run, bot, update) {
     query := update.pre_checkout_query
     if query != nil {
       match telegram.answer_pre_checkout_query(bot, pre_checkout_query_id=query.id, is_ok=true) {
