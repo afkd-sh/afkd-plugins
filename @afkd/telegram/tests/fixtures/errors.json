@@ -85,5 +85,9 @@
   "gift_refunded": {"ok": false, "error_code": 400, "description": "Bad Request: the gift was refunded"},
   "business_right_missing": {"ok": false, "error_code": 400, "description": "Bad Request: the business connection lacks the business bot right this method requires"},
   "story_not_found": {"ok": false, "error_code": 400, "description": "Bad Request: STORY_ID_INVALID"},
-  "active_period_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: active_period must be one of 21600, 43200, 86400 and 172800"}
+  "active_period_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: active_period must be one of 21600, 43200, 86400 and 172800"},
+  "rich_message_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: rich_message must have exactly one of html, markdown and blocks"},
+  "draft_id_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: draft_id must be non-zero"},
+  "game_short_name_invalid": {"ok": false, "error_code": 400, "description": "Bad Request: GAME_SHORT_NAME_INVALID"},
+  "score_not_modified": {"ok": false, "error_code": 400, "description": "Bad Request: BOT_SCORE_NOT_MODIFIED"}
 }

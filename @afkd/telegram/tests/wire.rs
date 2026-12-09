@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use common::fake::{
-    custom_emoji_id, png, recorded, recorded_gifts, recorded_update, FakeTelegram, Webhook, BOT_ID,
-    BUSINESS_RIGHTS, ELSEWHERE, GROUP, PRIVATE, TOKEN,
+    custom_emoji_id, png, recorded, recorded_gifts, recorded_update, FakeTelegram, GameMessage,
+    Webhook, BOT_ID, BUSINESS_RIGHTS, ELSEWHERE, GROUP, PRIVATE, TOKEN,
 };
 use common::{Plugin, TempDir, MAX_LINE};
 
@@ -11201,5 +11201,671 @@ fn delete_story_deletes_a_story_of_the_account() {
     }
     assert_eq!(fake.business_account("bc-2").unwrap().stories.len(), 1);
     assert_connection_and_right_refused(&mut plugin, &fake, "delete_story", args);
+    end(plugin, &fake);
+}
+
+// ---- Rich messages, Telegram Passport and games ---------------------------------------------
+
+/// What Telegram refuses a `rich_message` holding none or more than one of `html`, `markdown`
+/// and `blocks` with.
+const RICH_INVALID: &str = "rich_message must have exactly one of html, markdown and blocks";
+
+/// The `bound` `InputRichMessage` of the `rich` given.
+fn rich(rich: Value) -> Value {
+    bound("InputRichMessage", rich)
+}
+
+/// `send_rich_message` takes every kind of optional: `html` with a media item by path is a form
+/// whose `rich_message` field refers to the part `file0`; `blocks` by file id is a JSON body with
+/// the block types as Telegram's words; the business connection, the topic, the direct messages
+/// topic, the reply, the suggested post, an inline keyboard, the flags, the effect and an
+/// ephemeral reply to a callback query go as Telegram takes them. It gives the
+/// `Message`, which the fake holds beside the `InputRichMessage` it was sent from.
+#[test]
+fn send_rich_message_sends_html_with_media_by_path_and_blocks_by_file_id() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    let dir = TempDir::new("rich-message");
+    let (path, bytes) = upload_png(&dir);
+    fake.seed_file("AgACAgQAAxkDAAIrich", b"the photo");
+    let mut plugin = child();
+    let method = "sendRichMessage";
+    let chat = GROUP.to_string();
+
+    // HTML with its media by path: a form, the file a part the `media` item refers to.
+    let html = "<p>The <b>dashboard</b>: <img id=\"shot\"></p>";
+    let sent_html = act(
+        &mut plugin,
+        &fake,
+        "send_rich_message",
+        json!({
+            "chat_id": chat,
+            "rich_message": rich(json!({
+                "html": html, "is_rtl": false, "skip_entity_detection": true,
+                "media": [{"id": "shot", "media": {"type": "photo", "media": path}}],
+            })),
+            "business_connection_id": "bc-1",
+            "message_thread_id": 7,
+            "direct_messages_topic_id": 9,
+            "disable_notification": true, "protect_content": false,
+            "allow_paid_broadcast": true, "message_effect_id": "5104841245755180586",
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "suggested_post_parameters": bound(
+                "SuggestedPostParameters", json!({"send_date": 1794300000})),
+            "reply_markup": bound("ReplyMarkup", json!({"inline_keyboard": [[
+                {"text": "Open", "url": "https://example.com/log"},
+            ]]})),
+        }),
+    );
+    assert_eq!(sent_html["ok"], true, "{sent_html}");
+    let call = fake.calls(method).pop().unwrap();
+    assert_eq!(call.content_type, "multipart/form-data");
+    for (name, value) in [
+        ("chat_id", chat.as_str()),
+        ("business_connection_id", "bc-1"),
+        ("message_thread_id", "7"),
+        ("direct_messages_topic_id", "9"),
+        ("disable_notification", "true"),
+        ("protect_content", "false"),
+        ("allow_paid_broadcast", "true"),
+        ("message_effect_id", "5104841245755180586"),
+    ] {
+        assert_eq!(call.params[name], value, "{name}");
+    }
+    let uploaded = json!({"html": html, "is_rtl": false, "skip_entity_detection": true,
+                          "media": [{"id": "shot",
+                                     "media": {"type": "photo", "media": "attach://file0"}}]});
+    assert_eq!(json_field(&fake, method, "rich_message"), uploaded);
+    assert_eq!(
+        json_field(&fake, method, "reply_parameters"),
+        json!({"message_id": 4711})
+    );
+    assert_eq!(
+        json_field(&fake, method, "suggested_post_parameters"),
+        json!({"send_date": 1794300000})
+    );
+    assert_eq!(
+        json_field(&fake, method, "reply_markup"),
+        json!({"inline_keyboard": [[{"text": "Open", "url": "https://example.com/log"}]]})
+    );
+    assert_eq!(parts(&fake, method), [("file0".to_string(), bytes)]);
+    let message = &sent_html["value"];
+    assert_typed("Message", message);
+    assert_eq!(message["chat"]["id"], GROUP);
+    assert_eq!(message["reply_to_message"]["message_id"], 4711);
+    assert_eq!(
+        message["reply_markup"]["inline_keyboard"][0][0]["url"],
+        "https://example.com/log"
+    );
+    // A `RichText` Telegram writes as a plain string has no afkd value: it reads as `Unknown`.
+    let block = &message["rich_message"]["blocks"][0];
+    assert_eq!(block["type"], "Paragraph");
+    assert_eq!(block["text"]["type"], "Unknown");
+    let id = message["message_id"].as_i64().unwrap();
+    assert_eq!(fake.message(GROUP, id).unwrap()["chat"]["id"], GROUP);
+    assert_eq!(fake.rich_input(GROUP, id), Some(uploaded));
+
+    // Blocks with no text, a photo by file id: a JSON body with the block types as words.
+    let blocks = act(
+        &mut plugin,
+        &fake,
+        "send_rich_message",
+        json!({
+            "chat_id": chat,
+            "rich_message": rich(json!({"blocks": [
+                {"type": "Divider"},
+                {"type": "Photo",
+                 "photo": {"type": "Photo", "media": "AgACAgQAAxkDAAIrich"}},
+            ]})),
+            "reply_markup": bound("ReplyMarkup", json!({"inline_keyboard": [[
+                {"text": "Ok", "callback_data": "ok"},
+            ]]})),
+        }),
+    );
+    assert_eq!(blocks["ok"], true, "{blocks}");
+    let call = fake.calls(method).pop().unwrap();
+    assert_eq!(call.content_type, "application/json");
+    assert!(call.files.is_empty());
+    let wanted = json!({"blocks": [
+        {"type": "divider"},
+        {"type": "photo", "photo": {"type": "photo", "media": "AgACAgQAAxkDAAIrich"}},
+    ]});
+    assert_eq!(
+        sent(&fake, method),
+        json!({"chat_id": chat, "rich_message": wanted,
+               "reply_markup": {"inline_keyboard": [[{"text": "Ok", "callback_data": "ok"}]]}})
+    );
+    assert_typed("Message", &blocks["value"]);
+    let id = blocks["value"]["message_id"].as_i64().unwrap();
+    assert_eq!(fake.rich_input(GROUP, id), Some(wanted));
+
+    // An ephemeral reply to the press of its button names no chat: the query does.
+    let query = fake.press(GROUP, id, PRIVATE, "ok");
+    let ephemeral = act(
+        &mut plugin,
+        &fake,
+        "send_rich_message",
+        json!({
+            "rich_message": rich(json!({"markdown": "only for *Anna*"})),
+            "ephemeral_message_parameters": bound(
+                "EphemeralMessageParameters", json!({"callback_query_id": query})),
+        }),
+    );
+    assert_eq!(ephemeral["ok"], true, "{ephemeral}");
+    assert_eq!(
+        sent(&fake, method),
+        json!({"rich_message": {"markdown": "only for *Anna*"},
+               "ephemeral_message_parameters": {"callback_query_id": query}})
+    );
+    assert_typed("Message", &ephemeral["value"]);
+    assert_eq!(ephemeral["value"]["message_id"], 0);
+    assert_eq!(ephemeral["value"]["receiver_user"]["id"], PRIVATE);
+    let eid = ephemeral["value"]["ephemeral_message_id"].as_i64().unwrap();
+    assert_eq!(
+        fake.ephemeral_rich_input(GROUP, PRIVATE, eid),
+        Some(json!({"markdown": "only for *Anna*"}))
+    );
+    assert_eq!(fake.rich_input(GROUP, 0), None);
+
+    // What Telegram refuses: not exactly one of the three, a file it does not hold, a chat it
+    // does not know and a query it never issued.
+    for (args, why) in [
+        (
+            json!({"chat_id": chat, "rich_message": rich(json!({"html": "a", "markdown": "b"}))}),
+            RICH_INVALID,
+        ),
+        (
+            json!({"chat_id": chat, "rich_message": rich(json!({"is_rtl": true}))}),
+            RICH_INVALID,
+        ),
+        (
+            json!({"chat_id": chat, "rich_message": rich(json!({
+                "html": "<img id=\"a\">",
+                "media": [{"id": "a", "media": {"type": "photo", "media": "nothing"}}]}))}),
+            "invalid file_id",
+        ),
+        (
+            json!({"chat_id": "-1009", "rich_message": rich(json!({"html": "a"}))}),
+            "chat not found",
+        ),
+        (
+            json!({"rich_message": rich(json!({"html": "a"})),
+                   "ephemeral_message_parameters": bound(
+                       "EphemeralMessageParameters", json!({"callback_query_id": "never"}))}),
+            QUERY_TOO_OLD,
+        ),
+    ] {
+        assert_eq!(
+            act(&mut plugin, &fake, "send_rich_message", args),
+            refused("send_rich_message", why),
+            "{why}"
+        );
+    }
+    end(plugin, &fake);
+}
+
+/// `send_rich_message_draft` holds a draft of a rich message in an `int` chat, with the topic and
+/// both flags, and gives nothing; Telegram refuses a draft of 0 and a chat it does not know.
+#[test]
+fn send_rich_message_draft_holds_the_draft_and_gives_nothing() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let method = "sendRichMessageDraft";
+
+    let draft = act(
+        &mut plugin,
+        &fake,
+        "send_rich_message_draft",
+        json!({
+            "chat_id": GROUP, "draft_id": 7,
+            "rich_message": rich(json!({"markdown": "Thinking about *this*"})),
+            "message_thread_id": 2, "can_stop": true, "keep_on_stop": true,
+        }),
+    );
+    assert_eq!(draft, json!({"ok": true}));
+    let expected = json!({
+        "chat_id": GROUP, "draft_id": 7,
+        "rich_message": {"markdown": "Thinking about *this*"},
+        "message_thread_id": 2, "can_stop": true, "keep_on_stop": true,
+    });
+    assert_eq!(sent(&fake, method), expected);
+    assert_eq!(
+        fake.calls(method).pop().unwrap().content_type,
+        "application/json"
+    );
+    assert_eq!(fake.draft(GROUP, 7), Some(expected));
+
+    // The same id again, with no flags, replaces it.
+    let again = act(
+        &mut plugin,
+        &fake,
+        "send_rich_message_draft",
+        json!({"chat_id": GROUP, "draft_id": 7,
+               "rich_message": rich(json!({"markdown": "Thinking about *this* and *that*"}))}),
+    );
+    assert_eq!(again, json!({"ok": true}));
+    assert_eq!(
+        fake.draft(GROUP, 7),
+        Some(json!({"chat_id": GROUP, "draft_id": 7,
+                    "rich_message": {"markdown": "Thinking about *this* and *that*"}}))
+    );
+
+    let body = |chat: i64, draft: i64| {
+        json!({"chat_id": chat, "draft_id": draft,
+               "rich_message": rich(json!({"markdown": "x"}))})
+    };
+    assert_eq!(
+        act(
+            &mut plugin,
+            &fake,
+            "send_rich_message_draft",
+            body(GROUP, 0)
+        ),
+        refused("send_rich_message_draft", "draft_id must be non-zero")
+    );
+    assert_eq!(
+        act(&mut plugin, &fake, "send_rich_message_draft", body(-1, 3)),
+        refused("send_rich_message_draft", "chat not found")
+    );
+    assert_eq!(fake.draft(GROUP, 0), None);
+    end(plugin, &fake);
+}
+
+/// `set_passport_data_errors` takes a list of `PassportElementError` of all nine kinds of
+/// `PassportElementErrorSource`, each with its `source` as Telegram's word and the hash fields its
+/// kind takes, and gives nothing; the fake holds them for the user, and a user the bot has not
+/// met is Telegram's refusal.
+#[test]
+fn set_passport_data_errors_takes_every_kind_of_error_and_gives_nothing() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let errors = json!([
+        {"source": "Data", "type": "passport", "field_name": "birth_date",
+         "data_hash": "Zm9v", "message": "The date looks wrong"},
+        {"source": "Front_Side", "type": "driver_license", "file_hash": "YmFy",
+         "message": "The scan is blurry"},
+        {"source": "Files", "type": "utility_bill", "file_hashes": ["YQ==", "Yg=="],
+         "message": "A page is missing"},
+        {"source": "Unspecified", "type": "address", "element_hash": "YmF6",
+         "message": "Check it again"},
+        {"source": "Reverse_Side", "type": "identity_card", "file_hash": "cXV4",
+         "message": "The back is cut off"},
+        {"source": "Selfie", "type": "passport", "file_hash": "cXV1eA==",
+         "message": "The face is covered"},
+        {"source": "File", "type": "rental_agreement", "file_hash": "Y29yZ2U=",
+         "message": "The file does not open"},
+        {"source": "Translation_File", "type": "driver_license", "file_hash": "Z3JhdWx0",
+         "message": "The translation is unsigned"},
+        {"source": "Translation_Files", "type": "bank_statement",
+         "file_hashes": ["Z2FycGx5", "d2FsZG8="],
+         "message": "A translated page is missing"},
+    ]);
+    let args = json!({"user_id": PRIVATE,
+                      "errors": bound("list[PassportElementError]", errors)});
+
+    let set = act(&mut plugin, &fake, "set_passport_data_errors", args.clone());
+    assert_eq!(set, json!({"ok": true}));
+    let expected = json!([
+        {"source": "data", "type": "passport", "field_name": "birth_date",
+         "data_hash": "Zm9v", "message": "The date looks wrong"},
+        {"source": "front_side", "type": "driver_license", "file_hash": "YmFy",
+         "message": "The scan is blurry"},
+        {"source": "files", "type": "utility_bill", "file_hashes": ["YQ==", "Yg=="],
+         "message": "A page is missing"},
+        {"source": "unspecified", "type": "address", "element_hash": "YmF6",
+         "message": "Check it again"},
+        {"source": "reverse_side", "type": "identity_card", "file_hash": "cXV4",
+         "message": "The back is cut off"},
+        {"source": "selfie", "type": "passport", "file_hash": "cXV1eA==",
+         "message": "The face is covered"},
+        {"source": "file", "type": "rental_agreement", "file_hash": "Y29yZ2U=",
+         "message": "The file does not open"},
+        {"source": "translation_file", "type": "driver_license", "file_hash": "Z3JhdWx0",
+         "message": "The translation is unsigned"},
+        {"source": "translation_files", "type": "bank_statement",
+         "file_hashes": ["Z2FycGx5", "d2FsZG8="],
+         "message": "A translated page is missing"},
+    ]);
+    assert_eq!(
+        sent(&fake, "setPassportDataErrors"),
+        json!({"user_id": PRIVATE, "errors": expected})
+    );
+    assert_eq!(
+        fake.passport_errors(PRIVATE),
+        expected.as_array().unwrap().clone()
+    );
+
+    // An empty list clears them.
+    let cleared = act(
+        &mut plugin,
+        &fake,
+        "set_passport_data_errors",
+        json!({"user_id": PRIVATE, "errors": []}),
+    );
+    assert_eq!(cleared, json!({"ok": true}));
+    assert!(fake.passport_errors(PRIVATE).is_empty());
+
+    let stranger = with(args, json!({"user_id": 5}));
+    assert_eq!(
+        act(&mut plugin, &fake, "set_passport_data_errors", stranger),
+        refused("set_passport_data_errors", "user not found")
+    );
+    assert!(fake.passport_errors(5).is_empty());
+    end(plugin, &fake);
+}
+
+/// A game seeded as `lumberjack`, and the game message sent into the group: its id.
+fn sent_game(plugin: &mut Plugin, fake: &FakeTelegram) -> i64 {
+    fake.seed_game("lumberjack");
+    let game = act(
+        plugin,
+        fake,
+        "send_game",
+        json!({"chat_id": GROUP.to_string(), "game_short_name": "lumberjack"}),
+    );
+    assert_eq!(game["ok"], true, "{game}");
+    game["value"]["message_id"].as_i64().unwrap()
+}
+
+/// `send_game` takes every kind of optional: a business connection, the topic, the flags, the
+/// reply and an inline keyboard whose first button launches the game with `callback_game`. It
+/// gives the `Message` holding the `Game`; an unknown game, a keyboard that does not launch it and
+/// an unknown chat are Telegram's refusals.
+#[test]
+fn send_game_sends_a_seeded_game_with_every_kind_of_optional() {
+    let fake = FakeTelegram::start();
+    deliver(&fake, GROUP, 4711);
+    fake.seed_game("lumberjack");
+    let mut plugin = child();
+    let method = "sendGame";
+    let chat = GROUP.to_string();
+    let launch = |extra: Value| {
+        bound(
+            "InlineKeyboardMarkup",
+            json!({"inline_keyboard": [[extra, {"text": "Rules", "url": "https://example.com/rules"}]]}),
+        )
+    };
+
+    let game = act(
+        &mut plugin,
+        &fake,
+        "send_game",
+        json!({
+            "chat_id": chat, "game_short_name": "lumberjack",
+            "business_connection_id": "bc-1", "message_thread_id": 7,
+            "disable_notification": true, "protect_content": false,
+            "allow_paid_broadcast": true, "message_effect_id": "5104841245755180586",
+            "reply_parameters": bound("ReplyParameters", json!({"message_id": 4711})),
+            "reply_markup": launch(json!({"text": "Play", "callback_game": true})),
+        }),
+    );
+    assert_eq!(game["ok"], true, "{game}");
+    assert_eq!(
+        sent(&fake, method),
+        json!({
+            "chat_id": chat, "game_short_name": "lumberjack",
+            "business_connection_id": "bc-1", "message_thread_id": 7,
+            "disable_notification": true, "protect_content": false,
+            "allow_paid_broadcast": true, "message_effect_id": "5104841245755180586",
+            "reply_parameters": {"message_id": 4711},
+            "reply_markup": {"inline_keyboard": [[
+                {"text": "Play", "callback_game": {}},
+                {"text": "Rules", "url": "https://example.com/rules"},
+            ]]},
+        })
+    );
+    let message = &game["value"];
+    assert_typed("Message", message);
+    assert_eq!(message["game"]["title"], "Lumberjack");
+    assert_eq!(message["game"]["photo"].as_array().map(Vec::len), Some(2));
+    assert_eq!(message["reply_to_message"]["message_id"], 4711);
+    assert_eq!(
+        message["reply_markup"]["inline_keyboard"][0][0]["callback_game"],
+        true
+    );
+    let id = message["message_id"].as_i64().unwrap();
+    assert_eq!(
+        fake.message(GROUP, id).unwrap()["game"]["title"],
+        "Lumberjack"
+    );
+
+    let plain = json!({"chat_id": chat, "game_short_name": "lumberjack"});
+    for (args, why) in [
+        (
+            with(plain.clone(), json!({"game_short_name": "chess"})),
+            "GAME_SHORT_NAME_INVALID",
+        ),
+        (
+            with(
+                plain.clone(),
+                json!({"reply_markup": launch(json!({"text": "Play", "url": "https://example.com"}))}),
+            ),
+            "BUTTON_TYPE_INVALID",
+        ),
+        (with(plain, json!({"chat_id": "-1009"})), "chat not found"),
+    ] {
+        assert_eq!(
+            act(&mut plugin, &fake, "send_game", args),
+            refused("send_game", why),
+            "{why}"
+        );
+    }
+    end(plugin, &fake);
+}
+
+/// `set_game_score` sets a score by chat and message, with `force` and `disable_edit_message`,
+/// and gives the game `Message` (with the scoreboard in its text unless the edit is disabled); by
+/// `inline_message_id` it gives nil. A score that does not beat the user's own is Telegram's
+/// refusal unless forced.
+#[test]
+fn set_game_score_sets_a_score_by_message_or_inline_message() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let id = sent_game(&mut plugin, &fake);
+    let game = GameMessage::Held(GROUP, id);
+    let by_message = json!({"user_id": PRIVATE, "chat_id": GROUP, "message_id": id});
+
+    // Forced and with the message left alone: the message as it was.
+    let quiet = act(
+        &mut plugin,
+        &fake,
+        "set_game_score",
+        with(
+            by_message.clone(),
+            json!({"score": 100, "force": true, "disable_edit_message": true}),
+        ),
+    );
+    assert_eq!(quiet["ok"], true, "{quiet}");
+    assert_eq!(
+        sent(&fake, "setGameScore"),
+        json!({"user_id": PRIVATE, "score": 100, "force": true, "disable_edit_message": true,
+               "chat_id": GROUP, "message_id": id})
+    );
+    assert_typed("Message", &quiet["value"]);
+    assert_eq!(quiet["value"]["message_id"], id);
+    assert_eq!(quiet["value"]["game"]["text"], Value::Null);
+    assert_eq!(fake.game_scores(&game), [(PRIVATE, 100)]);
+
+    // A better score edits the message to show the scoreboard.
+    let better = act(
+        &mut plugin,
+        &fake,
+        "set_game_score",
+        with(by_message.clone(), json!({"score": 120})),
+    );
+    assert_eq!(better["ok"], true, "{better}");
+    assert_eq!(
+        sent(&fake, "setGameScore"),
+        json!({"user_id": PRIVATE, "score": 120, "chat_id": GROUP, "message_id": id})
+    );
+    assert_typed("Message", &better["value"]);
+    assert_eq!(better["value"]["game"]["text"], "1. Anna - 120");
+    assert_eq!(
+        fake.message(GROUP, id).unwrap()["game"]["text"],
+        "1. Anna - 120"
+    );
+    assert_eq!(fake.game_scores(&game), [(PRIVATE, 120)]);
+
+    // Not greater is refused, and `force` lets a score decrease.
+    for score in [120, 80] {
+        assert_eq!(
+            act(
+                &mut plugin,
+                &fake,
+                "set_game_score",
+                with(by_message.clone(), json!({"score": score}))
+            ),
+            refused("set_game_score", "BOT_SCORE_NOT_MODIFIED"),
+            "{score}"
+        );
+    }
+    let forced = act(
+        &mut plugin,
+        &fake,
+        "set_game_score",
+        with(by_message.clone(), json!({"score": 80, "force": true})),
+    );
+    assert_eq!(forced["ok"], true, "{forced}");
+    assert_eq!(fake.game_scores(&game), [(PRIVATE, 80)]);
+
+    // By inline message: nil, and a table of its own.
+    let inline = act(
+        &mut plugin,
+        &fake,
+        "set_game_score",
+        json!({"user_id": PRIVATE, "score": 10, "force": true, "disable_edit_message": false,
+               "inline_message_id": INLINE}),
+    );
+    assert_eq!(inline, json!({"ok": true, "value": null}));
+    assert_eq!(
+        sent(&fake, "setGameScore"),
+        json!({"user_id": PRIVATE, "score": 10, "force": true, "disable_edit_message": false,
+               "inline_message_id": INLINE})
+    );
+    assert_eq!(
+        fake.game_scores(&GameMessage::Inline(INLINE.into())),
+        [(PRIVATE, 10)]
+    );
+    assert_eq!(fake.game_scores(&game), [(PRIVATE, 80)]);
+
+    // A message the bot holds no game in, and a user it has not met.
+    let missing = with(by_message.clone(), json!({"score": 5, "message_id": 999}));
+    assert_eq!(
+        act(&mut plugin, &fake, "set_game_score", missing),
+        refused("set_game_score", "message to edit not found")
+    );
+    let stranger = with(by_message, json!({"score": 5, "user_id": 5}));
+    assert_eq!(
+        act(&mut plugin, &fake, "set_game_score", stranger),
+        refused("set_game_score", "user not found")
+    );
+    end(plugin, &fake);
+}
+
+/// `get_game_high_scores` names the message by chat and message or by `inline_message_id`, and
+/// gives the `GameHighScore`s of the user, two neighbours on each side and the top three, each
+/// with its position.
+#[test]
+fn get_game_high_scores_reads_a_table_by_message_or_inline_message() {
+    let fake = FakeTelegram::start();
+    let mut plugin = child();
+    let id = sent_game(&mut plugin, &fake);
+    let game = GameMessage::Held(GROUP, id);
+    for (n, user) in (1001..=1008).enumerate() {
+        fake.seed_game_score(&game, user, 800 - 100 * n as i64);
+    }
+    let positions = |reply: &Value| -> Vec<(i64, i64)> {
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert_typed("list[GameHighScore]", &reply["value"]);
+        reply["value"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    row["position"].as_i64().unwrap(),
+                    row["user"]["id"].as_i64().unwrap(),
+                )
+            })
+            .collect()
+    };
+
+    let middle = act(
+        &mut plugin,
+        &fake,
+        "get_game_high_scores",
+        json!({"user_id": 1005, "chat_id": GROUP, "message_id": id}),
+    );
+    assert_eq!(
+        sent(&fake, "getGameHighScores"),
+        json!({"user_id": 1005, "chat_id": GROUP, "message_id": id})
+    );
+    assert_eq!(
+        positions(&middle),
+        [
+            (1, 1001),
+            (2, 1002),
+            (3, 1003),
+            (4, 1004),
+            (5, 1005),
+            (6, 1006),
+            (7, 1007)
+        ]
+    );
+    assert_eq!(middle["value"][4]["score"], 400);
+    let last = act(
+        &mut plugin,
+        &fake,
+        "get_game_high_scores",
+        json!({"user_id": 1008, "chat_id": GROUP, "message_id": id}),
+    );
+    assert_eq!(
+        positions(&last),
+        [
+            (1, 1001),
+            (2, 1002),
+            (3, 1003),
+            (6, 1006),
+            (7, 1007),
+            (8, 1008)
+        ]
+    );
+
+    // By inline message, which holds a table of its own.
+    let table = GameMessage::Inline(INLINE.into());
+    fake.seed_game_score(&table, PRIVATE, 30);
+    fake.seed_game_score(&table, 1001, 20);
+    let inline = act(
+        &mut plugin,
+        &fake,
+        "get_game_high_scores",
+        json!({"user_id": PRIVATE, "inline_message_id": INLINE}),
+    );
+    assert_eq!(
+        sent(&fake, "getGameHighScores"),
+        json!({"user_id": PRIVATE, "inline_message_id": INLINE})
+    );
+    assert_eq!(positions(&inline), [(1, PRIVATE), (2, 1001)]);
+    assert_eq!(inline["value"][0]["score"], 30);
+
+    // A message the bot holds no game in, and a user it has not met.
+    assert_eq!(
+        act(
+            &mut plugin,
+            &fake,
+            "get_game_high_scores",
+            json!({"user_id": PRIVATE, "chat_id": GROUP, "message_id": 999}),
+        ),
+        refused("get_game_high_scores", "message to edit not found")
+    );
+    assert_eq!(
+        act(
+            &mut plugin,
+            &fake,
+            "get_game_high_scores",
+            json!({"user_id": 5, "inline_message_id": INLINE}),
+        ),
+        refused("get_game_high_scores", "user not found")
+    );
     end(plugin, &fake);
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# send_file.py — send a file to the run's Telegram chat.
+# send_document.py — send a file to the run's Telegram chat.
 #
 # It sends the file at its one argument, its bytes as they are under its own name, to the
 # chat the run works in, or to --chat-id, through the Bot API's `sendDocument` and its kin, as a
@@ -64,9 +64,10 @@ def main():
     if args.caption:
         fields.append(("caption", args.caption))
     name = os.path.basename(args.path)
-    message = telegram.upload("send_file", METHODS[args.kind], fields, args.kind, name, content)
-    sent = telegram.sent_id("send_file", message)
-    print(f"send_file.py: sent message {sent} to chat {chat}")
+    stage = "send_document"
+    message = telegram.upload(stage, METHODS[args.kind], fields, args.kind, name, content)
+    sent = telegram.sent_id(stage, message)
+    print(f"send_document.py: sent message {sent} to chat {chat}")
 
 
 if __name__ == "__main__":

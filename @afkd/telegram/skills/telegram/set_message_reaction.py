@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# react.py — set the bot's reaction to the message the run works.
+# set_message_reaction.py — set the bot's reaction to the message the run works.
 #
 # It sets the bot's reaction (`setMessageReaction`) to the message the run was handed, or
 # to --message, to its one argument, one of Telegram's reaction emoji (👍 👌 👀
@@ -28,14 +28,16 @@ def main():
     message = telegram.message_ref(args)
     reaction = [{"type": "emoji", "emoji": args.emoji}] if args.emoji else []
     telegram.call(
-        "react",
+        "set_message_reaction",
         "setMessageReaction",
         {"chat_id": telegram.chat_id(chat), "message_id": message, "reaction": reaction},
     )
     if args.emoji:
-        print(f"react.py: reacted {args.emoji} to message {message} in chat {chat}")
+        print(f"set_message_reaction.py: reacted {args.emoji} to message {message} in chat {chat}")
     else:
-        print(f"react.py: took the reaction off message {message} in chat {chat}")
+        print(
+            f"set_message_reaction.py: took the reaction off message {message} in chat {chat}"
+        )
 
 
 if __name__ == "__main__":

@@ -866,5 +866,49 @@
     "ok": true,
     "result": {"chat": {"id": 111111111, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "type": "private"}, "id": 7}
   },
-  "deleteStory": {"ok": true, "result": true}
+  "deleteStory": {"ok": true, "result": true},
+  "sendRichMessage": {
+    "ok": true,
+    "result": {
+      "message_id": 4741,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794219100,
+      "rich_message": {
+        "blocks": [
+          {"type": "paragraph", "text": "Deploy finished: all 12 checks passed."}
+        ]
+      }
+    }
+  },
+  "sendRichMessageDraft": {"ok": true, "result": true},
+  "setPassportDataErrors": {"ok": true, "result": true},
+  "sendGame": {
+    "ok": true,
+    "result": {
+      "message_id": 4742,
+      "from": {"id": 7712345678, "is_bot": true, "first_name": "afkd", "username": "afkd_drift_bot"},
+      "chat": {"id": -1001234567890, "title": "Drift 🚀", "type": "supergroup"},
+      "date": 1794219110,
+      "game": {
+        "title": "Lumberjack",
+        "description": "Chop the tree, dodge the branches.",
+        "photo": [
+          {"file_id": "AgACAgQAAxkDAAISbWcvLumber_s", "file_unique_id": "AQADl1YxG5", "file_size": 1031, "width": 90, "height": 60},
+          {"file_id": "AgACAgQAAxkDAAISbWcvLumber_x", "file_unique_id": "AQADl1YxG6", "file_size": 48120, "width": 640, "height": 427}
+        ]
+      },
+      "reply_markup": {"inline_keyboard": [[{"text": "Play Lumberjack", "callback_game": {}}]]}
+    }
+  },
+  "getGameHighScores": {
+    "ok": true,
+    "result": [
+      {
+        "position": 1,
+        "user": {"id": 111111111, "is_bot": false, "first_name": "Anna", "last_name": "Lindqvist", "username": "annal", "language_code": "sv"},
+        "score": 120
+      }
+    ]
+  }
 }

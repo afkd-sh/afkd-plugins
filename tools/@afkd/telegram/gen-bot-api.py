@@ -7,8 +7,7 @@ https://core.telegram.org/bots/api of the plugin's version is kept at
 
 * between `# @bot-api begin` and `# @bot-api end` in `@afkd/telegram/afkd-plugin.toml`: every
   enum and struct the page's types, kinds and methods give, `telegram.Bot`, an `[[action]]`
-  for every method of the page that `bot-api/bot-api-pending.txt` does not list, and the
-  `Update` handle a `service(telegram)` claims;
+  for every method of the page, and the `Update` handle a `service(telegram)` claims;
 * `@afkd/telegram/src/bot_api.json`, the schema the plugin's binary shapes and unshapes
   Telegram's JSON with: each struct's fields with their afkd types (a field-less one marked),
   each enum's Telegram word for every member, and each action's Telegram method, parameters
@@ -24,8 +23,7 @@ root, with the standard library alone:
 
 `--check` writes nothing and fails if either output would change, which is what the plugin's
 `bot-api-complete` test runs against the kept page. `--methods` prints the page's methods, one
-to a line, in the page's order: `bot-api-pending.txt` is that list less the methods the plugin
-calls, and the same test holds it so.
+to a line, in the page's order.
 
 The rules, which the plugin's README writes out; `tests/bot-api-complete.rs` reads the page by
 a scan of its own and holds the generator's types to it:
@@ -64,7 +62,6 @@ PLUGIN = ROOT / "@afkd" / "telegram"
 PAGE = PLUGIN / "bot-api" / "bot-api-10.5.html"
 MANIFEST = PLUGIN / "afkd-plugin.toml"
 SCHEMA = PLUGIN / "src" / "bot_api.json"
-PENDING = PLUGIN / "bot-api" / "bot-api-pending.txt"
 VERSION = "10.5"
 BEGIN = "# @bot-api begin\n"
 END = "# @bot-api end\n"
@@ -877,19 +874,6 @@ def returns_of(m, method):
     return name + "?" if true else name
 
 
-def read_pending(page):
-    """The methods `bot-api-pending.txt` lists, in its order: the ones no action is written for."""
-    pending = [
-        line.strip()
-        for line in PENDING.read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
-    for name in pending:
-        if name not in page.methods:
-            raise Fail(f"{PENDING.relative_to(ROOT)} lists `{name}`, which the page has no method of")
-    return pending
-
-
 def snake(method):
     """`sendMessage` as `send_message`."""
     return re.sub(r"(?<=.)([A-Z])", lambda c: "_" + c.group(1), method).lower()
@@ -981,7 +965,7 @@ def action_lines(m, method):
     return out, {"method": method.name, "params": params, "returns": returns}
 
 
-def write_outputs(m, pending):
+def write_outputs(m):
     """The manifest's generated block, and the schema's text."""
     out = [
         BEGIN.rstrip("\n"),
@@ -1014,14 +998,11 @@ def write_outputs(m, pending):
     for name, fields in m.structs.items():
         out += struct_lines(m, name, fields)
     out += [
-        "# The Bot API's own methods, one action each, named in lower_snake: every one the page",
-        "# has but the ones `bot-api-pending.txt` still lists.",
+        "# The Bot API's own methods, one action each, named in lower_snake: every one the page has.",
         "",
     ]
     schema_methods = {}
     for method in m.page.methods.values():
-        if method.name in pending:
-            continue
         lines, entry = action_lines(m, method)
         out += lines
         schema_methods[snake(method.name)] = entry
@@ -1098,7 +1079,7 @@ def main(argv):
         print("\n".join(page.methods))
         return 0
     m = build(page)
-    block, schema = write_outputs(m, read_pending(page))
+    block, schema = write_outputs(m)
     manifest = MANIFEST.read_text(encoding="utf-8")
     spliced = splice(manifest, block)
     if "--check" in argv:

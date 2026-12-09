@@ -888,9 +888,11 @@ mod tests {
     #[test]
     fn the_methods_read_whole() {
         let schema = schema().unwrap();
-        assert_eq!(schema.methods.len(), 188);
+        assert_eq!(schema.methods.len(), 194);
         let returns = |action: &str| schema.methods[action].returns.as_ref().map(|r| &r.ty);
         for (action, ty) in [
+            ("send_rich_message", "Message"),
+            ("send_game", "Message"),
             ("send_invoice", "Message"),
             ("get_my_star_balance", "StarAmount"),
             ("get_star_transactions", "StarTransactions"),
@@ -918,6 +920,25 @@ mod tests {
             Some(&Ty::List(Box::new(Ty::Struct("Sticker".into()))))
         );
         assert_eq!(returns("create_invoice_link"), Some(&Ty::Str));
+        // Rich messages, Passport and games: the scores are a list, the score set is optional,
+        // and the draft and the Passport errors give nothing.
+        assert_eq!(
+            returns("get_game_high_scores"),
+            Some(&Ty::List(Box::new(Ty::Struct("GameHighScore".into()))))
+        );
+        assert_eq!(
+            returns("set_game_score"),
+            Some(&Ty::Struct("Message".into()))
+        );
+        assert_eq!(
+            schema.methods["set_game_score"]
+                .returns
+                .as_ref()
+                .map(|r| r.optional),
+            Some(true)
+        );
+        assert_eq!(returns("send_rich_message_draft"), None);
+        assert_eq!(returns("set_passport_data_errors"), None);
         for action in [
             "answer_shipping_query",
             "answer_pre_checkout_query",
@@ -1033,6 +1054,12 @@ mod tests {
             Some(Ty::Enum("PollType".into()))
         );
         assert_eq!(param_ty("send_message_draft", "chat_id"), Some(Ty::Int));
+        assert_eq!(
+            param_ty("send_rich_message_draft", "chat_id"),
+            Some(Ty::Int)
+        );
+        assert_eq!(param_ty("set_game_score", "chat_id"), Some(Ty::Int));
+        assert_eq!(param_ty("get_game_high_scores", "chat_id"), Some(Ty::Int));
         // Telegram writes Integer for these two chat ids, so they are ints, not strs.
         assert_eq!(param_ty("read_business_message", "chat_id"), Some(Ty::Int));
         assert_eq!(param_ty("repost_story", "from_chat_id"), Some(Ty::Int));

@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-# fetch_file.py — download a file a message carries.
+# get_file.py — download a file a message carries.
 #
 # It writes (`getFile`, then the download, as the plugin's `download_file` does) the file of the
-# Telegram file id that is its first argument, one the run's brief lists, to the path that is its second,
-# whose directory must exist, through a temp file renamed into place, and prints the path
-# written. Telegram hands a bot files of up to 20 MB and refuses a larger one, which it passes
-# on. It reads TELEGRAM_BOT_TOKEN and TELEGRAM_API_URL, and exits 1 naming any failure.
+# Telegram file id that is its first argument, one the run's brief lists, to the path that is
+# its second, whose directory must exist, through a temp file renamed into place, and prints
+# the path written. Telegram hands a bot files of up to 20 MB and refuses a larger one, which
+# it passes on. It reads TELEGRAM_BOT_TOKEN and TELEGRAM_API_URL, and exits 1 naming any
+# failure.
 
 import argparse
 import os
@@ -26,11 +27,11 @@ def main():
     if not os.path.isdir(directory):
         telegram.die(f"the directory of {args.to} does not exist")
 
-    info = telegram.call("fetch_file", "getFile", {"file_id": args.file})
+    info = telegram.call("get_file", "getFile", {"file_id": args.file})
     path = info.get("file_path") if isinstance(info, dict) else None
     if not path:
-        raise telegram.TelegramError("Telegram gave no path to fetch the file from", "fetch_file")
-    data = telegram.download("fetch_file", path)
+        raise telegram.TelegramError("Telegram gave no path to fetch the file from", "get_file")
+    data = telegram.download("get_file", path)
     temp = f"{args.to}.part"
     try:
         with open(temp, "wb") as handle:
