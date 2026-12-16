@@ -1294,8 +1294,10 @@ impl TrelloUnits {
     /// - `env`: the credentials and the card id the skill reads;
     /// - `files`: the brief, unframed — afkd frames `task/README.md` itself — with each link
     ///   to a file in `fetched` written as its name, and the files no text links listed at
-    ///   its end ([`brief_with_files`]); then each of those files, which afkd copies in from
-    ///   where [`fetch_files`](Self::fetch_files) wrote it.
+    ///   its end ([`brief_with_files`]), and [`BRIEF_NOTE`] after that when the claim wrote
+    ///   the card's files; then each of those files, which afkd copies in from where
+    ///   [`fetch_files`](Self::fetch_files) wrote it; and last the card's own description
+    ///   and comments, as `task/description.md` and `task/comments.json`.
     pub(crate) fn wire_unit(&self, unit: &Unit, fetched: &[FetchedFile]) -> WireUnit {
         let card_files = match (&unit.fields.description_file, &unit.fields.comments_file) {
             (Some(description), Some(comments)) => Some((description, comments)),
