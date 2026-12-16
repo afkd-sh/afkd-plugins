@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 # create_card.py — `trello.create_card`: a card filed in a list.
 #
-# It files a card NAME in the list LIST of the board, at the bottom of it unless --at top, and
-# prints the card as its `trello.Card` handle, read back. The list, each label and each member
+# It files a card NAME in the list LIST of the board, at the bottom of it unless --at top, or
+# right below the card --after, an id or a short link, of that list (--at and --after exit 2
+# together; a card not in the list exits 1 and nothing is created), and prints the card as its
+# `trello.Card` handle, read back. The list, each label and each member
 # (`me` included) are named as the board names them, matched exactly, and resolved BEFORE the
 # card is made: a name the board lacks exits 1 naming what it has, one several share lists
 # their ids, and nothing is created. The description is --description, or the text of
@@ -29,7 +31,7 @@ def main():
     parser.add_argument("name", help="the card's name")
     trello.add_board_arg(parser)
     trello.add_description_args(parser)
-    trello.add_place_arg(parser, "the top or the bottom of the list (default bottom)")
+    trello.add_place_args(parser, "the top or the bottom of the list (default bottom)")
     parser.add_argument("--labels", action="append", metavar="NAME", help="a label; repeatable")
     parser.add_argument(
         "--members", action="append", metavar="USERNAME", help='a member or "me"; repeatable'
@@ -59,7 +61,10 @@ def main():
     body = {"idList": list_id, "name": args.name}
     if description is not None:
         body["desc"] = description
-    body["pos"] = args.at or "bottom"
+    if args.after is not None:
+        body["pos"] = trello.pos_after(list_id, args.after)
+    else:
+        body["pos"] = args.at or "bottom"
     if label_ids:
         body["idLabels"] = label_ids
     if member_ids:

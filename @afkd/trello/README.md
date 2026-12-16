@@ -366,9 +366,9 @@ fault on its own slots: `add_label` and `add_member` on a card that carries the 
 member send nothing and answer the card as it is, and `remove_label` and `remove_member`
 against a card that never carried it do the same. A label or a member the board does not have
 is an `.err` naming the ones it has, either way: `add_label` **never creates a label**.
-`update_card` with a `list` or an `at` is positional rather than additive — it re-lists the
-card at the target's `Top` or `Bottom` — so two moves leave the card wherever the last one
-put it.
+`update_card` with a `list`, an `at` or an `after` is positional rather than additive — it
+re-lists the card at the target's `Top` or `Bottom`, or right below the `after` card — so two
+moves leave the card wherever the last one put it.
 
 **Cadence.** The plugin checks the board for work the moment the service starts, then
 `every` after each check that claimed nothing or whose card failed; a card run to a finish
@@ -942,8 +942,8 @@ the reads read it: the handle it answers is `==` to the one `trello.card`, `trel
 
 | Call                                                          | Gives |
 |---------------------------------------------------------------|-------|
-| `trello.create_card(acct, board, list, name, ~description, ~at, ~labels, ~members, ~due)` | the `trello.Card` made |
-| `trello.update_card(acct, card, ~name, ~description, ~list, ~at, ~due, ~due_complete)` | the `trello.Card` as Trello now holds it; `at` places it in its list, the new one or the one it is in; a card moved to another list with no `at` lands at the top |
+| `trello.create_card(acct, board, list, name, ~description, ~at, ~after, ~labels, ~members, ~due)` | the `trello.Card` made |
+| `trello.update_card(acct, card, ~name, ~description, ~list, ~at, ~after, ~due, ~due_complete)` | the `trello.Card` as Trello now holds it; `at` or `after` places it in its list, the new one or the one it is in; a card moved to another list with neither lands at the top |
 | `trello.archive_card(acct, card)`, `trello.unarchive_card(acct, card)` | the `trello.Card`, `archived` set or unset |
 | `trello.delete_card(acct, card)`                              | nil; Trello deletes the card for good, with its comments and attachments |
 | `trello.add_label(acct, card, label)`                         | the `trello.Card` with the board's label named `label` on it; one the card carries already is left, and one the board lacks is an `.err` |
@@ -967,7 +967,8 @@ the reads read it: the handle it answers is `==` to the one `trello.card`, `trel
 | `list`                   | `str`             | a list's name on the card's board (in `create_card`, on `board`) |
 | `name`                   | `str`             | the card's, the checklist's or the item's name |
 | `description`, `body`    | `str`             | markdown, at most 16 384 characters; `""` empties a description |
-| `at`                     | `Top`, `Bottom`   | the place in the list or the checklist; left out, `Bottom` in `create_card` and `create_check_item`, and in `update_card` the place the card has unless it moves list, and then `Top` |
+| `at`                     | `Top`, `Bottom`   | the place in the list or the checklist; left out, `Bottom` in `create_card` and `create_check_item`, and in `update_card` the place the card has unless it moves list, and then `Top`; not with `after` |
+| `after`                  | `str`             | in `create_card` and `update_card`, a card's id or short link: the card lands right below it in the list it is made in or moved to, or last when that card is last; not with `at`, and refused for a card that is not an open card of that list |
 | `items`                  | `list[str]`       | the new checklist's items' names |
 | `done`                   | `bool`            | whether the item is ticked |
 | `label`                  | `str`             | the name of a label on the card's board |

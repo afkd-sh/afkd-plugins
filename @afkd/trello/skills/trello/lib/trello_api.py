@@ -208,6 +208,18 @@ def add_place_arg(parser, help_text="the top or the bottom"):
     parser.add_argument("--at", choices=("top", "bottom"), help=help_text)
 
 
+def add_place_args(parser, help_text):
+    """Give `parser` where a card goes: `--at`, the top or the bottom, or `--after CARD`, right
+    below that card, in one mutually exclusive group, so both together exit 2."""
+    place = parser.add_mutually_exclusive_group()
+    place.add_argument("--at", choices=("top", "bottom"), help=help_text)
+    place.add_argument(
+        "--after",
+        metavar="CARD",
+        help="the id or short link of the card of that list it lands right below",
+    )
+
+
 def add_description_args(parser):
     """Give `parser` the card's description, inline or from a file."""
     text = parser.add_mutually_exclusive_group()
@@ -470,6 +482,25 @@ def by_position(items):
     """`items` ordered by Trello's `pos`, an item with none last and Trello's own order
     among equals."""
     return sorted(items, key=position)
+
+
+def pos_after(list_id, after, moving=None):
+    """The `pos` that puts a card right below the open card `after`, an id or a short link, of
+    the list `list_id`: the midpoint between its `pos` and the next card's, or "bottom" when it
+    is the last. The card whose id is `moving` is left out of the list, as it is about to leave
+    its place in it. Refuses a card the list lacks."""
+    cards = get_array(
+        "read list cards",
+        f"/lists/{seg(list_id)}/cards",
+        [("fields", "id,shortLink,pos")],
+    )
+    open_cards = by_position([c for c in cards if str_of(c, "id") != moving])
+    for index, card in enumerate(open_cards):
+        if after in (str_of(card, "id"), str_of(card, "shortLink")):
+            if index + 1 == len(open_cards):
+                return "bottom"
+            return position(card) / 2 + position(open_cards[index + 1]) / 2
+    raise TrelloError(f"card {after} is not in the list the card goes to")
 
 
 def handle(id_, key, fields):
