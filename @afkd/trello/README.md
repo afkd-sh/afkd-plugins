@@ -287,10 +287,11 @@ the file's, which does not move as the card's other content grows. `comments.jso
 array, oldest first, of `{"id", "author", "author_name", "body", "at"}`: the comment's id,
 its author's Trello id and display name, its text, and when it was posted as RFC 3339 UTC.
 A claim and `trello.card` both write every comment the card has, the claim comment among
-them, reading past Trello's 1000 to the oldest. The paths are `nil` from `trello.cards`, from every write, and from a plugin afkd gave no state directory. A claim that
-cannot write the files is given back, as one whose card cannot be read is: its claim comment
-is deleted, a parked card is badged again, the service log says what could not be written,
-and the beat is idle. A `trello.card` that cannot write them returns an `.err`.
+them, reading past Trello's 1000 to the oldest. The paths are `nil` from `trello.cards`, from
+every write, and from a plugin afkd gave no state directory. A claim that cannot write the
+files is given back, as one whose card cannot be read is: its claim comment is deleted, a
+parked card is badged again, the service log says what could not be written, and the beat
+is idle. A `trello.card` that cannot write them returns an `.err`.
 
 afkd runs a slot's statements in the order they are written, and each call it makes is one
 request to the plugin, which does it through the account it is passed first. A call is one of
