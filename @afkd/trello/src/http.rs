@@ -22,9 +22,9 @@
 //! A client is **retrying** when the caller asks ([`HttpClient::retrying`]): a read or a write
 //! through a `trello.Account` is done or refused, so a 429 is tried again — on every verb — and a 5xx
 //! on every verb but `POST`, which Trello may already have carried out. Each wait is what
-//! Trello's `x-rate-limit-*-interval-ms` headers say, or else one second doubling, and one
-//! that would pass the call's deadline is not taken: the call is refused with the answer it
-//! last got. A request is therefore a *description* ([`BoardRequest`]) built anew for every
+//! Trello's `x-rate-limit-*-interval-ms` headers say, or else one second doubling up to ten,
+//! a 429 is tried again until it lets the request through, and a wait that would pass the
+//! call's deadline is not taken: the call is refused with the answer it last got. A request is therefore a *description* ([`BoardRequest`]) built anew for every
 //! attempt, and every status is read here, never turned into an error by `ureq`.
 
 use std::marker::PhantomData;
@@ -46,8 +46,12 @@ pub(crate) const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// The wait before the first retry of an answer that names none, doubling after each one.
 pub(crate) const RETRY_FIRST: Duration = Duration::from_secs(1);
 
-/// The most times one request is tried again. The call's deadline is what ends retries in
-/// practice; this ends them for a client with none.
+/// The longest a doubling wait grows: Trello's rate-limit window, so a 429 that names no wait
+/// is tried again once a window has passed rather than ever later.
+pub(crate) const RETRY_CAP: Duration = Duration::from_secs(10);
+
+/// The most times one request is tried again on a 5xx. A 429 is not counted: it is tried
+/// again for as long as the call's deadline allows, since it only says to wait.
 const RETRY_MAX: u32 = 8;
 
 /// The most a response body may hold, past which it is a decode fault: far over what one
@@ -302,8 +306,10 @@ pub(crate) struct HttpClient<E> {
     agent: Mutex<Option<Generation>>,
     /// The current call's deadline, `None` between calls.
     deadline: Mutex<Option<Instant>>,
-    /// Whether an answer that says try again later is tried again ([`Self::retrying`]).
+    /// Whether a 429 is tried again ([`Self::waiting_out_rate_limits`], [`Self::retrying`]).
     retrying: bool,
+    /// Whether a 5xx is tried again too ([`Self::retrying`]).
+    retrying_server_errors: bool,
     /// How a retry waits: the thread sleeps, except in a test that records the waits.
     sleep: Arc<dyn Fn(Duration) + Send + Sync>,
     _err: PhantomData<fn() -> E>,
@@ -327,6 +333,7 @@ impl<E: HttpError> HttpClient<E> {
             agent: Mutex::new(None),
             deadline: Mutex::new(None),
             retrying: false,
+            retrying_server_errors: false,
             sleep: Arc::new(std::thread::sleep),
             _err: PhantomData,
         }
@@ -334,8 +341,16 @@ impl<E: HttpError> HttpClient<E> {
 
     /// This client, retrying: a 429 is tried again on every verb, and a 5xx on every verb
     /// but `POST`, each after the wait Trello's rate-limit headers name or else one second
-    /// doubling, for as long as the wait ends before the call's deadline.
+    /// doubling up to [`RETRY_CAP`], for as long as the wait ends before the call's deadline.
     pub(crate) fn retrying(mut self) -> Self {
+        self.retrying = true;
+        self.retrying_server_errors = true;
+        self
+    }
+
+    /// This client, waiting out Trello's rate limit: a 429 is tried again on every verb, as
+    /// [`Self::retrying`] tries it, and a 5xx is the call's answer at once.
+    pub(crate) fn waiting_out_rate_limits(mut self) -> Self {
         self.retrying = true;
         self
     }
@@ -442,10 +457,11 @@ impl<E: HttpError> HttpClient<E> {
     /// status, with its headers and its body unread — or a transport failure.
     ///
     /// A retrying client ([`Self::retrying`]) sends it again when the answer says to, after
-    /// the wait the answer names or else [`RETRY_FIRST`] doubling, until the answer is one
-    /// that stands, the wait would end past the call's deadline, or [`RETRY_MAX`] retries
-    /// are spent: then the answer last got is returned, for the caller to refuse the call
-    /// with.
+    /// the wait the answer names or else [`RETRY_FIRST`] doubling up to [`RETRY_CAP`], until
+    /// the answer is one that stands, the wait would end past the call's deadline, or, on a
+    /// 5xx, [`RETRY_MAX`] retries are spent: then the answer last got is returned, for the
+    /// caller to refuse the call with. A 429 is tried again until it lets the request
+    /// through or the call's deadline comes.
     fn exchange(
         &self,
         stage: &'static str,
@@ -462,16 +478,17 @@ impl<E: HttpError> HttpClient<E> {
                 .send(payload)
                 .map_err(|e| E::transport(stage, transport_reason(&e)))?;
             let status = resp.status();
+            let rate_limited = status.as_u16() == 429;
             if !self.retrying
                 || !is_failure(status)
                 || !retryable(req.verb, status.as_u16())
-                || retries >= RETRY_MAX
+                || (!rate_limited && (!self.retrying_server_errors || retries >= RETRY_MAX))
             {
                 return Ok(resp);
             }
             let wait = rate_wait(resp.headers()).unwrap_or_else(|| {
                 let wait = backoff;
-                backoff *= 2;
+                backoff = (backoff * 2).min(RETRY_CAP);
                 wait
             });
             if lock(&self.deadline).is_some_and(|deadline| Instant::now() + wait >= deadline) {

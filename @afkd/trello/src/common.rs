@@ -20,24 +20,25 @@ pub(crate) const ENV_BOARD_ID: &str = "TRELLO_BOARD_ID";
 pub(crate) const ENV_CARD_ID: &str = "TRELLO_CARD_ID";
 
 /// How long one `poll`'s scan may run before it stops considering further candidates,
-/// leaving them to the next beat. afkd ends the service if a call takes 60 seconds, and
-/// each claim attempt settles for three seconds; this keeps the scan well inside it. A
-/// claim already under way is always finished.
+/// leaving them to the next beat, so one slow board does not hold a beat's scan for long.
+/// A claim already under way is always finished.
 pub(crate) const POLL_BUDGET: Duration = Duration::from_secs(20);
 
-/// The longest any one call afkd sends may take, request after request. afkd's reply
-/// deadline is 60 seconds and a missed reply ends the service; the 15 seconds between
-/// the two cover the claim's three-second settle, building the reply and the pipe. Every
+/// The longest any one call afkd sends may take, request after request, waits on a 429
+/// included. afkd's reply deadline is 600 seconds and a missed reply ends the service; the
+/// 15 seconds between the two cover the claim's three-second settle, building the reply and
+/// the pipe. Every
 /// request of the call is clipped to what is left of it, and past it none is sent, so a
 /// board too slow for it answers as a board that is down.
-pub(crate) const CALL_BUDGET: Duration = Duration::from_secs(45);
+pub(crate) const CALL_BUDGET: Duration = Duration::from_secs(585);
 
 /// A scan with less than this left of the call's [`CALL_BUDGET`] posts no claim: a claim
 /// cut off after its comment lands leaves a live lease that `drop_claim` can no longer
-/// delete, keeping every service off the card for the lease's lifetime. Ten seconds holds
-/// the claim's [`CLAIM_SETTLE`](crate::claim::CLAIM_SETTLE) and leaves seven for the post
-/// before it and the re-read and release after it.
-pub(crate) const CLAIM_RESERVE: Duration = Duration::from_secs(10);
+/// delete, keeping every service off the card for the lease's lifetime. A minute holds the
+/// claim's [`CLAIM_SETTLE`](crate::claim::CLAIM_SETTLE) and leaves room for the post before
+/// it and the re-read and release after it to wait out several 429s on Trello's ten-second
+/// window.
+pub(crate) const CLAIM_RESERVE: Duration = Duration::from_secs(60);
 
 /// Lock `m`, recovering the data from a poisoned lock rather than panicking: a panic
 /// elsewhere must not take every later caller down with it.
@@ -309,7 +310,8 @@ mod tests {
     /// out only the scan's own is named.
     #[test]
     fn a_scan_budget_is_spent_short_of_the_claim_reserve() {
-        let reserve_line = "trello poll: less than 10s of the call's 45s budget is left; the rest \
+        let reserve_line =
+            "trello poll: less than 60s of the call's 585s budget is left; the rest \
                             of the scan waits for the next poll";
 
         let clock = FakeClock::new();

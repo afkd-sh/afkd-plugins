@@ -27,7 +27,7 @@
 //!   replays what is owed — the park badge, the owner marker, the claim's release.
 //! - **The lines go to stderr.** The success narration and the diagnostics alike, which
 //!   afkd files under `[@afkd/trello:err]`.
-//! - **Every call answers within 45 seconds.** afkd ends the service on a missed reply,
+//! - **Every call answers within 585 seconds.** afkd ends the service on a missed reply,
 //!   so each armed call runs under [`CALL_BUDGET`], and a board too slow for it reads as
 //!   a board that is down.
 //!
@@ -109,11 +109,10 @@ impl Plugin {
     /// A plugin that arms against the real Trello, at the block's `base_url`.
     pub(crate) fn new(clock: Box<dyn Clock>, diag: Box<dyn Diag>) -> Self {
         let connect: Connect = Box::new(|cfg| {
-            Box::new(TrelloClient::with_base(
-                &cfg.base_url,
-                &cfg.api_key,
-                &cfg.token,
-            )) as Box<dyn BoardClient>
+            Box::new(
+                TrelloClient::with_base(&cfg.base_url, &cfg.api_key, &cfg.token)
+                    .waiting_out_rate_limits(),
+            ) as Box<dyn BoardClient>
         });
         Self::with_connect(connect, clock, diag)
     }

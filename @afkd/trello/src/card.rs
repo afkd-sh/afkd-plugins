@@ -21,8 +21,8 @@
 //!
 //! The wire changes three things. afkd's stop is invisible here, so a claim never
 //! abandons mid-settle: a unit polled during a stop is handed straight back with
-//! `release`, which takes the ordinary reversal. The poll runs under a scan budget, since
-//! afkd ends a call at 60 seconds. And the lines go to [`Diag`], whose running form is
+//! `release`, which takes the ordinary reversal. The poll runs under a scan budget, so one
+//! slow board does not hold a beat's scan for long. And the lines go to [`Diag`], whose running form is
 //! stderr.
 //!
 //! A claimed card's key is `trello:<card id>`, the key a read of the same card hands out, so
@@ -7832,7 +7832,7 @@ mod tests {
 
     // --- The call's claim reserve ---
 
-    const RESERVE_LINE: &str = "trello poll: less than 10s of the call's 45s budget is left; \
+    const RESERVE_LINE: &str = "trello poll: less than 60s of the call's 585s budget is left; \
                                 the rest of the scan waits for the next poll";
 
     /// How many comments the board was asked to post — each one a claim, on a poll.
@@ -7868,8 +7868,8 @@ mod tests {
 
     /// The reserve is re-checked right before each claim, not only at the top of each
     /// candidate: a slow read in between can spend it. Every clock read here costs two
-    /// seconds against a deadline fifteen past the first — the scan starts with 13s left,
-    /// the candidate's check finds 11s, and the check before its claim finds 9s. Both the
+    /// seconds against a deadline five past the reserve from the first — the scan starts with
+    /// 63s left, the candidate's check finds 61s, and the check before its claim finds 59s. Both the
     /// parked sweep (a card read between) and the list scan stop there.
     #[test]
     fn a_candidate_short_of_the_claim_reserve_by_its_claim_posts_none() {
@@ -7896,7 +7896,7 @@ mod tests {
             .add_card("Up for Grabs", "queued", "Next up", "Body");
         let read0 = h.clock.now();
         h.units
-            .set_call_deadline(Some(read0 + Duration::from_secs(15)));
+            .set_call_deadline(Some(read0 + CLAIM_RESERVE + Duration::from_secs(5)));
 
         assert!(h.poll().is_none(), "the beat ends idle");
         assert_eq!(h.board.card_reads(), ["p0"]);
@@ -7916,7 +7916,7 @@ mod tests {
         seed_source_card(&h.board, "card1");
         let read0 = h.clock.now();
         h.units
-            .set_call_deadline(Some(read0 + Duration::from_secs(15)));
+            .set_call_deadline(Some(read0 + CLAIM_RESERVE + Duration::from_secs(5)));
 
         assert!(h.poll().is_none(), "the beat ends idle");
         assert!(h.board.calls().contains(&"list cards"));
@@ -7926,7 +7926,7 @@ mod tests {
 
     /// A two-list sweep resolves its lists ahead of the check before its claim, so the
     /// check still stands between the last request and the post. The clock as above: the
-    /// mock's requests read none, so the resolves cost no tick and the check finds 9s.
+    /// mock's requests read none, so the resolves cost no tick and the check finds 59s.
     #[test]
     fn a_two_list_sweep_resolves_before_its_reserve_check() {
         let h = Harness {
@@ -7937,7 +7937,7 @@ mod tests {
         seed_answered_park(&h.board, "Up for Grabs", "p0", None);
         let read0 = h.clock.now();
         h.units
-            .set_call_deadline(Some(read0 + Duration::from_secs(15)));
+            .set_call_deadline(Some(read0 + CLAIM_RESERVE + Duration::from_secs(5)));
 
         assert!(h.poll().is_none(), "the beat ends idle");
         assert_eq!(claim_posts(&h.board), 0, "{:?}", h.board.calls());

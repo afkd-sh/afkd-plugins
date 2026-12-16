@@ -1195,7 +1195,7 @@ fn a_429_is_retried_to_ok_with_and_without_rate_headers() {
 #[test]
 fn a_429_lasting_past_the_deadline_is_refused_at_once() {
     let b = rich();
-    b.fake.throttle("lists", 1_000, Some(60_000));
+    b.fake.throttle("lists", 1_000, Some(600_000));
     let mut plugin = Plugin::spawn();
     let started = Instant::now();
     let reply = plugin.read("lists", b.args(json!({})));

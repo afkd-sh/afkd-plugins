@@ -832,8 +832,9 @@ sentence, which names the call.
 with a 429 is tried again, on every verb, and one answered with a 5xx on every verb but
 `POST`, which Trello may already have carried out. Each wait is the largest of the
 `x-rate-limit-*-interval-ms` headers the answer carries, or, when it carries none, one
-second, then two, doubling. A wait that would end past the call's deadline, 45 seconds, is
-not taken: the call is refused with the last answer it got. The
+second, then two, doubling up to ten. A 429 is tried again until Trello lets the request
+through. A wait that would end past the call's deadline, 585 seconds, is not taken: the call
+is refused with the last answer it got. The
 [writes](#writing-trello-through-a-trelloaccount) are retried as a read is, bar the `POST`.
 
 ### Two accounts, and from a slot
@@ -1014,8 +1015,8 @@ it.
 **Retries.** A write is done now or refused; nothing is queued, so a write the plugin cannot
 finish is the config's to see and decide on. A request Trello answers with a 429 is tried
 again, on every verb, after the wait Trello's `x-rate-limit-*-interval-ms` headers name or, when
-they name none, one second, then two, doubling, for as long as the wait ends before the call's
-deadline, 45 seconds; past it the write is refused with the last answer Trello gave. A 5xx is
+they name none, one second, then two, doubling up to ten, for as long as the wait ends before
+the call's deadline, 585 seconds; past it the write is refused with the last answer Trello gave. A 5xx is
 tried again on a `PUT`, a `DELETE` and the reads that check what was written, and **never on a
 `POST`**, which Trello may already have carried out: a 5xx on `create_card`, `create_comment`,
 `create_checklist`, `create_check_item`, `create_attachment`, `add_label` or `add_member` is
@@ -1203,11 +1204,11 @@ few things. Each is deliberate, and none changes what a config means.
   end that says what was cut and that the rest is not in the task folder; the note names no
   skill. A thread with more new comments than fit in one reply delivers the newest, and
   names the ones left out in the service log.
-- **One poll scans for at most 20 seconds.** afkd gives a plugin 60 seconds to answer a
-  poll, and each claim attempt waits three seconds for a rival's marker to show, so a scan
-  that keeps losing races stops after seven and leaves the rest of the list for the next
-  poll. And every call the plugin answers comes back within 45 seconds: a board too slow to
-  answer in that time is treated as if it were down.
+- **One poll scans for at most 20 seconds.** Each claim attempt waits three seconds for a
+  rival's marker to show, so a scan that keeps losing races stops after seven and leaves the
+  rest of the list for the next poll. And every call the plugin answers comes back within
+  585 seconds, inside afkd's 600-second reply deadline: a 429 is waited out within it, and a
+  board too slow to answer in that time is treated as if it were down.
 - **afkd frames the brief as a plugin's.** A run's `task/README.md` opens `# Work item from plugin
   card Qb7eLy2w` where the built-in's opens `# Work item from trello card Qb7eLy2w`, and a
   comment delivered mid-run calls the card "this work item" rather than "this card".

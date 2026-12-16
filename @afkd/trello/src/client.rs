@@ -156,10 +156,18 @@ impl TrelloClient {
 
     /// This client, retrying: a 429 is tried again, and a 5xx on a read, a `PUT` and a
     /// `DELETE` but never a `POST`, each after the wait Trello's rate-limit headers name or
-    /// else one second doubling, while the wait ends before the call's deadline. The kind's
-    /// own client is not: what it could not write is said and lost, or held for `release`.
+    /// else one second doubling up to ten, while the wait ends before the call's deadline. Every
+    /// `trello.Account` client is made so.
     pub(crate) fn retrying(mut self) -> Self {
         self.http = self.http.retrying();
+        self
+    }
+
+    /// This client, waiting out Trello's rate limit: a 429 is tried again as [`Self::retrying`]
+    /// tries it, and a 5xx is the call's error at once, for the caller to say or lose. The
+    /// kind's own client is made so.
+    pub(crate) fn waiting_out_rate_limits(mut self) -> Self {
+        self.http = self.http.waiting_out_rate_limits();
         self
     }
 
@@ -2420,7 +2428,7 @@ mod tests {
                 matches!(
                     &err,
                     BoardError::Transport { stage: s, reason }
-                        if *s == stage && reason == "the call's 45s budget ran out"
+                        if *s == stage && reason == "the call's 585s budget ran out"
                 ),
                 "got {err:?}"
             );
@@ -3261,10 +3269,10 @@ mod tests {
         assert_eq!(stub.captured_seq(2).len(), 2);
     }
 
-    /// The kind's own client is not retrying: a 429 and a 5xx are the call's error at once,
-    /// for the caller to say or lose, and nothing waits.
+    /// A client not made retrying takes a 429 and a 5xx as the call's error at once, and
+    /// nothing waits.
     #[test]
-    fn the_kinds_own_client_does_not_retry() {
+    fn a_client_not_made_retrying_does_not_retry() {
         for code in [429, 503] {
             let stub = Stub::serve_seq(vec![status_reply(code, &[])]);
             let client = stub.client("KEY", "TOK");
