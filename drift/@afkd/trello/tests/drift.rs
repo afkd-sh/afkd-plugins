@@ -170,8 +170,8 @@ const LABELS: &[&str] = &["afkd/ready", "", "Väntar på svar"];
 /// The file, under the service's work dir, its `on_run` writes the card's handle fields to.
 const FIELDS: &str = "fields.txt";
 
-/// The file its `on_run` writes the card's description to, whole: a field of many lines, with
-/// quotes and a fence in it.
+/// The file its `on_run` copies the card's description file to, whole: many lines, with quotes
+/// and a fence in it.
 const DESCRIPTION: &str = "description.txt";
 
 /// A human's question on the card before afkd ever looked, which the brief must carry.
@@ -207,7 +207,8 @@ fn seed() -> (FakeTrello, String) {
 /// — bounded, so a test that never does cannot wedge it — which is what lets the test see the
 /// claim and the run mid-flight; then it reads the card's comments with `trello.comments` and
 /// writes one saying how many it read with `trello.create_comment`, writes every field of the
-/// card's handle to [`FIELDS`], a line each, and the description to [`DESCRIPTION`]. Its
+/// card's handle to [`FIELDS`], a line each, and copies the file the handle's
+/// `description_file` names to [`DESCRIPTION`]. Its
 /// `on_claim` first reads the board's cards of the list with `trello.cards` and faults the run
 /// unless the card it was passed is `==` the one card read ([`claim_check`]) — the claimed card
 /// and the card read are one handle to a real afkd.
@@ -302,7 +303,7 @@ widgets :: service(trello) {{
     $ echo url #{{card.url}} >> {FIELDS}
     $ echo board #{{card.board}} >> {FIELDS}
     $ echo list #{{card.list}} >> {FIELDS}
-    $ printf %s #{{card.description}} > {DESCRIPTION}
+    $ cp #{{card.description_file ?? "no-description-file"}} {DESCRIPTION}
     for label in card.labels {{
       $ echo label #{{label}} >> {FIELDS}
     }}

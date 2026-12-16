@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use common::fake::{FakeTrello, BOARD, KEY, TOKEN};
-use common::{Plugin, TempDir};
+use common::{Plugin, TempDir, DEVELOP, OWNER};
 
 /// A card name carrying the delimiter a success line wraps it in, wide CJK, an emoji and an
 /// em dash.
@@ -153,7 +153,8 @@ fn settings(fake: &FakeTrello) -> Value {
 /// A board read answers list by list in the board's order, each list top to bottom, leaving
 /// out the archived card and the card of the archived list; and each card carries every field
 /// of the `Card` handle, filled — checked field for field on the one with a description, a
-/// label, a member and a due date.
+/// label, a member and a due date. No board read writes the description or the comments to a
+/// file, so both file fields are nil and the description is not in the reply.
 #[test]
 fn cards_reads_a_board_list_by_list_top_to_bottom_with_every_field() {
     let b = rich();
@@ -176,7 +177,8 @@ fn cards_reads_a_board_list_by_list_top_to_bottom_with_every_field() {
                 "number": 2,
                 "name": NAME,
                 "url": b.fake.url(id),
-                "description": "## 背景\n\nIt retries forever.",
+                "description_file": null,
+                "comments_file": null,
                 "board": BOARD,
                 "list": "Backlog",
                 "labels": ["afkd/ready"],
@@ -503,9 +505,10 @@ fn cards_refuses_a_name_the_board_lacks_or_shares() {
 fn a_reply_past_eight_mib_is_refused_naming_the_limit() {
     let fake = FakeTrello::start();
     let list = fake.list("Essays");
+    // No reply carries a description, so it is the names that make the page large.
     let essay = "ä".repeat(7_000);
     for n in 0..600 {
-        fake.card_in(&list, &format!("Essay{n:03}"), "An essay", &essay);
+        fake.card_in(&list, &format!("Essay{n:03}"), &essay, "");
     }
     let mut plugin = Plugin::spawn();
     let reply = plugin.read(
@@ -525,6 +528,108 @@ fn a_reply_past_eight_mib_is_refused_naming_the_limit() {
     assert_eq!(handles(&reply).len(), 100);
     assert!(plugin.stderr().contains("lower limit"));
     plugin.finish();
+}
+
+/// A card read with a state directory puts the whole description in one file and every comment
+/// in another, at any length: a 76 KB description and 60 comments of 2 KB each, together far
+/// over afkd's 64 KiB line, come back byte for byte and in order — from a child started for the
+/// call, twice running, and from an armed child — and no reply holds a word of either. A read
+/// with no state directory names no file.
+#[test]
+fn card_writes_the_whole_description_and_every_comment_to_files_at_any_length() {
+    let fake = FakeTrello::start();
+    let list = fake.list("Backlog");
+    let phil = fake.member("phil", "Phil Ek");
+    let description = format!(
+        "DESCRIPTION-START\n{}",
+        "看起来不对 🚨 — the retry path.\n".repeat(2_400)
+    );
+    assert!(description.len() > 76_000, "{}", description.len());
+    let card = fake.card_in(&list, "BigCard1", NAME, &description);
+    let bodies: Vec<String> = (0..60)
+        .map(|n| format!("COMMENT-{n:02} {}", "å🚨 comment text. ".repeat(100)))
+        .collect();
+    assert!(bodies.iter().all(|b| b.len() > 2_000));
+    let ids: Vec<String> = bodies
+        .iter()
+        .zip((1..=60u64).rev())
+        .map(|(body, ago)| fake.comment(&card, &phil, body, ago))
+        .collect();
+    let state = TempDir::new("card-files");
+    let args = json!({"acct": fake.account(), "id": "BigCard1"});
+    let folder = state.path().join("cards").join(&card);
+    let (description_file, comments_file) =
+        (folder.join("description.md"), folder.join("comments.json"));
+
+    // The reply carries neither, and the files hold both whole.
+    let check = |reply: &Value, stderr: &str| {
+        let line = reply.to_string();
+        assert!(line.len() < 64 * 1024, "{}", line.len());
+        assert!(
+            !line.contains("DESCRIPTION-START") && !line.contains("COMMENT-"),
+            "the reply holds the text: {}",
+            &line[..200.min(line.len())]
+        );
+        let fields = &handle(reply)["fields"];
+        assert!(fields.get("description").is_none(), "{fields}");
+        assert_eq!(
+            fields["description_file"],
+            description_file.to_str().unwrap()
+        );
+        assert_eq!(fields["comments_file"], comments_file.to_str().unwrap());
+        assert_eq!(
+            std::fs::read_to_string(&description_file).unwrap(),
+            description,
+            "{stderr}"
+        );
+        let written: Vec<Value> =
+            serde_json::from_slice(&std::fs::read(&comments_file).unwrap()).unwrap();
+        let got: Vec<(&str, &str)> = written
+            .iter()
+            .map(|c| (c["id"].as_str().unwrap(), c["body"].as_str().unwrap()))
+            .collect();
+        let want: Vec<(&str, &str)> = ids
+            .iter()
+            .map(String::as_str)
+            .zip(bodies.iter().map(String::as_str))
+            .collect();
+        assert_eq!(got, want, "every comment, oldest first");
+        assert!(written.iter().all(|c| c["author_name"] == "Phil Ek"));
+    };
+
+    let mut plugin = Plugin::spawn();
+    let first = plugin.read_in("card", args.clone(), state.path());
+    check(&first, &plugin.stderr());
+    let bytes = (
+        std::fs::read(&description_file).unwrap(),
+        std::fs::read(&comments_file).unwrap(),
+    );
+    let second = plugin.read_in("card", args.clone(), state.path());
+    check(&second, &plugin.stderr());
+    assert_eq!(first, second);
+    assert_eq!(
+        bytes,
+        (
+            std::fs::read(&description_file).unwrap(),
+            std::fs::read(&comments_file).unwrap()
+        ),
+        "a read again rewrites the same bytes"
+    );
+
+    // With no state directory the paths are nil, and the description is still not sent.
+    let bare = plugin.read("card", args.clone());
+    let fields = &handle(&bare)["fields"];
+    assert_eq!(fields["description_file"], Value::Null);
+    assert_eq!(fields["comments_file"], Value::Null);
+    assert!(!bare.to_string().contains("DESCRIPTION-START"));
+    plugin.finish();
+
+    // An armed child answers the same read with the directory it was greeted with.
+    std::fs::remove_dir_all(&folder).unwrap();
+    let mut armed = Plugin::armed_with(DEVELOP, OWNER, Some(state.path()), settings(&fake));
+    let reply = armed.read_armed("card", args);
+    check(&reply, &armed.stderr());
+    armed.finish();
 }
 
 // --- an account ---

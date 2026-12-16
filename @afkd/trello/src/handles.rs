@@ -73,7 +73,15 @@ pub(crate) struct CardFields {
     pub(crate) number: i64,
     pub(crate) name: String,
     pub(crate) url: String,
-    /// Markdown; `""` when the card has none.
+    /// The path of the file holding the card's whole description, `None` unless a read of
+    /// one card or a claim wrote it.
+    pub(crate) description_file: Option<String>,
+    /// The path of the file holding the card's comments as JSON, `None` unless a read of
+    /// one card or a claim wrote it.
+    pub(crate) comments_file: Option<String>,
+    /// Markdown; `""` when the card has none. No reply carries it: a read of one card
+    /// writes it to `description_file`.
+    #[serde(skip)]
     pub(crate) description: String,
     /// The board's short link.
     pub(crate) board: String,
@@ -262,6 +270,8 @@ pub(crate) fn build_card(card: &Value, lookups: &Lookups) -> Option<WireHandle<C
             number: card.get("idShort").and_then(Value::as_i64).unwrap_or(0),
             name,
             url: str_of(card, "url").to_string(),
+            description_file: None,
+            comments_file: None,
             description: str_of(card, "desc").to_string(),
             board: lookups.board.clone(),
             list: lookups
@@ -549,6 +559,8 @@ mod tests {
                 number: 12,
                 name: "修复 the retry storm 🚨".into(),
                 url: "https://trello.com/c/Qb7eLy2w/12-retry-storm".into(),
+                description_file: None,
+                comments_file: None,
                 description: "## 背景\n\nIt retries forever.".into(),
                 board: "1Rkelydw".into(),
                 list: "Doing".into(),
@@ -578,6 +590,8 @@ mod tests {
                 number: 0,
                 name: String::new(),
                 url: String::new(),
+                description_file: None,
+                comments_file: None,
                 description: String::new(),
                 board: String::new(),
                 list: String::new(),

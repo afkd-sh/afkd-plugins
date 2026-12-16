@@ -188,6 +188,13 @@ pub(crate) enum BoardError {
         /// Why it was not sent.
         reason: String,
     },
+    /// A file the plugin keeps for the card could not be written.
+    File {
+        /// The stage of work the call belonged to.
+        stage: &'static str,
+        /// Which file, and what stopped it.
+        reason: String,
+    },
 }
 
 impl std::fmt::Display for BoardError {
@@ -216,7 +223,9 @@ impl std::fmt::Display for BoardError {
             BoardError::MemberNotFound { stage, name } => {
                 write!(f, "trello {stage}: no member named '{name}'")
             }
-            BoardError::Refused { stage, reason } => write!(f, "trello {stage}: {reason}"),
+            BoardError::Refused { stage, reason } | BoardError::File { stage, reason } => {
+                write!(f, "trello {stage}: {reason}")
+            }
         }
     }
 }
@@ -232,7 +241,8 @@ impl BoardError {
             | BoardError::Decode { stage, .. }
             | BoardError::ListNotFound { stage, .. }
             | BoardError::MemberNotFound { stage, .. }
-            | BoardError::Refused { stage, .. } => stage,
+            | BoardError::Refused { stage, .. }
+            | BoardError::File { stage, .. } => stage,
         }
     }
 }
@@ -1154,6 +1164,8 @@ mod mock {
                 number: c.number,
                 name: c.title.clone(),
                 url: card_url(card_id),
+                description_file: None,
+                comments_file: None,
                 description: c.description.clone(),
                 board: MOCK_BOARD.to_string(),
                 list,

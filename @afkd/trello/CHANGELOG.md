@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.23.0
+
+- **Breaking:** the `trello.Card` handle has no `description` field any more. It has
+  `description_file` and `comments_file` in its place, both `str?`: the absolute paths of
+  `description.md`, which holds the card's whole description byte for byte, and
+  `comments.json`, which holds its comments oldest first, under the plugin's state directory
+  at `cards/<card id>/`. A claim and `trello.card` write them, each read rewrites them, and
+  they stay after the run; `trello.cards`, the writes and an afkd that sends no state
+  directory give `nil`. `trello.card` reads every comment, paging past Trello's 1000, and a
+  claim writes the comments it read. A claim that cannot write them is given back and the
+  beat is idle, and `trello.card` returns an `.err`. A config that compared a description now
+  compares `card.description_file`'s text.
+- A claim hands the run both files as `task/description.md` and `task/comments.json`, and the
+  brief ends with a section that says so, so the agent reads as much of either as it wants.
+- A description is never cut to fit afkd's 64 KiB plugin line again, since no reply carries
+  it. Before, `trello.card` and a claim cut the description field to fit and said so in the
+  log (`the description field of Vgn0j571 was cut to fit afkd's 64 KiB plugin line`), so a
+  config that compared a description between two reads saw a change that never happened. A
+  brief that is still cut, when afkd sends no state directory or the file cannot be written,
+  now says that the whole description and comments are in the two files.
+
 ## 0.22.0
 
 - A 429 from Trello no longer fails a call. Every request, the trigger's own poll, claim,
