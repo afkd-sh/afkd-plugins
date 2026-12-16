@@ -26,8 +26,9 @@ use serde_json::{json, Map, Value};
 
 use crate::account::{Account, Clients};
 use crate::attachment::{write_atomic, MAX_ATTACHMENT_BYTES};
-use crate::board::BoardError;
+use crate::board::{BoardClient, BoardError};
 use crate::card::ACTION_TAG;
+use crate::card_files;
 use crate::client::{parse_labels_field, TrelloClient};
 use crate::common::Diag;
 use crate::handles::{
@@ -71,7 +72,7 @@ const PAGE: usize = 1000;
 /// The card fields a board read asks for: every one a `trello.Card` carries, no more, so a
 /// page of a thousand cards stays as small as it can.
 pub(crate) const CARD_FIELDS: &str =
-    "name,desc,idList,idMembers,labels,shortLink,url,closed,due,dueComplete,\
+    "name,idList,idMembers,labels,shortLink,url,closed,due,dueComplete,\
                            idShort,dateLastActivity,pos";
 
 /// The attachment fields a read asks for: every one a `trello.Attachment` carries.
@@ -132,12 +133,15 @@ pub(crate) enum ReadCall {
 
 /// Do the read `action` with `args`, and answer it: the reply line, `ok` with what it read,
 /// or `ok:false` with the sentence refusing it, which is diagnosed too. A read that lands is
-/// narrated. Every request of the call ends by `deadline`.
+/// narrated. Every request of the call ends by `deadline`. `state_dir` is the plugin's own
+/// directory, where a read of one card writes its description and comments, when afkd named
+/// one.
 pub(crate) fn answer(
     action: &str,
     args: &Map<String, Value>,
     deadline: Instant,
     clients: &mut Clients,
+    state_dir: Option<&Path>,
     diag: &dyn Diag,
 ) -> String {
     let refuse = |error: String| {
@@ -149,7 +153,7 @@ pub(crate) fn answer(
         Err(problem) => return refuse(problem),
     };
     let client = clients.client(&account, deadline);
-    let outcome = run(action, &call, client).and_then(|(reply, said)| {
+    let outcome = run(action, &call, client, state_dir).and_then(|(reply, said)| {
         let line = fit_call(action, reply)?;
         Ok((line, said))
     });
@@ -458,13 +462,33 @@ fn by_position(mut items: Vec<Value>) -> Vec<Value> {
     items
 }
 
+/// Write the whole description of `card`, and every comment on it, to the card's files under
+/// `state_dir`, and set the handle's two file fields to their paths. Trello's comment pages
+/// are read to the oldest. A write that fails is refused as `action: cannot write …`.
+fn write_card_files(
+    client: &TrelloClient,
+    action: &str,
+    state_dir: &Path,
+    card: &mut WireHandle<CardFields>,
+) -> Result<(), String> {
+    let trello_id = parse_read_key(&card.key).unwrap_or(&card.key).to_string();
+    let comments = client.every_card_comment(&trello_id).map_err(trello)?;
+    card_files::write(state_dir, &trello_id, &mut card.fields, &comments)
+        .map_err(|e| format!("{action}: {e}"))
+}
+
 /// Do `call`, the read `action`, through `client`: its ok reply line, and the line that
-/// narrates it.
-fn run(action: &str, call: &ReadCall, client: &TrelloClient) -> Result<(String, String), String> {
+/// narrates it. A read of one card writes its files under `state_dir`, when there is one.
+fn run(
+    action: &str,
+    call: &ReadCall,
+    client: &TrelloClient,
+    state_dir: Option<&Path>,
+) -> Result<(String, String), String> {
     let read = |what: String| format!("{ACTION_TAG} read {what}");
     Ok(match call {
         ReadCall::Card { id } => {
-            let card = client
+            let mut card = client
                 .read_card_handle("read card", id)
                 .map_err(|e| match e {
                     BoardError::Status { status: 404, .. } => {
@@ -472,6 +496,9 @@ fn run(action: &str, call: &ReadCall, client: &TrelloClient) -> Result<(String, 
                     }
                     e => e.to_string(),
                 })?;
+            if let Some(state_dir) = state_dir {
+                write_card_files(client, action, state_dir, &mut card)?;
+            }
             let said = read(format!("card {}", card.id));
             (json!({ "ok": true, "handle": card }).to_string(), said)
         }

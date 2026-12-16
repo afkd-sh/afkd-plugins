@@ -160,6 +160,16 @@ impl Plugin {
         )
     }
 
+    /// The same, naming the plugin's own directory `state_dir` as afkd does a call: where a
+    /// read of one card writes its description and comments.
+    pub fn read_in(&mut self, action: &str, args: Value, state_dir: &Path) -> Value {
+        self.call_capped(
+            json!({"call": "call", "proto": 2, "action": action, "args": args,
+                   "state_dir": state_dir}),
+            MAX_CALL_LINE,
+        )
+    }
+
     /// Call one read on an armed child, from a slot of the `service(trello)` it serves: the
     /// call carries no `proto`, since the child has been greeted.
     pub fn read_armed(&mut self, action: &str, args: Value) -> Value {

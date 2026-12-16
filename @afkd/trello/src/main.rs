@@ -27,6 +27,7 @@ mod account;
 mod attachment;
 mod board;
 mod card;
+mod card_files;
 mod claim;
 mod client;
 mod common;
@@ -49,6 +50,12 @@ use crate::plugin::{Answer, Plugin};
 
 /// The brief at the scratch directory's root, which afkd writes framed.
 pub(crate) const TASK_FILE: &str = "task/README.md";
+
+/// The card's description, which a claim hands over beside the brief.
+pub(crate) const DESCRIPTION_TASK_FILE: &str = "task/description.md";
+
+/// The card's comments as JSON, which a claim hands over beside the brief.
+pub(crate) const COMMENTS_TASK_FILE: &str = "task/comments.json";
 
 /// The task folder under the scratch directory, where afkd puts the brief and the files
 /// beside it.

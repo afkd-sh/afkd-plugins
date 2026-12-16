@@ -195,7 +195,14 @@ fn create_card_answers_the_card_as_trello_holds_it() {
     assert_eq!(fields["name"], NAME);
     assert!(fields.get("title").is_none(), "a Card has no title");
     assert_eq!(fields["number"], 5);
-    assert_eq!(fields["description"], "## 背景\n\nIt retries forever.");
+    assert_eq!(b.fake.desc_of(&id), "## 背景\n\nIt retries forever.");
+    assert_eq!(
+        fields["description_file"],
+        Value::Null,
+        "a write writes no file"
+    );
+    assert_eq!(fields["comments_file"], Value::Null);
+    assert!(fields.get("description").is_none(), "no reply carries it");
     assert_eq!(fields["board"], BOARD);
     assert_eq!(fields["list"], "Backlog");
     assert_eq!(fields["labels"], json!(["bug", "ready"]));
@@ -227,7 +234,12 @@ fn create_card_answers_the_card_as_trello_holds_it() {
         json!({"board": BOARD, "list": "Doing", "name": "bare"}),
     );
     let fields = &handle(&bare)["fields"];
-    assert_eq!(fields["description"], "");
+    let bare_id = handle(&bare)["key"]
+        .as_str()
+        .unwrap()
+        .replace("trello:", "");
+    assert_eq!(b.fake.desc_of(&bare_id), "");
+    assert_eq!(fields["description_file"], Value::Null);
     assert_eq!(fields["labels"], json!([]));
     assert_eq!(fields["members"], json!([]));
     assert_eq!(fields["due"], Value::Null);
@@ -360,11 +372,13 @@ fn update_card_changes_only_what_it_is_given() {
     assert_eq!(last_put(&b), json!({"name": NAME}));
 
     let reply = update(&mut plugin, json!({"description": "text 文"}));
-    assert_eq!(handle(&reply)["fields"]["description"], "text 文");
+    assert_eq!(b.fake.desc_of(&id), "text 文");
+    assert_eq!(handle(&reply)["fields"]["description_file"], Value::Null);
     assert_eq!(handle(&reply)["fields"]["name"], NAME, "the name is left");
     assert_eq!(last_put(&b), json!({"desc": "text 文"}));
     let reply = update(&mut plugin, json!({"description": ""}));
-    assert_eq!(handle(&reply)["fields"]["description"], "");
+    assert_eq!(b.fake.desc_of(&id), "");
+    assert_eq!(handle(&reply)["fields"]["description_file"], Value::Null);
     assert_eq!(last_put(&b), json!({"desc": ""}));
 
     let due = 1_798_106_400_250u64;
@@ -879,14 +893,12 @@ fn create_card_refuses_a_name_the_board_lacks_or_shares() {
     assert_eq!(b.fake.seen().len(), before, "no request was sent");
     // 16 384 is a card.
     let reply = make(&mut plugin, json!({"description": "é".repeat(16_384)}));
-    assert_eq!(
-        handle(&reply)["fields"]["description"]
-            .as_str()
-            .unwrap()
-            .chars()
-            .count(),
-        16_384
-    );
+    let made = handle(&reply)["key"]
+        .as_str()
+        .unwrap()
+        .replace("trello:", "");
+    assert_eq!(b.fake.desc_of(&made).chars().count(), 16_384);
+    assert_eq!(handle(&reply)["fields"]["description_file"], Value::Null);
     plugin.finish();
 }
 
@@ -1342,7 +1354,7 @@ fn a_429_on_a_write_is_retried_to_ok() {
 #[test]
 fn a_429_lasting_past_the_deadline_is_refused_at_once() {
     let b = board();
-    b.fake.throttle("create card", 1_000, Some(60_000));
+    b.fake.throttle("create card", 1_000, Some(600_000));
     let mut plugin = Plugin::spawn();
     let started = Instant::now();
     let reply = b.call(
