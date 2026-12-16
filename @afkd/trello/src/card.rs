@@ -926,15 +926,21 @@ impl TrelloUnits {
                 return Err(e);
             }
         };
-        // The description and the comments this claim read, in files of their own: the
-        // handle names them, and the run is handed them beside its brief.
+        // The description and every comment, in files of their own: the handle names them,
+        // and the run is handed them beside its brief. The claim's own read is one window of
+        // the newest thousand, so the file's comments are read on to the oldest.
         if let Some(state_dir) = &self.state_dir {
-            if let Err(reason) = card_files::write(state_dir, &card.id, &mut fields, &comments) {
+            let written = self.board.every_card_comment(&card.id).and_then(|all| {
+                card_files::write(state_dir, &card.id, &mut fields, &all).map_err(|reason| {
+                    BoardError::File {
+                        stage: "write card files",
+                        reason,
+                    }
+                })
+            });
+            if let Err(e) = written {
                 self.give_back(&card.id, &claim.id, badge_removed, diag);
-                return Err(BoardError::File {
-                    stage: "write card files",
-                    reason,
-                });
+                return Err(e);
             }
         }
         diag.narrate(&claimed_line(&card));
@@ -3567,6 +3573,40 @@ mod tests {
         assert_eq!(wire.files[1..], [description_entry, comments_entry]);
         assert!(text_of(&wire.files[0]).ends_with(BRIEF_NOTE));
         assert!(h.diag.errs().is_empty(), "{:?}", h.diag.errs());
+    }
+
+    /// Trello gives a page of at most 1000 comments, but a claim's `comments.json` holds
+    /// every comment the card has: the claim judges its lock off the newest window and then
+    /// reads on to the oldest for the file.
+    #[test]
+    fn a_claim_on_a_card_with_over_a_thousand_comments_writes_them_all() {
+        let dir = TempDir::new("card-files-long-thread");
+        let h = files_harness(&dir, "long thread");
+        h.board.window_comments(1000);
+        for n in 1..=1200_u64 {
+            h.board.seed_comment_by(
+                "card1",
+                &format!("h{n:04}"),
+                &format!("body {n}"),
+                "alice",
+                n,
+            );
+        }
+
+        let unit = h.poll().expect("claimed");
+        assert_eq!(unit.comments.len(), 1000, "the claim judged one window");
+        let written: Vec<serde_json::Value> = serde_json::from_slice(
+            &std::fs::read(dir.path().join("cards/card1/comments.json")).unwrap(),
+        )
+        .unwrap();
+        let ids: Vec<&str> = written
+            .iter()
+            .map(|c| c["id"].as_str().unwrap())
+            .filter(|id| id.starts_with('h'))
+            .collect();
+        let expected: Vec<String> = (1..=1200).map(|n| format!("h{n:04}")).collect();
+        assert_eq!(ids, expected, "every comment, oldest first");
+        assert_eq!(written.len(), 1201, "and the claim's own");
     }
 
     /// A claim won on a card whose files cannot be written is not kept, as one whose handle

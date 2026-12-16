@@ -286,9 +286,8 @@ read or hash them: a config that compares a card's description between two reads
 the file's, which does not move as the card's other content grows. `comments.json` is a JSON
 array, oldest first, of `{"id", "author", "author_name", "body", "at"}`: the comment's id,
 its author's Trello id and display name, its text, and when it was posted as RFC 3339 UTC.
-A claim's comments are the ones it read when it won the claim, the claim comment among them;
-`trello.card` reads every one, paging past Trello's 1000. The paths are `nil` from
-`trello.cards`, from every write, and from a plugin afkd gave no state directory. A claim that
+A claim and `trello.card` both write every comment the card has, the claim comment among
+them, reading past Trello's 1000 to the oldest. The paths are `nil` from `trello.cards`, from every write, and from a plugin afkd gave no state directory. A claim that
 cannot write the files is given back, as one whose card cannot be read is: its claim comment
 is deleted, a parked card is badged again, the service log says what could not be written,
 and the beat is idle. A `trello.card` that cannot write them returns an `.err`.

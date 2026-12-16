@@ -280,6 +280,10 @@ pub(crate) trait BoardClient {
     /// Read the comments on card `card_id`.
     fn card_comments(&self, card_id: &str) -> Result<Vec<Comment>, BoardError>;
 
+    /// Every comment on card `card_id`, oldest first: [`card_comments`](Self::card_comments)
+    /// reads one window of the newest, and this reads on past it to the oldest.
+    fn every_card_comment(&self, card_id: &str) -> Result<Vec<Comment>, BoardError>;
+
     /// The card's creation time, from the board's own record of it. Costs a
     /// request per call, so the `min_age` gate calls it only for a card whose
     /// [`Card::created_at`] is `None`.
@@ -372,6 +376,9 @@ impl<T: BoardClient + ?Sized> BoardClient for std::sync::Arc<T> {
     fn card_comments(&self, card_id: &str) -> Result<Vec<Comment>, BoardError> {
         (**self).card_comments(card_id)
     }
+    fn every_card_comment(&self, card_id: &str) -> Result<Vec<Comment>, BoardError> {
+        (**self).every_card_comment(card_id)
+    }
     fn card_created_at(&self, card_id: &str) -> Result<SystemTime, BoardError> {
         (**self).card_created_at(card_id)
     }
@@ -431,7 +438,7 @@ mod mock {
     use crate::common::lock;
     use crate::handles::millis;
     use std::collections::HashMap;
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
     use std::sync::Mutex;
     use std::time::{Duration, UNIX_EPOCH};
 
@@ -581,6 +588,9 @@ mod mock {
         fail_post_needle: Mutex<Option<&'static str>>,
         /// Monotonic counter giving each posted comment a unique id + time.
         next_post: AtomicU64,
+        /// How many of the newest comments one `card_comments` read gives, as Trello's page
+        /// does; 0, the default, gives the whole thread.
+        comment_window: AtomicUsize,
         /// How many times `resolve_member` has been called, so a test can pin the
         /// intake gate's board traffic ("once per poll", and none when unset).
         resolves: AtomicU64,
@@ -981,6 +991,12 @@ mod mock {
             *lock(&self.fail_post_needle) = Some(needle);
         }
 
+        /// Let one `card_comments` read give only the newest `n` comments, as Trello's
+        /// page of 1000 does; `every_card_comment` still reads them all.
+        pub(crate) fn window_comments(&self, n: usize) {
+            self.comment_window.store(n, Ordering::SeqCst);
+        }
+
         /// Stop failing.
         pub(crate) fn clear_failure(&self) {
             *lock(&self.fail_stage) = None;
@@ -1180,6 +1196,15 @@ mod mock {
         }
 
         fn card_comments(&self, card_id: &str) -> Result<Vec<Comment>, BoardError> {
+            let mut all = self.every_card_comment(card_id)?;
+            let window = self.comment_window.load(Ordering::SeqCst);
+            if window > 0 {
+                all.drain(..all.len().saturating_sub(window));
+            }
+            Ok(all)
+        }
+
+        fn every_card_comment(&self, card_id: &str) -> Result<Vec<Comment>, BoardError> {
             self.guard("read comments")?;
             Ok(lock(&self.cards)
                 .get(card_id)

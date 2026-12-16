@@ -8,8 +8,8 @@
   `comments.json`, which holds its comments oldest first, under the plugin's state directory
   at `cards/<card id>/`. A claim and `trello.card` write them, each read rewrites them, and
   they stay after the run; `trello.cards`, the writes and an afkd that sends no state
-  directory give `nil`. `trello.card` reads every comment, paging past Trello's 1000, and a
-  claim writes the comments it read. A claim that cannot write them is given back and the
+  directory give `nil`. Both read every comment, paging past Trello's 1000. A claim that
+  cannot write them is given back and the
   beat is idle, and `trello.card` returns an `.err`. A config that compared a description now
   compares `card.description_file`'s text.
 - A claim hands the run both files as `task/description.md` and `task/comments.json`, and the
