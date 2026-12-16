@@ -1003,7 +1003,7 @@ pub(crate) fn parse_posted(stage: &'static str, body: &str) -> Result<Comment, B
 /// prints the `trello.Comment` handle's own `author`, the username alone); a blank
 /// field counts as absent, so an empty `fullName` degrades rather than rendering
 /// an empty attribution.
-pub(crate) fn action_to_comment(action: &Value) -> Option<Comment> {
+fn action_to_comment(action: &Value) -> Option<Comment> {
     let id = action.get("id")?.as_str()?.to_string();
     let text = action.get("data")?.get("text")?.as_str()?.to_string();
     let author = action

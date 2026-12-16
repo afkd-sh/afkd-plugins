@@ -26,10 +26,10 @@ use serde_json::{json, Map, Value};
 
 use crate::account::{Account, Clients};
 use crate::attachment::{write_atomic, MAX_ATTACHMENT_BYTES};
-use crate::board::BoardError;
+use crate::board::{BoardClient, BoardError};
 use crate::card::ACTION_TAG;
 use crate::card_files;
-use crate::client::{action_to_comment, parse_labels_field, TrelloClient};
+use crate::client::{parse_labels_field, TrelloClient};
 use crate::common::Diag;
 use crate::handles::{
     build_attachment, build_board, build_card, build_check_items, build_checklist, build_comment,
@@ -472,10 +472,7 @@ fn write_card_files(
     card: &mut WireHandle<CardFields>,
 ) -> Result<(), String> {
     let trello_id = parse_read_key(&card.key).unwrap_or(&card.key).to_string();
-    let comments: Vec<_> = comment_actions(client, &trello_id, usize::MAX)?
-        .iter()
-        .filter_map(action_to_comment)
-        .collect();
+    let comments = client.every_card_comment(&trello_id).map_err(trello)?;
     card_files::write(state_dir, &trello_id, &mut card.fields, &comments)
         .map_err(|e| format!("{action}: {e}"))
 }
