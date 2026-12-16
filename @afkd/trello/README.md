@@ -164,7 +164,8 @@ by their exact name, and one the board lacks is refused naming what it has. A sc
 as the operation does, with the operation's own sentence, and exits non-zero; `add_label.py`
 never creates a label, and `remove_label.py` and `remove_member.py` on something the card
 lacks print the card and write nothing. Each is a `python3` program of the standard library
-alone.
+alone. `card.py` and `cards.py` print the description itself, a card's handle as the script
+shapes it, since they read Trello directly and write no file.
 
 | Script                   | Does                                           |
 |--------------------------|------------------------------------------------|
@@ -255,7 +256,8 @@ handle for the card, the same handle [`trello.cards`](#the-reads) and
 | `key`              | `str`          | `trello:<Trello's 24-character id>`, for every card, claimed or read |
 | `number`           | `int`          | Trello's `idShort`, the number in the card's address |
 | `name`, `url`      | `str`          | the card's name and its address on trello.com      |
-| `description`      | `str`          | markdown, `""` when empty                          |
+| `description_file` | `str?`         | the path of the file holding the card's whole description, `nil` unless a claim or `trello.card` wrote it |
+| `comments_file`    | `str?`         | the path of the file holding the card's comments as JSON, `nil` unless a claim or `trello.card` wrote it |
 | `board`            | `str`          | the board's short link                             |
 | `list`             | `str`          | the name of the list the card is in                |
 | `labels`           | `list[str]`    | the names of the labels on the card                |
@@ -273,6 +275,23 @@ which has no name. The `key` is the card's own, so a claimed card and the same c
 with `trello.cards` or `trello.card` are `==`; the claim comment and the list a card was
 claimed from, which the key no longer carries, are the plugin's
 [to keep](#the-claim-the-key-no-longer-carries).
+
+**The description and the comments are files.** No reply carries a card's description or its
+comments, whatever their length, so nothing of either is ever cut. A claim and a
+`trello.card` write the description byte for byte to
+`<state directory>/cards/<card id>/description.md` and the comments to `comments.json` beside
+it, and the handle's `description_file` and `comments_file` are their absolute paths. Each
+read of the card rewrites both, and they stay after the run, so a post-run slot can still
+read or hash them: a config that compares a card's description between two reads compares
+the file's, which does not move as the card's other content grows. `comments.json` is a JSON
+array, oldest first, of `{"id", "author", "author_name", "body", "at"}`: the comment's id,
+its author's Trello id and display name, its text, and when it was posted as RFC 3339 UTC.
+A claim and `trello.card` both write every comment the card has, the claim comment among
+them, reading past Trello's 1000 to the oldest. The paths are `nil` from `trello.cards`, from
+every write, and from a plugin afkd gave no state directory. A claim that cannot write the
+files is given back, as one whose card cannot be read is: its claim comment is deleted, a
+parked card is badged again, the service log says what could not be written, and the beat
+is idle. A `trello.card` that cannot write them returns an `.err`.
 
 afkd runs a slot's statements in the order they are written, and each call it makes is one
 request to the plugin, which does it through the account it is passed first. A call is one of
@@ -354,9 +373,11 @@ folder: when the plugin wins the claim it downloads every upload the card carrie
 file Trello hosts that its description and comments link, each at most 10 MiB, and
 `task/README.md` links each by its relative path, `![shot.png](<shot.png>)`, instead of the
 Trello url. An upload no text links is listed under a closing `## Files` section. The
-handle's `description` is still Trello's own text. A file that cannot be downloaded never
-fails the claim: its README link keeps the Trello url, the service log says why, and the
-agent can fetch it with `download_attachment.py`. The downloads live in the plugin's own state
+card's own two files come with the claim too, as `task/description.md` and
+`task/comments.json`, and the brief ends with a section that says so; no download is ever
+named either, nor `README.md`. A file that cannot be downloaded never fails the claim: its
+README link keeps the Trello url, the service log says why, and the agent can fetch it with
+`download_attachment.py`. The downloads live in the plugin's own state
 directory until the unit finishes or is released, and are deleted then; with no state
 directory nothing is downloaded and every link stays Trello's. The credential is sent only to
 trello.com and the `base_url`'s origin, so a link to anywhere else is never fetched.
@@ -766,7 +787,7 @@ A card's comment, and a checklist, is found by its own id alone.
 
 | Call                                                | Gives |
 |-----------------------------------------------------|-------|
-| `trello.card(acct, id)`                             | the `trello.Card` whose short link or Trello id is `id`, the same handle `cards` hands back for it; a card Trello has none of is an `.err` naming the id |
+| `trello.card(acct, id)`                             | the `trello.Card` whose short link or Trello id is `id`, the same handle `cards` hands back for it but with its `description_file` and `comments_file` written; a card Trello has none of is an `.err` naming the id |
 | `trello.cards(acct, board, ~filters…)`              | `list[trello.Card]` of the board matching every filter given, list by list in the board's order, each list top to bottom. The plugin reads the whole board, paging past Trello's 1000 cards, then filters, orders and cuts at `limit` |
 | `trello.comments(acct, card, ~limit = 200)`         | `list[trello.Comment]`: the newest `limit` (1 to 1000), oldest first, paging Trello's actions with `before` |
 | `trello.checklists(acct, card)`                     | `list[trello.Checklist]`, in the card's order |
@@ -1197,13 +1218,15 @@ few things. Each is deliberate, and none changes what a config means.
 - **No stop mid-claim.** The built-in abandons a claim a shutdown lands in the middle of;
   the plugin cannot see afkd stop, so it finishes the claim, and afkd hands the unit
   straight back with a release. The card ends where the built-in leaves it.
-- **One reply is at most 64 KiB.** A brief longer than that is handed over whole as
-  `task/README.md`, from a file the plugin writes into its own task-files folder, so the
-  agent gets the description and the newest comments however long they are. It is cut only
-  when afkd sends no `state_dir` or the file cannot be written, and then with a note at the
-  end that says what was cut and that the rest is not in the task folder; the note names no
-  skill. A thread with more new comments than fit in one reply delivers the newest, and
-  names the ones left out in the service log.
+- **One reply is at most 64 KiB.** The description is never on the line: it is in its own
+  file. A brief longer than the line is handed over whole as `task/README.md`, from a file
+  the plugin writes into its own task-files folder, so the agent gets the description and the
+  newest comments however long they are. It is cut only when afkd sends no `state_dir` or the
+  file cannot be written, and then with a note at the end that says what was cut and where
+  the rest is: the card's whole description and comments are in `description.md` and
+  `comments.json` when the card files were written, and otherwise it is not in the task
+  folder; the note names no skill. A thread with more new comments than fit in one reply
+  delivers the newest, and names the ones left out in the service log.
 - **One poll scans for at most 20 seconds.** Each claim attempt waits three seconds for a
   rival's marker to show, so a scan that keeps losing races stops after seven and leaves the
   rest of the list for the next poll. And every call the plugin answers comes back within

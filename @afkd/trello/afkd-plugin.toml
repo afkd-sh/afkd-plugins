@@ -1,5 +1,5 @@
 name = "@afkd/trello"
-version = "0.22.0"
+version = "0.23.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -53,10 +53,17 @@ doc = "A card on a Trello board, claimed by a service or read from a board"
   doc = "The link to the card on Trello"
   type = "str"
 
+  # The path of `description.md`, which holds the whole description in Markdown.
   [[handle.field]]
-  name = "description"
-  doc = "The card's description in Markdown, empty when it has none"
-  type = "str"
+  name = "description_file"
+  doc = "The card's description as a file, nil unless read by trello.card or a claim"
+  type = "str?"
+
+  # The path of `comments.json`, which holds the comments, oldest first.
+  [[handle.field]]
+  name = "comments_file"
+  doc = "The card's comments as a JSON file, nil unless read by trello.card or a claim"
+  type = "str?"
 
   # The board's short link.
   [[handle.field]]

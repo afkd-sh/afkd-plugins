@@ -11,7 +11,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::board::Comment;
 use crate::handles::CardFields;
+use crate::rfc3339;
 
 /// The plugin protocol version this plugin speaks.
 pub(crate) const PROTO: u32 = 2;
@@ -78,13 +80,16 @@ pub(crate) enum Request {
     /// parameter name — the item it acts on among them, as the handle of a unit this
     /// plugin handed over. Answered by every proto 2 plugin, so it is never listed. A child
     /// afkd starts for this one call gets no `hello`: the call carries the `proto` a `hello`
-    /// would have.
+    /// would have, and the `state_dir` of the plugin's own directory, which `hello` would
+    /// have named too.
     Call {
         action: String,
         #[serde(default)]
         args: serde_json::Map<String, serde_json::Value>,
         #[serde(default)]
         proto: Option<u32>,
+        #[serde(default)]
+        state_dir: Option<String>,
     },
     /// A call from a later afkd.
     #[serde(other)]
@@ -198,7 +203,7 @@ impl WireFile {
     }
 }
 
-/// One comment in a `comments` reply.
+/// One comment in a `comments` reply, and in a card's `comments.json`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub(crate) struct WireComment {
     pub(crate) id: String,
@@ -206,6 +211,18 @@ pub(crate) struct WireComment {
     pub(crate) author_name: String,
     pub(crate) body: String,
     pub(crate) at: String,
+}
+
+impl From<&Comment> for WireComment {
+    fn from(comment: &Comment) -> Self {
+        Self {
+            id: comment.id.clone(),
+            author: comment.author.clone(),
+            author_name: comment.author_name.clone(),
+            body: comment.text.clone(),
+            at: rfc3339::format_utc(comment.posted_at),
+        }
+    }
 }
 
 /// The `poll` reply that hands `unit` over, serialized.
@@ -218,25 +235,29 @@ pub(crate) fn comments_line(comments: &[WireComment]) -> String {
     serde_json::json!({ "comments": comments }).to_string()
 }
 
-/// A `poll` reply [`fit_poll`] made fit: the line, and what it cut.
+/// A `poll` reply [`fit_poll`] made fit: the line, and whether it cut the brief.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Fitted {
     pub(crate) line: String,
-    /// Whether the handle's `description` field was cut.
-    pub(crate) description_cut: bool,
     /// Whether the `task/README.md` brief was cut.
     pub(crate) brief_cut: bool,
 }
 
-/// `text`'s first `n` bytes and the trailer saying that `what` was cut there, of how many
-/// bytes, and where the rest is: in `task/README.md` when `whole` (the brief is handed over
-/// whole), else nowhere in the task folder.
-fn cut_text(text: &str, n: usize, what: &str, whole: bool) -> String {
-    let rest = if whole {
-        "task/README.md holds it whole"
+/// What a cut brief's trailer says about the rest: the card's whole description and comments
+/// are in the task folder's two card files when `unit` hands both over, else the rest is
+/// nowhere in it.
+fn rest_of(unit: &WireUnit) -> &'static str {
+    let has = |path: &str| unit.files.iter().any(|f| f.path == path);
+    if has(crate::DESCRIPTION_TASK_FILE) && has(crate::COMMENTS_TASK_FILE) {
+        "the card's whole description and comments are in description.md and comments.json"
     } else {
         "the rest is not in the task folder"
-    };
+    }
+}
+
+/// `text`'s first `n` bytes and the trailer saying that `what` was cut there, of how many
+/// bytes, and where the rest is: `rest`.
+fn cut_text(text: &str, n: usize, what: &str, rest: &str) -> String {
     format!(
         "{}\n\n[afkd-trello: this {what} was cut at {n} of {} bytes to fit afkd's 64 KiB \
          plugin line; {rest}]",
@@ -286,65 +307,35 @@ fn longest_fitting(text: &str, line: impl Fn(usize) -> String) -> Option<usize> 
     Some(fits)
 }
 
-/// Fit a `poll` reply under [`MAX_REPLY`], and return the line and what was cut: nothing
-/// when it fits as it is, else the handle's `description` field, the brief whole beside it if
-/// it can be, and only then the unit's `task/README.md` text too.
+/// Fit a `poll` reply under [`MAX_REPLY`], and return the line and whether it cut the brief:
+/// nothing is cut when it fits as it is, else only the unit's `task/README.md` text is.
 ///
-/// Each cut keeps the longest prefix, at a char boundary, that still fits beside a trailer
-/// saying what was cut and whether `task/README.md` holds it whole: a description cut beside
-/// a brief that stays whole (inline or a `from` file) says it does, a cut brief says the rest
-/// is not in the task folder. `None` when not even both trailers alone fit, which only a
-/// unit whose *other* fields overflow can reach.
+/// The cut keeps the longest prefix, at a char boundary, that still fits beside a trailer
+/// saying the brief was cut and where the rest is: the card's description and comments, whole
+/// in the task folder's card files when the unit hands them over, else nowhere in the task
+/// folder. `None` when the unit's brief is no inline text, or when not even the trailer alone
+/// fits, which only a unit whose *other* fields overflow can reach.
 pub(crate) fn fit_poll(unit: &WireUnit) -> Option<Fitted> {
     let line = fire_line(unit);
     if line.len() <= MAX_REPLY {
         return Some(Fitted {
             line,
-            description_cut: false,
             brief_cut: false,
         });
-    }
-    let description = &unit.fields.description;
-    let has_brief = unit.files.iter().any(|f| f.path == crate::TASK_FILE);
-    let with_description = |n: usize, whole: bool| {
-        let mut cut = unit.clone();
-        cut.fields.description = cut_text(description, n, "description", whole);
-        cut
-    };
-    let mut unit = unit.clone();
-    let mut description_cut = false;
-    if !description.is_empty() {
-        if let Some(n) =
-            longest_fitting(description, |n| fire_line(&with_description(n, has_brief)))
-        {
-            return Some(Fitted {
-                line: fire_line(&with_description(n, has_brief)),
-                description_cut: true,
-                brief_cut: false,
-            });
-        }
-        // Not even the description's trailer alone fits beside the brief: keep the shorter of
-        // the two, and cut the brief.
-        let bare = with_description(0, false);
-        if bare.fields.description.len() < description.len() {
-            unit = bare;
-            description_cut = true;
-        }
     }
     let brief = unit.files.iter().position(|f| f.path == crate::TASK_FILE)?;
     let FileSource::Text(text) = &unit.files[brief].source else {
         return None;
     };
-    let text = text.clone();
+    let rest = rest_of(unit);
     let with_brief = |n: usize| {
         let mut cut = unit.clone();
-        cut.files[brief].source = FileSource::Text(cut_text(&text, n, "brief", false));
+        cut.files[brief].source = FileSource::Text(cut_text(text, n, "brief", rest));
         fire_line(&cut)
     };
-    let n = longest_fitting(&text, with_brief)?;
+    let n = longest_fitting(text, with_brief)?;
     Some(Fitted {
         line: with_brief(n),
-        description_cut,
         brief_cut: true,
     })
 }
@@ -378,12 +369,6 @@ mod tests {
     /// A trello unit as the plugin hands one over: the short link as the id, the card's
     /// ObjectId as the key, the four env names the skill reads.
     fn unit(text: &str) -> WireUnit {
-        unit_with("It retries forever.", text)
-    }
-
-    /// The same, the card's description `description` in its handle's fields beside the
-    /// brief `text`.
-    fn unit_with(description: &str, text: &str) -> WireUnit {
         WireUnit {
             id: "1Rkelydw".into(),
             key: "trello:6a4dd5de1234abcd5678ef90".into(),
@@ -391,7 +376,9 @@ mod tests {
                 number: 12,
                 name: "修复 the retry storm 🚨".into(),
                 url: "https://trello.com/c/1Rkelydw/12-retry-storm".into(),
-                description: description.into(),
+                description_file: None,
+                comments_file: None,
+                description: "It retries forever.".into(),
                 board: "BID".into(),
                 list: "Up for Grabs".into(),
                 labels: vec!["afkd/ready".into(), "Väntar på svar".into()],
@@ -491,11 +478,13 @@ mod tests {
             action,
             args,
             proto,
+            state_dir,
         } = call
         else {
             panic!("{call:?}");
         };
         assert_eq!(action, "move_to");
+        assert_eq!(state_dir, None, "a slot's call names no directory");
         assert_eq!(args["card"]["key"], "c#m");
         assert_eq!(args["list"], "Blockerat / Väntar");
         assert_eq!(args["at"], "Bottom");
@@ -508,7 +497,8 @@ mod tests {
         let bare: Request = serde_json::from_str(r#"{"call":"call","action":"archive"}"#).unwrap();
         assert!(matches!(
             bare,
-            Request::Call { action, args, proto: None } if action == "archive" && args.is_empty()
+            Request::Call { action, args, proto: None, state_dir: None }
+                if action == "archive" && args.is_empty()
         ));
     }
 
@@ -528,11 +518,16 @@ mod tests {
             action,
             args,
             proto,
+            state_dir,
         } = call
         else {
             panic!("{call:?}");
         };
         assert_eq!((action.as_str(), proto), ("cards", Some(2)));
+        assert_eq!(
+            state_dir.as_deref(),
+            Some("/srv/afkd/plugin-state/@afkd/trello")
+        );
         assert_eq!(args["acct"]["token"], "t");
         assert_eq!(args["limit"], 5);
     }
@@ -631,7 +626,6 @@ mod tests {
             fit_poll(&u),
             Some(Fitted {
                 line: fire_line(&u),
-                description_cut: false,
                 brief_cut: false
             })
         );
@@ -644,12 +638,8 @@ mod tests {
     fn an_oversized_brief_is_cut_at_a_char_boundary_to_fit() {
         let body = "看起来不对 🚨 — ".repeat(8_000);
         let u = unit(&body);
-        let Fitted {
-            line,
-            description_cut,
-            brief_cut,
-        } = fit_poll(&u).expect("the cut fits");
-        assert!((description_cut, brief_cut) == (false, true));
+        let Fitted { line, brief_cut } = fit_poll(&u).expect("the cut fits");
+        assert!(brief_cut);
         assert!(line.len() <= MAX_REPLY, "{}", line.len());
         assert!(
             line.len() > MAX_REPLY - 8,
@@ -671,9 +661,9 @@ mod tests {
         // Everything but the brief is untouched.
         assert_eq!(reply["unit"]["key"], "trello:6a4dd5de1234abcd5678ef90");
         assert_eq!(reply["unit"]["env"]["TRELLO_TOKEN"], "t");
-        assert_eq!(
-            reply["unit"]["fields"]["description"],
-            "It retries forever."
+        assert!(
+            reply["unit"]["fields"].get("description").is_none(),
+            "no reply carries the description"
         );
         assert_eq!(
             reply["unit"]["args"],
@@ -683,54 +673,41 @@ mod tests {
         assert_eq!(reply["unit"]["args"]["account"]["token"], "t");
     }
 
-    /// A description over the line beside a short brief is the field cut, at a char
-    /// boundary and with its trailer, and the brief is left whole.
+    /// A brief cut beside the two card files says the card's whole description and comments
+    /// are in them, and leaves both entries as they are.
     #[test]
-    fn an_oversized_description_is_cut_and_the_brief_left_whole() {
-        let description = "看起来不对 🚨 — ".repeat(8_000);
-        let u = unit_with(&description, "short brief");
-        let Fitted {
-            line,
-            description_cut,
-            brief_cut,
-        } = fit_poll(&u).expect("the cut fits");
-        assert!((description_cut, brief_cut) == (true, false));
-        assert!(
-            line.len() <= MAX_REPLY && line.len() > MAX_REPLY - 8,
-            "{}",
-            line.len()
-        );
-        let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
-        let cut = reply["unit"]["fields"]["description"].as_str().unwrap();
-        assert!(cut.contains("this description was cut at"), "{cut}");
-        assert!(cut.contains(&format!("of {} bytes", description.len())));
-        assert!(
-            cut.ends_with("plugin line; task/README.md holds it whole]"),
-            "{cut}"
-        );
-        assert!(description.starts_with(cut.split("\n\n[afkd-trello:").next().unwrap()));
-        assert_eq!(reply["unit"]["files"][0]["text"], "short brief");
-    }
-
-    /// A brief handed over as a `from` file is as whole as an inline one: a description cut
-    /// beside it says `task/README.md` holds it whole.
-    #[test]
-    fn a_description_cut_beside_a_from_brief_says_the_file_holds_it_whole() {
-        let description = "看起来不对 🚨 — ".repeat(8_000);
-        let u = with_brief_from(
-            &unit_with(&description, "short brief"),
-            "/state/task-files/k/README.md",
-        );
+    fn a_brief_cut_beside_the_card_files_says_they_hold_the_rest() {
+        let mut u = unit(&"看起来不对 🚨 — ".repeat(8_000));
+        u.files.push(WireFile::from_path(
+            crate::DESCRIPTION_TASK_FILE,
+            "/state/cards/c/description.md",
+        ));
+        u.files.push(WireFile::from_path(
+            crate::COMMENTS_TASK_FILE,
+            "/state/cards/c/comments.json",
+        ));
         let fitted = fit_poll(&u).expect("the cut fits");
-        assert!((fitted.description_cut, fitted.brief_cut) == (true, false));
+        assert!(fitted.brief_cut);
+        assert!(fitted.line.len() <= MAX_REPLY);
         let reply: serde_json::Value = serde_json::from_str(&fitted.line).unwrap();
-        assert!(reply["unit"]["fields"]["description"]
-            .as_str()
-            .unwrap()
-            .ends_with("plugin line; task/README.md holds it whole]"));
+        let text = reply["unit"]["files"][0]["text"].as_str().unwrap();
+        assert!(
+            text.ends_with(
+                "plugin line; the card's whole description and comments are in description.md \
+                 and comments.json]"
+            ),
+            "{}",
+            &text[text.len() - 200..]
+        );
         assert_eq!(
-            reply["unit"]["files"][0],
-            serde_json::json!({"path": "task/README.md", "from": "/state/task-files/k/README.md"})
+            reply["unit"]["files"][1],
+            serde_json::json!({"path": "task/description.md",
+                               "from": "/state/cards/c/description.md"})
+        );
+        assert_eq!(
+            reply["unit"]["files"][2],
+            serde_json::json!({"path": "task/comments.json",
+                               "from": "/state/cards/c/comments.json"})
         );
     }
 
@@ -748,7 +725,7 @@ mod tests {
         assert_eq!(from.files.len(), 2);
         assert_eq!(from.files[1], u.files[1]);
         let fitted = fit_poll(&from).expect("a path fits");
-        assert!(!fitted.brief_cut && !fitted.description_cut);
+        assert!(!fitted.brief_cut);
         assert!(fitted.line.len() <= MAX_REPLY);
         let reply: serde_json::Value = serde_json::from_str(&fitted.line).unwrap();
         assert_eq!(
@@ -756,29 +733,6 @@ mod tests {
             serde_json::json!({"path": "task/README.md", "from": "/state/task-files/k/README.md"})
         );
         assert_eq!(fitted.line, fire_line(&from));
-    }
-
-    /// A description and a brief that both hold the whole card, over the line together: the
-    /// description is cut to its trailer, and the brief to what is left.
-    #[test]
-    fn a_description_repeated_in_the_brief_cuts_both() {
-        let description = "看起来不对 🚨 — ".repeat(8_000);
-        let u = unit_with(&description, &description);
-        let Fitted {
-            line,
-            description_cut,
-            brief_cut,
-        } = fit_poll(&u).expect("the cut fits");
-        assert!((description_cut, brief_cut) == (true, true));
-        assert!(line.len() <= MAX_REPLY, "{}", line.len());
-        let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
-        let cut = reply["unit"]["fields"]["description"].as_str().unwrap();
-        assert!(
-            cut.starts_with("\n\n[afkd-trello: this description was cut at 0 of"),
-            "{cut}"
-        );
-        assert!(cut.ends_with("plugin line; the rest is not in the task folder]"));
-        assert!(reply["unit"]["files"][0]["text"].as_str().unwrap().len() > 60_000);
     }
 
     /// A unit whose fields besides the brief overflow the line cannot be handed over at

@@ -107,7 +107,38 @@ fn origin(url: &str) -> Option<Origin> {
     ))
 }
 
+/// The most comment actions Trello gives one page of a card's actions.
+const COMMENT_PAGE: usize = 1000;
+
 impl TrelloClient {
+    /// The body of one page of card `card_id`'s comment actions, the newest
+    /// [`COMMENT_PAGE`] below action id `before`, or of all the card has when there is none.
+    fn comment_page(
+        &self,
+        stage: &'static str,
+        card_id: &str,
+        before: Option<&str>,
+    ) -> Result<String, BoardError> {
+        // `actions?filter=commentCard` returns the card's comment actions.
+        let mut req = self
+            .http
+            .request("GET", &format!("/cards/{card_id}/actions"))
+            .query("filter", "commentCard")
+            // Pin the creator fields the brief attributes with, so the resolution in
+            // `action_to_comment` does not depend on Trello's default action shape.
+            .query("memberCreator_fields", "fullName,username")
+            // Trello's actions endpoint defaults to the newest **50**, so without
+            // this the claim-lock read, the feedback delta and the backstop diff
+            // all judge a long thread off a window — and disagree with the nested
+            // array `list_cards` asks 1000 of. Same cap, one meaning of "the card's
+            // comments".
+            .query("limit", "1000");
+        if let Some(before) = before {
+            req = req.query("before", before);
+        }
+        self.http.send(stage, req)
+    }
+
     /// A client pointed at `base` — the `base_url` setting, which defaults to the public
     /// API — authenticating with `key` + `token`. Uses the default connect/read
     /// timeouts.
@@ -461,23 +492,33 @@ impl BoardClient for TrelloClient {
     }
 
     fn card_comments(&self, card_id: &str) -> Result<Vec<Comment>, BoardError> {
+        let body = self.comment_page("read comments", card_id, None)?;
+        parse_comments("read comments", &body)
+    }
+
+    fn every_card_comment(&self, card_id: &str) -> Result<Vec<Comment>, BoardError> {
         let stage = "read comments";
-        // `actions?filter=commentCard` returns the card's comment actions.
-        let req = self
-            .http
-            .request("GET", &format!("/cards/{card_id}/actions"))
-            .query("filter", "commentCard")
-            // Pin the creator fields the brief attributes with, so the resolution in
-            // `action_to_comment` does not depend on Trello's default action shape.
-            .query("memberCreator_fields", "fullName,username")
-            // Trello's actions endpoint defaults to the newest **50**, so without
-            // this the claim-lock read, the feedback delta and the backstop diff
-            // all judge a long thread off a window — and disagree with the nested
-            // array `list_cards` asks 1000 of. Same cap, one meaning of "the card's
-            // comments".
-            .query("limit", "1000");
-        let body = self.http.send(stage, req)?;
-        parse_comments(stage, &body)
+        let mut comments: Vec<Comment> = Vec::new();
+        let mut before: Option<String> = None;
+        loop {
+            let body = self.comment_page(stage, card_id, before.as_deref())?;
+            let value = BoardError::decode_json(stage, &body)?;
+            let page = BoardError::as_array(stage, &value, "actions")?;
+            comments.extend(page.iter().filter_map(action_to_comment));
+            // The next page is what lies below the oldest action this one held; a page
+            // short of the cap is the last.
+            let oldest = page
+                .iter()
+                .filter_map(|a| a.get("id").and_then(Value::as_str))
+                .min();
+            match oldest {
+                Some(oldest) if page.len() >= COMMENT_PAGE => before = Some(oldest.to_string()),
+                _ => break,
+            }
+        }
+        comments.sort_by(|a, b| a.id.cmp(&b.id));
+        comments.dedup_by(|a, b| a.id == b.id);
+        Ok(comments)
     }
 
     fn card_created_at(&self, card_id: &str) -> Result<SystemTime, BoardError> {
@@ -1663,6 +1704,32 @@ mod tests {
         assert!(req.has_query("limit", "1000"));
         assert!(req.has_query("key", "k"));
         assert!(req.has_query("token", "t"));
+    }
+
+    /// A card with more comments than Trello's page holds is read on past it: the second
+    /// request asks for what lies `before` the oldest action of the first, and a page short
+    /// of the cap ends the read. The comments come back oldest first, none twice.
+    #[test]
+    fn every_card_comment_pages_past_trellos_thousand() {
+        let action = |n: u64| {
+            format!(r#"{{"id":"5f{n:022x}","idMemberCreator":"m1","data":{{"text":"c{n}"}}}}"#)
+        };
+        let page = |range: std::ops::RangeInclusive<u64>| {
+            let actions: Vec<String> = range.rev().map(action).collect();
+            ok_json(&format!("[{}]", actions.join(",")))
+        };
+        let stub = Stub::serve_seq(vec![page(201..=1200), page(1..=200)]);
+        let client = stub.client("k", "t");
+
+        let comments = client.every_card_comment("CARD").unwrap();
+        let texts: Vec<String> = comments.iter().map(|c| c.text.clone()).collect();
+        let expected: Vec<String> = (1..=1200).map(|n| format!("c{n}")).collect();
+        assert_eq!(texts, expected);
+
+        let requests = stub.captured_seq(2);
+        assert!(!requests[0].query().iter().any(|(k, _)| k == "before"));
+        assert!(requests[1].has_query("before", &format!("5f{:022x}", 201)));
+        assert!(requests[1].has_query("limit", "1000"));
     }
 
     /// The instant both creation-time routes must agree on: 2026-07-23T05:37:30Z,
