@@ -375,9 +375,9 @@ file Trello hosts that its description and comments link, each at most 10 MiB, a
 Trello url. An upload no text links is listed under a closing `## Files` section. The
 card's own two files come with the claim too, as `task/description.md` and
 `task/comments.json`, and the brief ends with a section that says so; no download is ever
-named either, nor `README.md`. A file that cannot be downloaded never
-fails the claim: its README link keeps the Trello url, the service log says why, and the
-agent can fetch it with `download_attachment.py`. The downloads live in the plugin's own state
+named either, nor `README.md`. A file that cannot be downloaded never fails the claim: its
+README link keeps the Trello url, the service log says why, and the agent can fetch it with
+`download_attachment.py`. The downloads live in the plugin's own state
 directory until the unit finishes or is released, and are deleted then; with no state
 directory nothing is downloaded and every link stays Trello's. The credential is sent only to
 trello.com and the `base_url`'s origin, so a link to anywhere else is never fetched.
@@ -1225,8 +1225,8 @@ few things. Each is deliberate, and none changes what a config means.
   file cannot be written, and then with a note at the end that says what was cut and where
   the rest is: the card's whole description and comments are in `description.md` and
   `comments.json` when the card files were written, and otherwise it is not in the task
-  folder; the note names no skill. A thread with more new comments than fit in one reply delivers the newest, and
-  names the ones left out in the service log.
+  folder; the note names no skill. A thread with more new comments than fit in one reply
+  delivers the newest, and names the ones left out in the service log.
 - **One poll scans for at most 20 seconds.** Each claim attempt waits three seconds for a
   rival's marker to show, so a scan that keeps losing races stops after seven and leaves the
   rest of the list for the next poll. And every call the plugin answers comes back within

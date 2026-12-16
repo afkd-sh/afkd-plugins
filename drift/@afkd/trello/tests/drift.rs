@@ -208,10 +208,10 @@ fn seed() -> (FakeTrello, String) {
 /// claim and the run mid-flight; then it reads the card's comments with `trello.comments` and
 /// writes one saying how many it read with `trello.create_comment`, writes every field of the
 /// card's handle to [`FIELDS`], a line each, and copies the file the handle's
-/// `description_file` names to [`DESCRIPTION`]. Its
-/// `on_claim` first reads the board's cards of the list with `trello.cards` and faults the run
-/// unless the card it was passed is `==` the one card read ([`claim_check`]) — the claimed card
-/// and the card read are one handle to a real afkd.
+/// `description_file` names to [`DESCRIPTION`]. Its `on_claim` first reads the board's cards of
+/// the list with `trello.cards` and faults the run unless the card it was passed is `==` the one
+/// card read ([`claim_check`]) — the claimed card and the card read are one handle to a real
+/// afkd.
 fn service(home: &Path, base_url: &str) -> String {
     service_with(
         home,
