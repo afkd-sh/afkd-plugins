@@ -3040,6 +3040,7 @@ fn the_plugin_tree_imports_nothing_outside_the_standard_library() {
         "stat",
         "sys",
         "threading",
+        "time",
         "unicodedata",
         "urllib",
     ];
