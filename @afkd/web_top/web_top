@@ -442,17 +442,20 @@ def began_after_start(path, run):
     snapshot of the service — so the burst must leave it to the live stream.
 
     True only when `run["in_flight"]` is set (a `began` and no `ended`) and the dir's
-    `trace.jsonl` was last written at or after `STARTED_NS`. Only an idle service's burst asks
-    (see `tree_backfill_window`): the relay reads the disk **after** it forwards a
-    subscriber's snapshot, so an unfinished run of this process's lifetime on a service that
-    snapshot called idle began after the snapshot, and every one of its frames arrives live,
-    from its first `opened`. Serving it as well would hand the page a tree and a log still
-    being written, cut wherever the read landed.
+    `trace.jsonl` was last written at or after `STARTED_NS`. Only a burst for a service **at
+    rest** asks (see `tree_backfill_window`): the relay reads the disk **after** it forwards a
+    subscriber's snapshot, so when that snapshot says no run or lifecycle body can be in
+    progress, an unfinished run of this process's lifetime began after it, and every one of
+    its frames arrives live, from its first `opened`. Serving it as well would hand the page a
+    tree and a log still being written, cut wherever the read landed.
 
-    Safe because it never hides history: a `began`-only run whose trace is older than
-    `STARTED_NS` is a dead daemon's (`RunSpan::Begun`: "or its daemon went away mid-run"). The
-    relay is a companion the daemon starts, so that run cannot have begun after any
-    subscriber's snapshot and is served as the newest run, as `afkd top` shows it.
+    That is only as true as the snapshot's word, so the caller must not ask on a snapshot that
+    can hide a body: `busy_ms` reads 0 during a service's `init` and `cleanup` and for a run
+    less than a millisecond old, and a run begun before the snapshot has sent frames this
+    client never gets live. A `began`-only run whose trace is older than `STARTED_NS` is a
+    dead daemon's (`RunSpan::Begun`: "or its daemon went away mid-run"). The relay is a
+    companion the daemon starts, so that run cannot have begun after any subscriber's
+    snapshot and is served as the newest run, as `afkd top` shows it.
 
     A trace that cannot be stat'd is not claimed: `OSError` returns false, so the run is
     served.
@@ -465,7 +468,7 @@ def began_after_start(path, run):
         return False
 
 
-def tree_backfill_window(service_runs, busy):
+def tree_backfill_window(service_runs, at_rest):
     """A service's run-tree window as `(dirs, events)`, off its `(kept, live)` dirs —
     `backfill.rs`'s `tree_backfill_window`, whose three walk rules this mirrors whole, and a
     fourth of its own.
@@ -486,11 +489,14 @@ def tree_backfill_window(service_runs, busy):
       runs than one.
 
     And one rule the Rust has no twin for, because only this relay reads the disk after the
-    snapshot it forwards: for an **idle** service (`busy` false), a run that
+    snapshot it forwards: for a service **at rest** (`at_rest` true: the snapshot's `state` is
+    `armed`, so no run and no `init`/`cleanup` body can be in progress), a run that
     `began_after_start` is skipped as a fire-less dir is — no slot, no vote on the generation
     boundary. It began after the snapshot, so its frames arrive live in full, and the tree and
-    the log tail anchor on the newest *finished* run. A busy service's run in flight is
-    still served mid-run, as the snapshot has it running.
+    the log tail anchor on the newest *finished* run. A service in any other state — `busy`,
+    `starting`, `stopping`, `checking`, or one whose `busy_ms` merely reads 0 mid-`init` — may
+    have a run that began before the snapshot, so its run in flight is still served mid-run,
+    as `afkd top` shows it.
 
     The kept dirs are returned oldest -> newest, the order the fold rebuilds the live union
     in: the init lifecycle and each fire live in separate run dirs, and chronological
@@ -502,7 +508,7 @@ def tree_backfill_window(service_runs, busy):
     nodes = 0
     for path in reversed(recent_run_dirs(service_runs)):
         run = read_run_trace(path)
-        if run is None or (not busy and began_after_start(path, run)):
+        if run is None or (at_rest and began_after_start(path, run)):
             continue
         if oldest_min is not None and run["max_id"] >= oldest_min:
             break
@@ -738,21 +744,22 @@ def sanitize_log_line(text):
 
 def backfill_frames(bases, targets, log_lines):
     """The run frames of one subscriber's burst, in order, off the `(kept, live)` roots
-    `bases` — the wire twin of `host::served_backfill_lines`.
+    `bases` — the wire twin of `host::served_backfill_lines`. `targets` are the
+    `(service, busy, at_rest)` triples `snapshot_targets` gives.
 
     Per service, its run-tree window across both roots replayed as `backfill` frames, then
     the `run.log` tail of that window's **newest** dir as `backfill_log` frames. The log
     anchors on `dirs[-1]` — the exact dir the tree burst ended on, not a second picker —
     which is what makes the two structurally unable to disagree about which dir is real. For
-    an idle service `dirs[-1]` is therefore the newest *finished* run: a run that began after
-    the snapshot is left to the live stream (see `tree_backfill_window`).
+    a service at rest `dirs[-1]` is therefore the newest *finished* run: a run that began
+    after the snapshot is left to the live stream (see `tree_backfill_window`).
 
     The tail is bounded by `log_lines`, the ring bound this subscriber was told on its
     `stream` event: serving more would be serving lines the page drops on arrival.
     """
     frames = []
-    for name, busy in targets:
-        dirs, events = tree_backfill_window(service_runs(bases, name), busy)
+    for name, busy, at_rest in targets:
+        dirs, events = tree_backfill_window(service_runs(bases, name), at_rest)
         for event in events:
             frames.append({"type": "backfill", "service": name, "event": event})
         if not dirs:
@@ -796,11 +803,20 @@ def served_burst(runs_dir, runs_named, live_dir, targets, log_lines):
 
 
 def snapshot_targets(snapshot):
-    """The `(service, busy)` pairs a burst reads run dirs for, off the attach snapshot.
+    """The `(service, busy, at_rest)` triples a burst reads run dirs for, off the attach
+    snapshot.
 
     The very list the snapshot seeded, which is where the daemon takes its own targets from
     (`host.rs`, `backfill_targets`) — so the burst can never name a service the board has
     not seen, and a frame naming one would be dropped by the page's fold anyway.
+
+    `busy` is `busy_ms` being non-zero, as the daemon takes it. `at_rest` is the stricter
+    word the skip of a run begun after the snapshot needs (`began_after_start`): the entry's
+    `state` is `armed` and it is not busy. `busy_ms` alone is not that word, for it reads 0
+    while a service runs its `init` or `cleanup` (the daemon clears `run_started_at` on
+    `starting`) and for a run less than a millisecond old; and any state but `armed` —
+    `starting`, `stopping`, `checking`, `queued`, a word not known — can have a body that
+    began before the snapshot.
     """
     services = snapshot.get("services")
     if not isinstance(services, list):
@@ -814,7 +830,7 @@ def snapshot_targets(snapshot):
             continue
         busy_ms = entry.get("busy_ms")
         busy = not isinstance(busy_ms, bool) and isinstance(busy_ms, int) and busy_ms != 0
-        targets.append((name, busy))
+        targets.append((name, busy, not busy and entry.get("state") == "armed"))
     return targets
 
 
@@ -1408,8 +1424,15 @@ def check_socket(path):
         die("%s: cannot reach the control socket afkd named: %s" % (NAME, err))
 
 
+# The `--backfill` liveness words, each as the `(busy, at_rest)` a snapshot entry of that kind
+# gives (see `snapshot_targets`): `idle` is state `armed`, and `starting` is not busy yet may
+# be running a lifecycle body.
+LIVENESS = {"busy": (True, False), "idle": (False, True), "starting": (False, False)}
+
+
 def inspect(runs_dir, service, liveness):
-    """`--backfill <runs_dir> <service> busy|idle`: the burst that service would be served.
+    """`--backfill <runs_dir> <service> busy|idle|starting`: the burst that service would be
+    served.
 
     One JSON frame per line, on stdout — the operator-facing answer to "what history does a
     tab opening now actually get?". It runs `served_burst` itself, the same producer the
@@ -1426,10 +1449,11 @@ def inspect(runs_dir, service, liveness):
     Reads no stdin and binds no port. The ring bound is the default: this mode has no
     subscriber to have been told another.
     """
-    if liveness not in ("busy", "idle"):
-        die("%s: --backfill takes `busy` or `idle`, not %r" % (NAME, liveness))
+    if liveness not in LIVENESS:
+        die("%s: --backfill takes `busy`, `idle` or `starting`, not %r" % (NAME, liveness))
+    busy, at_rest = LIVENESS[liveness]
     for frame in served_burst(runs_dir, True, live_runs_base(),
-                              [(service, liveness == "busy")], DEFAULT_LOG_LINES):
+                              [(service, busy, at_rest)], DEFAULT_LOG_LINES):
         sys.stdout.write(json.dumps(frame) + "\n")
     sys.stdout.flush()
     return 0
@@ -1441,7 +1465,7 @@ def main():
     # into it.
     if sys.argv[1:2] == ["--backfill"]:
         if len(sys.argv) != 5:
-            die("%s: usage: web_top --backfill <runs_dir> <service> busy|idle" % NAME)
+            die("%s: usage: web_top --backfill <runs_dir> <service> busy|idle|starting" % NAME)
         return inspect(sys.argv[2], sys.argv[3], sys.argv[4])
     call = hello()
     socket_path = named_socket(call)

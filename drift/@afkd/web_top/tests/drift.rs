@@ -2488,8 +2488,8 @@ fn a_late_attach_is_served_the_finished_run_off_disk_before_any_live_frame() {
     //
     // The racing fire is also what must **not** be served: the relay reads the disk after it
     // forwards the snapshot, so the second fire's run dir may already hold a trace and a
-    // `run.log` cut mid-write. The relay leaves such a run to the live stream, so the burst is
-    // the first run's whole tree and log, every opened node closed in it.
+    // `run.log` cut mid-write. For a snapshot that has the service at rest the relay leaves
+    // such a run to the live stream, so the burst is whole runs, every opened node closed in it.
     if !python3_available() {
         eprintln!("skipping: python3 is not on PATH, and the relay is python");
         return;
@@ -2565,28 +2565,40 @@ fn a_late_attach_is_served_the_finished_run_off_disk_before_any_live_frame() {
             .any(|f| f["event"]["node"]["label"] == "echo ライン one"),
         "…including the step the config runs: {opened:#?}"
     );
-    // Only a **finished** run is served: a finished run's trace closes every node it opens, so
-    // each id the burst opens it also closes. This holds whether the racing second fire is
-    // still running at the read (and so left to the live stream) or has already finished (and
-    // is served whole), and fails the way the 2026-12-09 burst did — a run cut mid-write.
-    let closed: Vec<u64> = frames
-        .iter()
-        .filter(|f| f["type"] == "backfill" && f["event"]["op"] == "closed")
-        .filter_map(|f| f["event"]["id"].as_u64())
-        .collect();
-    let unclosed: Vec<&serde_json::Value> = opened
-        .iter()
-        .copied()
-        .filter(|f| {
-            !f["event"]["node"]["id"]
-                .as_u64()
-                .is_some_and(|id| closed.contains(&id))
-        })
-        .collect();
-    assert!(
-        unclosed.is_empty(),
-        "every node the burst opens, it closes: a served run is a finished one: {unclosed:#?}"
-    );
+    // A snapshot that calls the service at rest (`armed`, not busy) has the relay leave a run
+    // begun after it to the live stream, so what it serves is only finished runs. The daemon
+    // queues `welcome` before it builds the snapshot, so the racing second fire can reach `busy`
+    // first: that snapshot has the second run in flight, which the relay then serves mid-run
+    // by design, and the assertion below does not apply to it.
+    let entry = frames[0]["services"]
+        .as_array()
+        .and_then(|all| all.iter().find(|s| s["name"] == BUSY))
+        .unwrap_or_else(|| panic!("the snapshot lists {BUSY}: {:#}", frames[0]));
+    let at_rest = entry["state"] == "armed" && entry["busy_ms"] == 0;
+    if at_rest {
+        // A finished run's trace closes every node it opens, so each id the burst opens it also
+        // closes. This holds whether the racing second fire is still running at the read (and
+        // so left to the live stream) or has already finished (and is served whole), and fails
+        // the way the 2026-12-09 burst did — a run cut mid-write.
+        let closed: Vec<u64> = frames
+            .iter()
+            .filter(|f| f["type"] == "backfill" && f["event"]["op"] == "closed")
+            .filter_map(|f| f["event"]["id"].as_u64())
+            .collect();
+        let unclosed: Vec<&serde_json::Value> = opened
+            .iter()
+            .copied()
+            .filter(|f| {
+                !f["event"]["node"]["id"]
+                    .as_u64()
+                    .is_some_and(|id| closed.contains(&id))
+            })
+            .collect();
+        assert!(
+            unclosed.is_empty(),
+            "every node the burst opens, it closes: a served run is a finished one: {unclosed:#?}"
+        );
+    }
 
     // The log: the served `run.log` tail, already sanitized, carrying the fire's own output.
     let served: Vec<&serde_json::Value> = frames

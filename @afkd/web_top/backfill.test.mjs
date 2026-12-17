@@ -2,7 +2,7 @@
 //
 // The relay reads the daemon's own run corpus off disk and serves it as `backfill` /
 // `backfill_log` frames ahead of a subscriber's live stream. This suite drives that read
-// **as it ships** — by spawning `web_top --backfill <runs_dir> <service> busy|idle`, the
+// **as it ships** — by spawning `web_top --backfill <runs_dir> <service> busy|idle|starting`, the
 // same producer the stream seam calls — and folds what it prints through `fold.mjs`.
 // Re-stating the disk-to-wire map in javascript would be a second implementation to keep in
 // step, which is the trap the whole plugin avoids.
@@ -479,7 +479,18 @@ test("a busy burst still serves the run in flight mid-run", { skip: SKIP_PYTHON 
   assert.deepEqual(burst, servedBurst("runs", "busy"), "the begun-only run is served as the newest");
 });
 
-test("a begun-only run older than the relay is a dead daemon's and is served", { skip: SKIP_PYTHON }, () => {
+test("a starting service's begun-only init run with a fresh trace is served", { skip: SKIP_PYTHON }, () => {
+  // `busy_ms` reads 0 while a service runs its `init`, so the snapshot's `state` is the word:
+  // a `starting` service is not at rest, and a run in flight that began before the snapshot has
+  // sent frames this client never gets live. It is served mid-run, as `afkd top` shows it.
+  const burst = spannedBurst("starting", { newestEnded: false, mtimes: { [NEWEST_RUN]: AN_HOUR_AHEAD } });
+  const without = servedBurst("runs", "starting", { place: (run) => (run === NEWEST_RUN ? [] : ["kept"]) });
+  assert.ok(without.some((f) => f.type === "backfill_log"), "the burst without the newest run has a log tail");
+  assert.notDeepEqual(without, servedBurst("runs", "starting"), "…and differs from the one that serves it");
+  assert.deepEqual(burst, servedBurst("runs", "starting"), "the begun-only init run is served as the newest");
+});
+
+test("a begun-only run older than the relay is a dead daemon's and is served",{ skip: SKIP_PYTHON }, () => {
   // `RunSpan::Begun` also stands for a run "whose daemon went away mid-run". The relay is
   // started by the daemon, so such a run began before every snapshot it forwards: it keeps its
   // recorded mtimes, older than the cutoff, and is the newest run, tree and log, as `afkd top`
