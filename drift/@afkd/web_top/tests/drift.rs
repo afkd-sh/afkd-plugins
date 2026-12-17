@@ -2481,10 +2481,17 @@ fn a_late_attach_is_served_the_finished_run_off_disk_before_any_live_frame() {
     // and asserts its stream carries that run's tree and its `run.log` tail.
     //
     // The ordering half is what a burst injected in the wrong place would fail: the service is
-    // fired a second time **immediately** after the attach and before a single frame is
-    // drained, so live frames are genuinely racing the disk read. Every backfilled frame must
-    // still sit after the `meta.snapshot` and before that fire's first `trace` — and that
-    // `trace` is asserted present, so neither half can pass on an empty stream.
+    // fired a second time **immediately** after the attach snapshot is read, and before any
+    // other frame is drained (the snapshot is read first so it shows the service at rest after
+    // the first run), so live frames are genuinely racing the disk read, which follows the
+    // snapshot. Every backfilled frame must still sit after the `meta.snapshot` and before that
+    // fire's first `trace` — and that `trace` is asserted present, so neither half can pass on
+    // an empty stream.
+    //
+    // The racing fire is also what must **not** be served: the relay reads the disk after it
+    // forwards the snapshot, so the second fire's run dir may already hold a trace and a
+    // `run.log` cut mid-write. For a snapshot that has the service at rest the relay leaves
+    // such a run to the live stream, so the burst is whole runs, every opened node closed in it.
     if !python3_available() {
         eprintln!("skipping: python3 is not on PATH, and the relay is python");
         return;
@@ -2512,28 +2519,41 @@ fn a_late_attach_is_served_the_finished_run_off_disk_before_any_live_frame() {
         corpus.display()
     );
 
-    // The late attach. Nothing is drained before the second fire is posted, so the daemon's
-    // live frames for it queue behind whatever the relay is still writing.
+    // The late attach. Only the handshake and the `meta.snapshot` are read before the second
+    // fire is posted: the daemon queues `welcome` before it builds the snapshot, so a fire
+    // posted earlier could reach `busy` first and be in the snapshot. Read first, the snapshot
+    // is the first run's rest, and the fire still races the relay's disk read, which follows
+    // the snapshot. Every live frame for the fire queues behind whatever the relay is writing.
     let mut late = Sse::admitted(port);
     late.handshake();
+    // `raw` keeps it verbatim, as the render below needs the page's board seeded by it.
+    let mut raw = Vec::new();
+    assert!(
+        late.collect_frames(BUDGET, &mut raw, |f| f["meta"] == "snapshot"),
+        "the attach snapshot never arrived; the stream carried {raw:?}"
+    );
+    assert_eq!(
+        raw.len(),
+        1,
+        "the snapshot is the first forwarded frame: {raw:?}"
+    );
     let (status, body) = post_command(
         port,
         &serde_json::json!({"stream": driver_id, "command": "run", "service": BUSY}),
     );
     assert_eq!(status, 200, "the racing second fire: {body}");
 
-    let mut raw = Vec::new();
     let saw_live = late.collect_frames(BUDGET, &mut raw, |f| f["type"] == "trace");
     assert!(
         saw_live,
         "the second fire's live trace never arrived; the stream carried {raw:?}"
     );
+    // The snapshot opens the stream, as it does on every attach; everything after it is the
+    // burst and the live frames.
     let frames: Vec<serde_json::Value> = raw
         .iter()
         .map(|line| serde_json::from_str(line).expect("a forwarded frame is JSON"))
         .collect();
-
-    // The snapshot opens the stream, as it does on every attach.
     assert_eq!(
         frames[0]["meta"], "snapshot",
         "the first forwarded frame is still the attach snapshot: {:#}",
@@ -2559,6 +2579,43 @@ fn a_late_attach_is_served_the_finished_run_off_disk_before_any_live_frame() {
             .iter()
             .any(|f| f["event"]["node"]["label"] == "echo ライン one"),
         "…including the step the config runs: {opened:#?}"
+    );
+    // The snapshot has the service at rest. The daemon folds `armed` and clears the run clock
+    // under the host lock in the same step that broadcasts `run_ok` (afkd's host.rs,
+    // `BroadcastReporter::run_ok`), and this subscriber attached after it saw `run_ok`; the
+    // second fire was posted only after the snapshot was read, so it is never in it. So the
+    // relay is always in the at-rest case, where it leaves a run begun after the snapshot to
+    // the live stream, and this is asserted rather than branched on.
+    let entry = frames[0]["services"]
+        .as_array()
+        .and_then(|all| all.iter().find(|s| s["name"] == BUSY))
+        .unwrap_or_else(|| panic!("the snapshot lists {BUSY}: {:#}", frames[0]));
+    assert!(
+        entry["state"] == "armed" && entry["busy_ms"] == 0,
+        "the snapshot read after `run_ok` has {BUSY} at rest: {entry:#}"
+    );
+    // What the relay serves is therefore only finished runs. A finished run's trace closes
+    // every node it opens, so each id the burst opens it also closes. This holds whether the
+    // racing second fire is still running at the read (and so left to the live stream) or has
+    // already finished (and is served whole), and fails the way the 2026-12-09 burst did — a
+    // run cut mid-write.
+    let closed: Vec<u64> = frames
+        .iter()
+        .filter(|f| f["type"] == "backfill" && f["event"]["op"] == "closed")
+        .filter_map(|f| f["event"]["id"].as_u64())
+        .collect();
+    let unclosed: Vec<&serde_json::Value> = opened
+        .iter()
+        .copied()
+        .filter(|f| {
+            !f["event"]["node"]["id"]
+                .as_u64()
+                .is_some_and(|id| closed.contains(&id))
+        })
+        .collect();
+    assert!(
+        unclosed.is_empty(),
+        "every node the burst opens, it closes: a served run is a finished one: {unclosed:#?}"
     );
 
     // The log: the served `run.log` tail, already sanitized, carrying the fire's own output.
@@ -3013,6 +3070,7 @@ fn the_plugin_tree_imports_nothing_outside_the_standard_library() {
         "stat",
         "sys",
         "threading",
+        "time",
         "unicodedata",
         "urllib",
     ];

@@ -26,7 +26,7 @@ it on loopback and reach it through an SSH tunnel.
 
 ```console
 $ afk install @afkd/web_top
-Installed @afkd/web_top 0.15.1 (companion)
+Installed @afkd/web_top 0.15.2 (companion)
   name it in a `plugin` block and the daemon will run it
 ```
 
@@ -89,14 +89,19 @@ The program takes one argument form of its own, for asking what a tab opening *n
 served out of the run corpus:
 
 ```console
-$ web_top --backfill <runs_dir> <service> busy|idle
+$ web_top --backfill <runs_dir> <service> busy|idle|starting
 ```
 
-It prints the burst as JSONL — one `backfill` / `backfill_log` frame per line — through the
-same producer the stream seam calls, reads no stdin and binds no port. `<runs_dir>` is the kept
+The last word is the service's state as the snapshot would have it: `busy`, `idle` (armed, at
+rest), or `starting` (not busy, yet an `init` may be running). It is made into a one-entry
+snapshot (`busy`, `armed` and `starting` with a `busy_ms` of 1, 0 and 0), read by the relay's own
+`snapshot_targets`, so the dump derives *busy* and *at rest* exactly as a tab's does. It prints
+the burst as JSONL — one `backfill` / `backfill_log` frame per line — through the same producer
+the stream seam calls, reads no stdin and binds no port. `<runs_dir>` is the kept
 root, and the runs in flight are read off `$TMPDIR/afkd/runs`, as the relay reads them. A
 `<runs_dir>` it cannot read is printed as the `meta.error` line a tab would be flashed, and the
-runs in flight follow it.
+runs in flight follow it. Its cutoff for a run that began after the snapshot (see *The disk
+backfill*) is the dump's own start.
 
 Static files are served from this directory by an **allowlist of extensions** — `.html`,
 `.mjs`, `.css` — as a single path segment. A nested path, a `..`, this README, the manifest
@@ -421,6 +426,25 @@ naming the Rust it was read off:
   `TRACE_TREE_CAPACITY` nodes, a fire-less lifecycle dir skipped, replayed oldest → newest;
 - the **log** is the `run.log` tail of that window's newest dir, sanitized on this side because
   `BackfillLog` carries the already-clean ring text.
+
+One rule is the relay's own, with no twin in `backfill.rs`, because the relay reads the disk
+**after** it forwards the attach snapshot, so a run can begin between the two. A run's trace opens
+with a `began` line and closes with an `ended` one:
+
+- for a service the snapshot has **at rest** — its `state` is `armed` — a run with `began` and no
+  `ended`, last written after the relay started, began after the snapshot. It is skipped, as a
+  fire-less dir is, and its frames arrive live in full; the tree and the log anchor on the newest
+  **finished** run, never on a run still writing;
+- a `began`-only run **older** than the relay's start is a dead daemon's, one that went away
+  mid-run. It is served as the newest run, as `afkd top` shows it, so the page is never quieter
+  than the terminal;
+- a service in **any other state** — `busy`, `starting`, `stopping`, `checking`, `queued` — is not
+  at rest, and its run in flight is still served mid-run. The state is the word, not `busy_ms`: a
+  service reads `busy_ms` 0 while it runs its `init` or `cleanup`, and for a run under a
+  millisecond old, and such a run began before the snapshot, so its earlier frames never arrive
+  live.
+
+A trace with no span lines at all, as most recorded fixtures are, is never in flight.
 
 The corpus has **two roots**, as it does for `afkd top`, and each serves different runs:
 
