@@ -93,8 +93,9 @@ $ web_top --backfill <runs_dir> <service> busy|idle|starting
 ```
 
 The last word is the service's state as the snapshot would have it: `busy`, `idle` (armed, at
-rest), or `starting` (not busy, yet an `init` may be running). It prints the burst as JSONL — one `backfill` / `backfill_log` frame per line — through the
-same producer the stream seam calls, reads no stdin and binds no port. `<runs_dir>` is the kept
+rest), or `starting` (not busy, yet an `init` may be running). It prints the burst as JSONL —
+one `backfill` / `backfill_log` frame per line — through the same producer the stream seam
+calls, reads no stdin and binds no port. `<runs_dir>` is the kept
 root, and the runs in flight are read off `$TMPDIR/afkd/runs`, as the relay reads them. A
 `<runs_dir>` it cannot read is printed as the `meta.error` line a tab would be flashed, and the
 runs in flight follow it. Its cutoff for a run that began after the snapshot (see *The disk
