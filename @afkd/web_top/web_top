@@ -31,8 +31,15 @@ import socket
 import stat
 import sys
 import threading
+import time
 import unicodedata
 import urllib.parse
+
+# When this process started, in nanoseconds since the epoch, on the clock a file's
+# `st_mtime_ns` is read against. The relay's own start when the daemon runs it, and the dump's
+# own start under `--backfill`. A run dir whose trace was written at or after it belongs to
+# this process's lifetime (see `began_after_start`).
+STARTED_NS = time.time_ns()
 
 # This plugin's own name, as the manifest spells it and every sentence it writes names it.
 NAME = "@afkd/web_top"
@@ -378,6 +385,13 @@ def read_run_trace(path):
     A run is an `opened` whose kind is neither wrapper kind (`is_run_node`): an empty
     `init`/`cleanup` under `in_sandbox` persists a run dir whose trace is a lone
     `sandbox` open/close, and that is not a run.
+
+    Each line is parsed once. Besides the node events, afkd's run-span lines are noted
+    (`tracefile.rs`'s `RunSpan`): `{"ev":"began"}` as the run starts and
+    `{"ev":"ended",…}` as it finishes, none of it mid-run. The result's `in_flight` is a
+    `began` with no `ended`: a run still writing, or one whose daemon went away mid-run. The
+    span lines map to no wire event, and a trace with none (the recorded fixtures) is never
+    in flight.
     """
     if not is_real_run_dir(path):
         return None
@@ -392,8 +406,21 @@ def read_run_trace(path):
     max_id = 0
     nodes = 0
     ran = False
+    began = False
+    ended = False
     for line in body.split("\n"):
-        event = trace_line_to_wire(line)
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict):
+            continue
+        span = record.get("ev")
+        if span == "began":
+            began = True
+        elif span == "ended":
+            ended = True
+        event = trace_record_to_wire(record)
         if event is None:
             continue
         events.append(event)
@@ -406,12 +433,42 @@ def read_run_trace(path):
         ran = ran or node["kind"] not in WRAPPER_KINDS
     if not ran:
         return None
-    return {"events": events, "min_id": min_id, "max_id": max_id, "nodes": nodes}
+    return {"events": events, "min_id": min_id, "max_id": max_id, "nodes": nodes,
+            "in_flight": began and not ended}
 
 
-def tree_backfill_window(service_runs):
+def began_after_start(path, run):
+    """Whether the run in dir `path`, as `read_run_trace` read it, began after this relay's
+    snapshot of the service — so the burst must leave it to the live stream.
+
+    True only when `run["in_flight"]` is set (a `began` and no `ended`) and the dir's
+    `trace.jsonl` was last written at or after `STARTED_NS`. Only an idle service's burst asks
+    (see `tree_backfill_window`): the relay reads the disk **after** it forwards a
+    subscriber's snapshot, so an unfinished run of this process's lifetime on a service that
+    snapshot called idle began after the snapshot, and every one of its frames arrives live,
+    from its first `opened`. Serving it as well would hand the page a tree and a log still
+    being written, cut wherever the read landed.
+
+    Safe because it never hides history: a `began`-only run whose trace is older than
+    `STARTED_NS` is a dead daemon's (`RunSpan::Begun`: "or its daemon went away mid-run"). The
+    relay is a companion the daemon starts, so that run cannot have begun after any
+    subscriber's snapshot and is served as the newest run, as `afkd top` shows it.
+
+    A trace that cannot be stat'd is not claimed: `OSError` returns false, so the run is
+    served.
+    """
+    if not run["in_flight"]:
+        return False
+    try:
+        return os.stat(os.path.join(path, TRACE_FILE)).st_mtime_ns >= STARTED_NS
+    except OSError:
+        return False
+
+
+def tree_backfill_window(service_runs, busy):
     """A service's run-tree window as `(dirs, events)`, off its `(kept, live)` dirs —
-    `backfill.rs`'s `tree_backfill_window`, whose three walk rules this mirrors whole.
+    `backfill.rs`'s `tree_backfill_window`, whose three walk rules this mirrors whole, and a
+    fourth of its own.
 
     Walking the trace-bearing dirs of both newest -> oldest:
 
@@ -428,6 +485,13 @@ def tree_backfill_window(service_runs):
       exactly the set a connected client retains), while stopping short would show *fewer*
       runs than one.
 
+    And one rule the Rust has no twin for, because only this relay reads the disk after the
+    snapshot it forwards: for an **idle** service (`busy` false), a run that
+    `began_after_start` is skipped as a fire-less dir is — no slot, no vote on the generation
+    boundary. It began after the snapshot, so its frames arrive live in full, and the tree and
+    the log tail anchor on the newest *finished* run. A busy service's run in flight is
+    still served mid-run, as the snapshot has it running.
+
     The kept dirs are returned oldest -> newest, the order the fold rebuilds the live union
     in: the init lifecycle and each fire live in separate run dirs, and chronological
     folding lets a newer generation's first root clear the prior one through the fold's own
@@ -438,7 +502,7 @@ def tree_backfill_window(service_runs):
     nodes = 0
     for path in reversed(recent_run_dirs(service_runs)):
         run = read_run_trace(path)
-        if run is None:
+        if run is None or (not busy and began_after_start(path, run)):
             continue
         if oldest_min is not None and run["max_id"] >= oldest_min:
             break
@@ -454,8 +518,13 @@ def tree_backfill_window(service_runs):
     return dirs, events
 
 
-def trace_line_to_wire(line):
-    """One `trace.jsonl` line as the wire's `TraceEvent`, or `None` when it is malformed.
+def trace_record_to_wire(record):
+    """One parsed `trace.jsonl` line `record`, a JSON object, as the wire's `TraceEvent`, or
+    `None` when it maps to none.
+
+    Malformed JSON and a line that is not an object never get here: `read_run_trace` parses
+    each line once and drops them. The run-span lines (`began`, `ended`) and any unrecognised
+    `ev` map to no event.
 
     The one place the two schemas meet, and the one piece here with no single Rust twin: the
     Rust goes disk -> engine -> wire across two files (`tracefile::trace_line_to_engine` and
@@ -467,12 +536,7 @@ def trace_line_to_wire(line):
     encoder does (`skip_serializing_if = "Option::is_none"`), so these frames are
     byte-comparable with the ones a TCP client is served.
     """
-    try:
-        event = json.loads(line)
-    except ValueError:
-        return None
-    if not isinstance(event, dict):
-        return None
+    event = record
     kind = event.get("ev")
     if kind == "opened":
         node_id = wire_u64(event.get("id"))
@@ -680,14 +744,16 @@ def backfill_frames(bases, targets, log_lines):
     Per service, its run-tree window across both roots replayed as `backfill` frames, then
     the `run.log` tail of that window's **newest** dir as `backfill_log` frames. The log
     anchors on `dirs[-1]` — the exact dir the tree burst ended on, not a second picker —
-    which is what makes the two structurally unable to disagree about which dir is real.
+    which is what makes the two structurally unable to disagree about which dir is real. For
+    an idle service `dirs[-1]` is therefore the newest *finished* run: a run that began after
+    the snapshot is left to the live stream (see `tree_backfill_window`).
 
     The tail is bounded by `log_lines`, the ring bound this subscriber was told on its
     `stream` event: serving more would be serving lines the page drops on arrival.
     """
     frames = []
     for name, busy in targets:
-        dirs, events = tree_backfill_window(service_runs(bases, name))
+        dirs, events = tree_backfill_window(service_runs(bases, name), busy)
         for event in events:
             frames.append({"type": "backfill", "service": name, "event": event})
         if not dirs:
@@ -1355,6 +1421,8 @@ def inspect(runs_dir, service, liveness):
     `runs_dir` is the kept root, read as a named one, so a path that is not there is the
     `meta.error` line a tab would be flashed rather than a refusal of this mode. The live root
     is read off this process's `$TMPDIR`, as the relay reads it off the daemon's.
+
+    Under `--backfill` the cutoff `began_after_start` reads is the dump's own start.
 
     Reads no stdin and binds no port. The ring bound is the default: this mode has no
     subscriber to have been told another.

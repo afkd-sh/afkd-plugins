@@ -2485,6 +2485,11 @@ fn a_late_attach_is_served_the_finished_run_off_disk_before_any_live_frame() {
     // drained, so live frames are genuinely racing the disk read. Every backfilled frame must
     // still sit after the `meta.snapshot` and before that fire's first `trace` — and that
     // `trace` is asserted present, so neither half can pass on an empty stream.
+    //
+    // The racing fire is also what must **not** be served: the relay reads the disk after it
+    // forwards the snapshot, so the second fire's run dir may already hold a trace and a
+    // `run.log` cut mid-write. The relay leaves such a run to the live stream, so the burst is
+    // the first run's whole tree and log, every opened node closed in it.
     if !python3_available() {
         eprintln!("skipping: python3 is not on PATH, and the relay is python");
         return;
@@ -2559,6 +2564,28 @@ fn a_late_attach_is_served_the_finished_run_off_disk_before_any_live_frame() {
             .iter()
             .any(|f| f["event"]["node"]["label"] == "echo ライン one"),
         "…including the step the config runs: {opened:#?}"
+    );
+    // Only a **finished** run is served: a finished run's trace closes every node it opens, so
+    // each id the burst opens it also closes. This holds whether the racing second fire is
+    // still running at the read (and so left to the live stream) or has already finished (and
+    // is served whole), and fails the way the 2026-12-09 burst did — a run cut mid-write.
+    let closed: Vec<u64> = frames
+        .iter()
+        .filter(|f| f["type"] == "backfill" && f["event"]["op"] == "closed")
+        .filter_map(|f| f["event"]["id"].as_u64())
+        .collect();
+    let unclosed: Vec<&serde_json::Value> = opened
+        .iter()
+        .copied()
+        .filter(|f| {
+            !f["event"]["node"]["id"]
+                .as_u64()
+                .is_some_and(|id| closed.contains(&id))
+        })
+        .collect();
+    assert!(
+        unclosed.is_empty(),
+        "every node the burst opens, it closes: a served run is a finished one: {unclosed:#?}"
     );
 
     // The log: the served `run.log` tail, already sanitized, carrying the fire's own output.

@@ -20,7 +20,7 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -93,20 +93,48 @@ function corpus(name, place = () => ["kept"]) {
           throw new Error(`no root is called ${where}`);
         }
       }
-      const [date, time] = run.split("-");
-      const when =
-        Date.UTC(
-          2000 + Number(date.slice(0, 2)),
-          Number(date.slice(2, 4)) - 1,
-          Number(date.slice(4, 6)),
-          Number(time.slice(0, 2)),
-          Number(time.slice(2, 4)),
-          Number(time.slice(4, 6)),
-        ) / 1000;
+      const when = recordedAt(run);
       for (const copy of copies) utimesSync(copy, when, when);
     }
   }
   return { root, temp, dispose: () => rmSync(at, { recursive: true, force: true }) };
+}
+
+/// The instant a run's own name encodes, in epoch seconds — the mtime a corpus restores to it.
+function recordedAt(run) {
+  const [date, time] = run.split("-");
+  return (
+    Date.UTC(
+      2000 + Number(date.slice(0, 2)),
+      Number(date.slice(2, 4)) - 1,
+      Number(date.slice(4, 6)),
+      Number(time.slice(0, 2)),
+      Number(time.slice(2, 4)),
+      Number(time.slice(4, 6)),
+    ) / 1000
+  );
+}
+
+/**
+ * Rewrites every trace of the copied kept corpus `root` the way a daemon with run spans writes
+ * it: `{"ev":"began"}` first, and `{"ev":"ended",…}` last on each run `ended` names. The recorded
+ * traces carry no span lines at all, so a run is only "unfinished" once this has been done.
+ *
+ * Each rewritten `trace.jsonl` and its dir then take the mtime `mtimes[run]` gives, in epoch
+ * seconds, or else the recorded one the run's name encodes — the rewrite itself would stamp
+ * them with now, which is after the dump starts only if a test says it is.
+ */
+function writeRunSpans(root, { ended = [], mtimes = {} } = {}) {
+  const service = join(root, SERVICE);
+  for (const run of readdirSync(service)) {
+    const trace = join(service, run, "trace.jsonl");
+    const body = readFileSync(trace, "utf8");
+    const closing = ended.includes(run) ? '{"ev":"ended","outcome":"ok","elapsed_ms":1}\n' : "";
+    writeFileSync(trace, `{"ev":"began"}\n${body.endsWith("\n") ? body : `${body}\n`}${closing}`);
+    const when = mtimes[run] ?? recordedAt(run);
+    utimesSync(trace, when, when);
+    utimesSync(join(service, run), when, when);
+  }
 }
 
 /**
@@ -116,11 +144,13 @@ function corpus(name, place = () => ["kept"]) {
  *
  * It is always spawned with a `$TMPDIR` of the corpus's own, so the live root it reads holds
  * what `place` put there and never a run this host has in flight. `kept: false` hands it a
- * `<runs_dir>` that is not there.
+ * `<runs_dir>` that is not there. `prepare({ root, temp })`, when given, reshapes the copied
+ * corpus after it is made and before the relay is spawned.
  */
-function servedBurst(name, liveness, { place, kept = true, service = SERVICE } = {}) {
+function servedBurst(name, liveness, { place, kept = true, service = SERVICE, prepare } = {}) {
   const { root, temp, dispose } = corpus(name, place);
   try {
+    prepare?.({ root, temp });
     const runsDir = kept ? root : join(temp, "..", "absent");
     const out = execFileSync("python3", [join(HERE, "web_top"), "--backfill", runsDir, service, liveness], {
       encoding: "utf8",
@@ -411,6 +441,57 @@ test("a runs_dir that is not there is the tab's meta.error, then the temp root's
     "…naming the path it cannot read",
   );
   assertServedAsKept(burst, "the temp root's runs follow the error, whole");
+});
+
+// --- a run still writing is never what the burst serves ------------------------------
+
+/// The recorded runs of the `runs` corpus other than `NEWEST_RUN`.
+const EARLIER_RUNS = ["260923-003309", "260923-003313", "260923-003317"];
+
+/// An hour past now: a trace written after the dump started.
+const AN_HOUR_AHEAD = Date.now() / 1000 + 3600;
+
+/// The burst of the `runs` corpus with every run's spans written, the earlier runs ended and
+/// `NEWEST_RUN` ended or not, and `mtimes` for the traces that need one.
+function spannedBurst(liveness, { newestEnded, mtimes = {} }) {
+  return servedBurst("runs", liveness, {
+    prepare: ({ root }) =>
+      writeRunSpans(root, { ended: newestEnded ? [...EARLIER_RUNS, NEWEST_RUN] : EARLIER_RUNS, mtimes }),
+  });
+}
+
+test("an idle burst leaves a run that began after the snapshot to the live stream", { skip: SKIP_PYTHON }, () => {
+  // The relay reads the disk after it forwards the snapshot, so a begun-only run last written
+  // after the relay started began after an idle snapshot: its frames all arrive live. The
+  // burst is then the one the earlier runs alone would give — tree and log tail both.
+  const without = servedBurst("runs", "idle", { place: (run) => (run === NEWEST_RUN ? [] : ["kept"]) });
+  assert.ok(without.some((f) => f.type === "backfill"), "the finished runs' burst carries the tree");
+  assert.ok(without.some((f) => f.type === "backfill_log"), "…and the log tail");
+  assert.notDeepEqual(without, servedBurst("runs", "idle"), "…and differs from the one that serves the newest run");
+  const burst = spannedBurst("idle", { newestEnded: false, mtimes: { [NEWEST_RUN]: AN_HOUR_AHEAD } });
+  assert.deepEqual(burst, without, "the unfinished run is neither in the tree nor the log's anchor");
+});
+
+test("a busy burst still serves the run in flight mid-run", { skip: SKIP_PYTHON }, () => {
+  // The snapshot calls a busy service running, so its run in flight is the one the page needs
+  // history of: the mid-run serve is kept.
+  const burst = spannedBurst("busy", { newestEnded: false, mtimes: { [NEWEST_RUN]: AN_HOUR_AHEAD } });
+  assert.deepEqual(burst, servedBurst("runs", "busy"), "the begun-only run is served as the newest");
+});
+
+test("a begun-only run older than the relay is a dead daemon's and is served", { skip: SKIP_PYTHON }, () => {
+  // `RunSpan::Begun` also stands for a run "whose daemon went away mid-run". The relay is
+  // started by the daemon, so such a run began before every snapshot it forwards: it keeps its
+  // recorded mtimes, older than the cutoff, and is the newest run, tree and log, as `afkd top`
+  // shows it.
+  const burst = spannedBurst("idle", { newestEnded: false });
+  assert.deepEqual(burst, servedBurst("runs", "idle"), "the dead daemon's run is the newest served");
+});
+
+test("an idle burst serves a finished run however recently it was written", { skip: SKIP_PYTHON }, () => {
+  // The skip keys on the missing `ended`, not on the mtime alone.
+  const burst = spannedBurst("idle", { newestEnded: true, mtimes: { [NEWEST_RUN]: AN_HOUR_AHEAD } });
+  assert.deepEqual(burst, servedBurst("runs", "idle"), "an ended run is served whole");
 });
 
 // --- AC1/AC4: a committed run replayed through the fold, rendered, diffed ------------
