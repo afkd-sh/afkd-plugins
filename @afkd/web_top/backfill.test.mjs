@@ -121,8 +121,9 @@ function recordedAt(run) {
  * `runs` traces carry no span lines at all, so a run is only "unfinished" once this has been done.
  *
  * Each rewritten `trace.jsonl` and its dir then take the mtime `mtimes[run]` gives, in epoch
- * seconds, or else the recorded one the run's name encodes — the rewrite itself would stamp
- * them with now, which is after the dump starts only if a test says it is.
+ * seconds, or else the recorded one the run's name encodes. The rewrite itself would stamp
+ * them with now, just before the dump starts, so a trace reads as written after the dump's
+ * start only when a test gives it such an mtime.
  */
 function writeRunSpans(root, { ended = [], mtimes = {} } = {}) {
   const service = join(root, SERVICE);
