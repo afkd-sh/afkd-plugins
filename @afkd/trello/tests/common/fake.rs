@@ -903,6 +903,17 @@ impl FakeTrello {
             .due
     }
 
+    /// A card's description as the fake holds it now: what a reply no longer carries.
+    pub fn desc_of(&self, card: &str) -> String {
+        let s = lock(&self.state);
+        s.cards
+            .iter()
+            .find(|c| c.id == card)
+            .expect("a seeded card")
+            .desc
+            .clone()
+    }
+
     /// The second a card's `dateLastActivity` is, which every write to the card moves.
     pub fn last_activity(&self, card: &str) -> u64 {
         let s = lock(&self.state);

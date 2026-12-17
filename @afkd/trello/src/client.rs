@@ -107,7 +107,38 @@ fn origin(url: &str) -> Option<Origin> {
     ))
 }
 
+/// The most comment actions Trello gives one page of a card's actions.
+const COMMENT_PAGE: usize = 1000;
+
 impl TrelloClient {
+    /// The body of one page of card `card_id`'s comment actions, the newest
+    /// [`COMMENT_PAGE`] below action id `before`, or of all the card has when there is none.
+    fn comment_page(
+        &self,
+        stage: &'static str,
+        card_id: &str,
+        before: Option<&str>,
+    ) -> Result<String, BoardError> {
+        // `actions?filter=commentCard` returns the card's comment actions.
+        let mut req = self
+            .http
+            .request("GET", &format!("/cards/{card_id}/actions"))
+            .query("filter", "commentCard")
+            // Pin the creator fields the brief attributes with, so the resolution in
+            // `action_to_comment` does not depend on Trello's default action shape.
+            .query("memberCreator_fields", "fullName,username")
+            // Trello's actions endpoint defaults to the newest **50**, so without
+            // this the claim-lock read, the feedback delta and the backstop diff
+            // all judge a long thread off a window — and disagree with the nested
+            // array `list_cards` asks 1000 of. Same cap, one meaning of "the card's
+            // comments".
+            .query("limit", "1000");
+        if let Some(before) = before {
+            req = req.query("before", before);
+        }
+        self.http.send(stage, req)
+    }
+
     /// A client pointed at `base` — the `base_url` setting, which defaults to the public
     /// API — authenticating with `key` + `token`. Uses the default connect/read
     /// timeouts.
@@ -156,10 +187,18 @@ impl TrelloClient {
 
     /// This client, retrying: a 429 is tried again, and a 5xx on a read, a `PUT` and a
     /// `DELETE` but never a `POST`, each after the wait Trello's rate-limit headers name or
-    /// else one second doubling, while the wait ends before the call's deadline. The kind's
-    /// own client is not: what it could not write is said and lost, or held for `release`.
+    /// else one second doubling up to ten, while the wait ends before the call's deadline. Every
+    /// `trello.Account` client is made so.
     pub(crate) fn retrying(mut self) -> Self {
         self.http = self.http.retrying();
+        self
+    }
+
+    /// This client, waiting out Trello's rate limit: a 429 is tried again as [`Self::retrying`]
+    /// tries it, and a 5xx is the call's error at once, for the caller to say or lose. The
+    /// kind's own client is made so.
+    pub(crate) fn waiting_out_rate_limits(mut self) -> Self {
+        self.http = self.http.waiting_out_rate_limits();
         self
     }
 
@@ -453,23 +492,33 @@ impl BoardClient for TrelloClient {
     }
 
     fn card_comments(&self, card_id: &str) -> Result<Vec<Comment>, BoardError> {
+        let body = self.comment_page("read comments", card_id, None)?;
+        parse_comments("read comments", &body)
+    }
+
+    fn every_card_comment(&self, card_id: &str) -> Result<Vec<Comment>, BoardError> {
         let stage = "read comments";
-        // `actions?filter=commentCard` returns the card's comment actions.
-        let req = self
-            .http
-            .request("GET", &format!("/cards/{card_id}/actions"))
-            .query("filter", "commentCard")
-            // Pin the creator fields the brief attributes with, so the resolution in
-            // `action_to_comment` does not depend on Trello's default action shape.
-            .query("memberCreator_fields", "fullName,username")
-            // Trello's actions endpoint defaults to the newest **50**, so without
-            // this the claim-lock read, the feedback delta and the backstop diff
-            // all judge a long thread off a window — and disagree with the nested
-            // array `list_cards` asks 1000 of. Same cap, one meaning of "the card's
-            // comments".
-            .query("limit", "1000");
-        let body = self.http.send(stage, req)?;
-        parse_comments(stage, &body)
+        let mut comments: Vec<Comment> = Vec::new();
+        let mut before: Option<String> = None;
+        loop {
+            let body = self.comment_page(stage, card_id, before.as_deref())?;
+            let value = BoardError::decode_json(stage, &body)?;
+            let page = BoardError::as_array(stage, &value, "actions")?;
+            comments.extend(page.iter().filter_map(action_to_comment));
+            // The next page is what lies below the oldest action this one held; a page
+            // short of the cap is the last.
+            let oldest = page
+                .iter()
+                .filter_map(|a| a.get("id").and_then(Value::as_str))
+                .min();
+            match oldest {
+                Some(oldest) if page.len() >= COMMENT_PAGE => before = Some(oldest.to_string()),
+                _ => break,
+            }
+        }
+        comments.sort_by(|a, b| a.id.cmp(&b.id));
+        comments.dedup_by(|a, b| a.id == b.id);
+        Ok(comments)
     }
 
     fn card_created_at(&self, card_id: &str) -> Result<SystemTime, BoardError> {
@@ -1657,6 +1706,32 @@ mod tests {
         assert!(req.has_query("token", "t"));
     }
 
+    /// A card with more comments than Trello's page holds is read on past it: the second
+    /// request asks for what lies `before` the oldest action of the first, and a page short
+    /// of the cap ends the read. The comments come back oldest first, none twice.
+    #[test]
+    fn every_card_comment_pages_past_trellos_thousand() {
+        let action = |n: u64| {
+            format!(r#"{{"id":"5f{n:022x}","idMemberCreator":"m1","data":{{"text":"c{n}"}}}}"#)
+        };
+        let page = |range: std::ops::RangeInclusive<u64>| {
+            let actions: Vec<String> = range.rev().map(action).collect();
+            ok_json(&format!("[{}]", actions.join(",")))
+        };
+        let stub = Stub::serve_seq(vec![page(201..=1200), page(1..=200)]);
+        let client = stub.client("k", "t");
+
+        let comments = client.every_card_comment("CARD").unwrap();
+        let texts: Vec<String> = comments.iter().map(|c| c.text.clone()).collect();
+        let expected: Vec<String> = (1..=1200).map(|n| format!("c{n}")).collect();
+        assert_eq!(texts, expected);
+
+        let requests = stub.captured_seq(2);
+        assert!(!requests[0].query().iter().any(|(k, _)| k == "before"));
+        assert!(requests[1].has_query("before", &format!("5f{:022x}", 201)));
+        assert!(requests[1].has_query("limit", "1000"));
+    }
+
     /// The instant both creation-time routes must agree on: 2026-07-23T05:37:30Z,
     /// the ObjectId prefix `6a61a89a` and the RFC-3339 date below alike.
     const BORN: Duration = Duration::from_secs(1_784_785_050);
@@ -2420,7 +2495,7 @@ mod tests {
                 matches!(
                     &err,
                     BoardError::Transport { stage: s, reason }
-                        if *s == stage && reason == "the call's 45s budget ran out"
+                        if *s == stage && reason == "the call's 585s budget ran out"
                 ),
                 "got {err:?}"
             );
@@ -3261,10 +3336,10 @@ mod tests {
         assert_eq!(stub.captured_seq(2).len(), 2);
     }
 
-    /// The kind's own client is not retrying: a 429 and a 5xx are the call's error at once,
-    /// for the caller to say or lose, and nothing waits.
+    /// A client not made retrying takes a 429 and a 5xx as the call's error at once, and
+    /// nothing waits.
     #[test]
-    fn the_kinds_own_client_does_not_retry() {
+    fn a_client_not_made_retrying_does_not_retry() {
         for code in [429, 503] {
             let stub = Stub::serve_seq(vec![status_reply(code, &[])]);
             let client = stub.client("KEY", "TOK");

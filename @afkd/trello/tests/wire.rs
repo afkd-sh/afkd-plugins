@@ -95,6 +95,10 @@ fn claim_one(plugin: &mut Plugin) -> Value {
     reply["unit"].clone()
 }
 
+/// The closing section of a brief that comes with the card's own files, as afkd's agent reads
+/// it.
+const BRIEF_NOTE: &str = "\n\n## The card's description and comments\n\nThe card's whole description is in [description.md](<description.md>), and every comment on it, as JSON, in [comments.json](<comments.json>), beside this brief.\n";
+
 /// The grooming service's settings: `discuss_with [ "anyone" ]` over its own list.
 fn discuss_settings(fake: &FakeTrello) -> Value {
     json!({
@@ -114,13 +118,15 @@ fn made(id: &str) -> u64 {
 
 /// Every field the `Card` handle declares for the suite's own card as the board holds it now,
 /// in the unix milliseconds a `time` is: its labels and members as the caller says, the list
-/// it is in, and the last activity the fake has stamped on it.
+/// it is in, and the last activity the fake has stamped on it. The plugin has no directory
+/// here, so it writes no file for the description or the comments, and names none.
 fn card_fields(b: &Board, list: &str, labels: &[&str], members: &[&str]) -> Value {
     json!({
         "number": 1,
         "name": TITLE,
         "url": b.fake.url(&b.card),
-        "description": BODY,
+        "description_file": null,
+        "comments_file": null,
         "board": BOARD,
         "list": list,
         "labels": labels,
@@ -1516,7 +1522,8 @@ fn an_oversized_brief_is_cut_to_fit_one_line() {
 
 /// With a directory to keep it in, the same 100 KiB description and a newest comment after
 /// it are handed over whole: the line fits, `task/README.md` is a `from` file, and that file
-/// holds the title and description first and the member's comment last.
+/// holds the title and description first, the member's comment, and the note on the card's
+/// files last, which come with it as `from` entries holding the whole of each.
 #[test]
 fn an_oversized_brief_is_handed_over_whole_as_a_file() {
     let fake = FakeTrello::start();
@@ -1552,13 +1559,53 @@ fn an_oversized_brief_is_handed_over_whole_as_a_file() {
     );
     assert!(whole.contains(&body), "the description is whole");
     assert!(
-        whole.ends_with(&format!("## New comments\n\n**Phil Ek:** {answer}\n")),
+        whole.contains(&format!("## New comments\n\n**Phil Ek:** {answer}\n")),
+        "the comment is in it"
+    );
+    assert!(
+        whole.ends_with(BRIEF_NOTE),
         "{}",
         &whole[whole.len() - 120..]
+    );
+    let card_dir = state.path().join(format!("cards/{card}"));
+    let (description_file, comments_file) = (
+        card_dir.join("description.md"),
+        card_dir.join("comments.json"),
+    );
+    assert_eq!(
+        unit["files"].as_array().unwrap()[1..],
+        [
+            json!({"path": "task/description.md", "from": description_file.to_str().unwrap()}),
+            json!({"path": "task/comments.json", "from": comments_file.to_str().unwrap()}),
+        ]
+    );
+    assert_eq!(
+        unit["fields"]["description_file"],
+        description_file.to_str().unwrap()
+    );
+    assert_eq!(
+        unit["fields"]["comments_file"],
+        comments_file.to_str().unwrap()
+    );
+    assert!(unit["fields"].get("description").is_none());
+    assert_eq!(std::fs::read_to_string(&description_file).unwrap(), body);
+    let comments: Value = serde_json::from_slice(&std::fs::read(&comments_file).unwrap()).unwrap();
+    assert!(
+        comments
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["body"] == answer && c["author_name"] == "Phil Ek"),
+        "{comments}"
     );
     let finished = finish(&mut plugin, unit, "clean", facts("proceed", None));
     assert_eq!(finished["ok"], true);
     assert!(!file.exists(), "finish deletes the file");
+    assert!(
+        description_file.is_file(),
+        "the card's files outlive the run"
+    );
+    assert!(comments_file.is_file());
     plugin.finish();
 }
 
@@ -1591,8 +1638,9 @@ fn an_overflowing_thread_is_cut_to_fit_one_line() {
 /// A claimed card's files come with it into the task folder: a PNG its description embeds
 /// and a PDF a comment links, both uploads on the card, are downloaded into the plugin's
 /// directory and handed over as `from` entries whose bytes are Trello's own, the README links
-/// each by its name with no Trello url left, the handle's `description` is Trello's text, and
-/// `finish` deletes the folder.
+/// each by its name with no Trello url left, the handle's `description_file` holds Trello's
+/// text, the card's description and comments come last as `task/description.md` and
+/// `task/comments.json`, and `finish` deletes the folder.
 #[test]
 fn a_claimed_cards_files_come_with_it_in_the_task_folder() {
     let b = board();
@@ -1614,10 +1662,12 @@ fn a_claimed_cards_files_come_with_it_in_the_task_folder() {
     let unit = claim_one(&mut plugin);
 
     let files = unit["files"].as_array().unwrap();
-    assert_eq!(files.len(), 3, "{files:?}");
+    assert_eq!(files.len(), 5, "{files:?}");
     assert_eq!(files[0]["path"], "task/README.md");
     assert_eq!(files[1]["path"], "task/screen shot.png");
     assert_eq!(files[2]["path"], "task/Q3 report.pdf");
+    assert_eq!(files[3]["path"], "task/description.md");
+    assert_eq!(files[4]["path"], "task/comments.json");
     for (entry, bytes) in [(&files[1], png), (&files[2], pdf)] {
         assert_eq!(
             entry.as_object().unwrap().len(),
@@ -1648,7 +1698,15 @@ fn a_claimed_cards_files_come_with_it_in_the_task_folder() {
         !readme.contains("## Files"),
         "every file is linked: {readme}"
     );
-    assert_eq!(unit["fields"]["description"], description);
+    assert!(readme.ends_with(BRIEF_NOTE), "{readme}");
+    let from_description = files[3]["from"].as_str().unwrap();
+    assert_eq!(unit["fields"]["description_file"], from_description);
+    assert_eq!(unit["fields"]["comments_file"], files[4]["from"]);
+    assert_eq!(
+        std::fs::read_to_string(from_description).unwrap(),
+        description,
+        "Trello's own text, byte for byte"
+    );
     assert!(
         !plugin.stderr().contains("not downloaded"),
         "{}",

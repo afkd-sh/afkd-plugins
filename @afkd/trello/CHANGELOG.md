@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.22.0
+## 0.24.0
 
 - `trello.create_card` and `trello.update_card` take a named `after`, a card's id or short
   link: the card lands right below that card in the list it is made in or moved to, with a
@@ -11,6 +11,38 @@
   default `Bottom`, which would have been bound into every call and refused `after`: a card
   with neither is still made at the bottom. The `create_card.py` and `update_card.py` skill
   scripts take `--after CARD`, not with `--at`.
+
+## 0.23.0
+
+- **Breaking:** the `trello.Card` handle has no `description` field any more. It has
+  `description_file` and `comments_file` in its place, both `str?`: the absolute paths of
+  `description.md`, which holds the card's whole description byte for byte, and
+  `comments.json`, which holds its comments oldest first, under the plugin's state directory
+  at `cards/<card id>/`. A claim and `trello.card` write them, each read rewrites them, and
+  they stay after the run; `trello.cards`, the writes and an afkd that sends no state
+  directory give `nil`. Both read every comment, paging past Trello's 1000. A claim that
+  cannot write them is given back and the beat is idle, and `trello.card` returns an `.err`.
+  A config that compared a description now compares `card.description_file`'s text.
+- A claim hands the run both files as `task/description.md` and `task/comments.json`, and the
+  brief ends with a section that says so, so the agent reads as much of either as it wants.
+- A description is never cut to fit afkd's 64 KiB plugin line again, since no reply carries
+  it. Before, `trello.card` and a claim cut the description field to fit and said so in the
+  log (`the description field of Vgn0j571 was cut to fit afkd's 64 KiB plugin line`), so a
+  config that compared a description between two reads saw a change that never happened. A
+  brief that is still cut, when afkd sends no state directory or the file cannot be written,
+  now says that the whole description and comments are in the two files.
+
+## 0.22.0
+
+- A 429 from Trello no longer fails a call. Every request, the trigger's own poll, claim,
+  finish and hooks included, is tried again on a 429 for as long as the call lasts, after
+  the wait Trello's rate-limit headers name or else one second doubling up to ten. Before,
+  the trigger's own client did not retry at all, and the account client gave up after
+  eight tries or as soon as a wait passed the call's 45-second budget, so a claim whose
+  check and release both got a 429 stayed on the card for an hour with no service holding
+  it. Each call may now take 585 seconds, inside afkd's 600-second reply deadline (afkd
+  0.2.876 and later; an older afkd ends a call at 60 seconds), and a poll claims only with a
+  minute of the call left.
 
 ## 0.21.0
 

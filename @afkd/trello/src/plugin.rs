@@ -27,7 +27,7 @@
 //!   replays what is owed — the park badge, the owner marker, the claim's release.
 //! - **The lines go to stderr.** The success narration and the diagnostics alike, which
 //!   afkd files under `[@afkd/trello:err]`.
-//! - **Every call answers within 45 seconds.** afkd ends the service on a missed reply,
+//! - **Every call answers within 585 seconds.** afkd ends the service on a missed reply,
 //!   so each armed call runs under [`CALL_BUDGET`], and a board too slow for it reads as
 //!   a board that is down.
 //!
@@ -47,7 +47,6 @@ use crate::card::{is_afkd, Identity, TrelloUnits, Unit};
 use crate::client::TrelloClient;
 use crate::common::{Clock, Diag, CALL_BUDGET};
 use crate::reads::{self, READS};
-use crate::rfc3339::format_utc;
 use crate::settings::{board_config, BoardConfig};
 use crate::wire::{
     fire_line, fit_comments, fit_poll, Facts, Fitted, Request, UnitOutcome, WireComment, MAX_REPLY,
@@ -109,11 +108,10 @@ impl Plugin {
     /// A plugin that arms against the real Trello, at the block's `base_url`.
     pub(crate) fn new(clock: Box<dyn Clock>, diag: Box<dyn Diag>) -> Self {
         let connect: Connect = Box::new(|cfg| {
-            Box::new(TrelloClient::with_base(
-                &cfg.base_url,
-                &cfg.api_key,
-                &cfg.token,
-            )) as Box<dyn BoardClient>
+            Box::new(
+                TrelloClient::with_base(&cfg.base_url, &cfg.api_key, &cfg.token)
+                    .waiting_out_rate_limits(),
+            ) as Box<dyn BoardClient>
         });
         Self::with_connect(connect, clock, diag)
     }
@@ -194,9 +192,17 @@ impl Plugin {
                 action,
                 args,
                 proto,
+                state_dir,
             } => match armed {
                 Some(_) => on_armed(armed, clock, |a| a.call(&action, &args, clock, diag)),
-                None => once(&action, &args, proto, clock, diag),
+                None => once(
+                    &action,
+                    &args,
+                    proto,
+                    state_dir.as_deref().map(Path::new),
+                    clock,
+                    diag,
+                ),
             },
             Request::Unknown => {
                 diag.err(&"afkd sent a call this plugin did not list in its `hello` reply");
@@ -230,11 +236,13 @@ fn on_armed(
 /// Answer the one `call` a child afkd started for it gets, with no `hello` before it: a read or
 /// a write, under the call's own budget. An action no one declared is refused, as is a protocol this
 /// plugin does not speak. A call with no `proto` at all is no such call: afkd is out of step,
-/// as for any request before a `hello`.
+/// as for any request before a `hello`. `state_dir` is the plugin's own directory the call
+/// names, where a read of one card writes its files.
 fn once(
     action: &str,
     args: &Map<String, Value>,
     proto: Option<u32>,
+    state_dir: Option<&Path>,
     clock: &dyn Clock,
     diag: &dyn Diag,
 ) -> Answer {
@@ -250,21 +258,15 @@ fn once(
             "afkd speaks plugin protocol {proto}, and this plugin speaks {PROTO}"
         ));
     }
-    let answer = if READS.contains(&action) {
-        reads::answer
+    let deadline = clock.now() + CALL_BUDGET;
+    let mut clients = Clients::default();
+    Answer::Reply(if READS.contains(&action) {
+        reads::answer(action, args, deadline, &mut clients, state_dir, diag)
     } else if WRITES.contains(&action) {
-        writes::answer
+        writes::answer(action, args, deadline, &mut clients, diag)
     } else {
         return refuse(format!("no action `{action}`"));
-    };
-    let mut clients = Clients::default();
-    Answer::Reply(answer(
-        action,
-        args,
-        clock.now() + CALL_BUDGET,
-        &mut clients,
-        diag,
-    ))
+    })
 }
 
 /// Arm the kind `hello` names over its settings, as `id`, or say why not. afkd has already
@@ -349,18 +351,7 @@ impl Armed {
         };
         let line = if whole.len() <= MAX_REPLY {
             whole
-        } else if let Some(Fitted {
-            line,
-            description_cut,
-            brief_cut,
-        }) = fitted
-        {
-            if description_cut {
-                diag.err(&format_args!(
-                    "the description field of {} was cut to fit afkd's 64 KiB plugin line",
-                    unit.thread()
-                ));
-            }
+        } else if let Some(Fitted { line, brief_cut }) = fitted {
             if brief_cut {
                 diag.err(&format_args!(
                     "the brief for {} was cut to fit afkd's 64 KiB plugin line",
@@ -438,16 +429,7 @@ impl Armed {
             .filter(|c| !live.reported.contains(&c.id) && !is_afkd(c, me))
             .collect();
         fresh.sort_by(|a, b| (a.posted_at, &a.id).cmp(&(b.posted_at, &b.id)));
-        let fresh: Vec<WireComment> = fresh
-            .into_iter()
-            .map(|c| WireComment {
-                id: c.id,
-                author: c.author,
-                author_name: c.author_name,
-                body: c.text,
-                at: format_utc(c.posted_at),
-            })
-            .collect();
+        let fresh: Vec<WireComment> = fresh.iter().map(WireComment::from).collect();
         let (line, dropped) = fit_comments(&fresh);
         if dropped > 0 {
             let ids: Vec<&str> = fresh[..dropped].iter().map(|c| c.id.as_str()).collect();
@@ -543,6 +525,7 @@ impl Armed {
                 args,
                 clock.now() + CALL_BUDGET,
                 &mut self.clients,
+                self.units.state_dir(),
                 diag,
             ));
         }
@@ -560,6 +543,7 @@ mod tests {
 
     use super::*;
     use crate::board::{Action, MockBoard, SELF_ID};
+    use crate::card_files::BRIEF_NOTE;
     use crate::claim::{claim_text, is_claim};
     use crate::client::TRELLO_BASE;
     use crate::common::{CaptureDiag, FakeClock, TempDir};
@@ -1213,7 +1197,9 @@ mod tests {
         );
     }
 
-    /// An oversized brief is cut to fit one line, with one diagnostic naming the card.
+    /// An oversized brief is cut to fit one line when afkd sent no `state_dir` to write it
+    /// whole in, nor the card's files: the diagnostics say so and name the card, the trailer
+    /// says the rest is not in the task folder, and both file fields are null.
     #[test]
     fn an_oversized_brief_is_cut_and_said_so() {
         let mut f = Fixture::armed(settings());
@@ -1232,13 +1218,16 @@ mod tests {
             "{}",
             &brief[brief.len() - 120..]
         );
-        // The description sits in the brief whole, so both are cut to share the line, and
-        // the brief is cut because afkd sent no directory to hand it over whole in.
+        let fields = &reply["unit"]["fields"];
+        assert!(fields.get("description").is_none(), "no reply carries it");
+        assert_eq!(fields["description_file"], serde_json::Value::Null);
+        assert_eq!(fields["comments_file"], serde_json::Value::Null);
+        assert_eq!(reply["unit"]["files"].as_array().unwrap().len(), 1);
+        // The brief is cut because afkd sent no directory to hand it over whole in.
         assert_eq!(
             f.diag.errs(),
             [
                 "the brief for card1 is not written whole: afkd sent no state_dir",
-                "the description field of card1 was cut to fit afkd's 64 KiB plugin line",
                 "the brief for card1 was cut to fit afkd's 64 KiB plugin line"
             ]
         );
@@ -1495,8 +1484,8 @@ mod tests {
     }
 
     /// With a directory, a poll downloads the card's files there and hands each over as a
-    /// `from` entry under `task/`, the brief pointing at it by name; `finish` deletes the
-    /// folder.
+    /// `from` entry under `task/`, the brief pointing at it by name, then the card's own
+    /// description and comments; `finish` deletes the folder, and keeps the card's two files.
     #[test]
     fn a_poll_with_a_state_dir_hands_over_the_files_and_finish_deletes_them() {
         let dir = TempDir::new("files-finish");
@@ -1504,12 +1493,17 @@ mod tests {
         let unit = f.poll()["unit"].clone();
         let folder = dir.path().join("task-files/trello-card1");
         let file = folder.join("shot.png");
+        let card = dir.path().join("cards/card1");
         assert_eq!(
             unit["files"],
             json!([
                 {"path": "task/README.md",
-                 "text": format!("{TITLE}\n\n![shot.png](<shot.png>)")},
+                 "text": format!("{TITLE}\n\n![shot.png](<shot.png>){BRIEF_NOTE}")},
                 {"path": "task/shot.png", "from": file.to_str().unwrap()},
+                {"path": "task/description.md",
+                 "from": card.join("description.md").to_str().unwrap()},
+                {"path": "task/comments.json",
+                 "from": card.join("comments.json").to_str().unwrap()},
             ])
         );
         assert_eq!(std::fs::read(&file).unwrap(), b"\x89PNG\0\xff");
@@ -1518,6 +1512,8 @@ mod tests {
         assert_eq!(f.finish(&unit["key"], "clean")["ok"], true);
         assert!(!folder.exists(), "finish deletes the folder");
         assert!(dir.path().join("task-files").is_dir());
+        assert!(card.join("description.md").is_file(), "the card files stay");
+        assert!(card.join("comments.json").is_file());
     }
 
     /// A `release` of the key deletes the folder too — a unit handed straight back, or a
@@ -1539,8 +1535,13 @@ mod tests {
         assert!(f.diag.errs().is_empty(), "{:?}", f.diag.errs());
     }
 
+    /// The 100 KiB description of the long card.
+    fn long_description() -> String {
+        "看起来不对 🚨 — the retry path.\n".repeat(3_400)
+    }
+
     /// A plugin armed with `state_dir` and a board whose `card1` has a 100 KiB description
-    /// and a newest comment after it.
+    /// ([`long_description`]) and a newest comment after it.
     fn armed_with_a_long_card(state_dir: &Path) -> Fixture {
         let mut f = Fixture::new();
         let mut greeting = hello(settings());
@@ -1548,12 +1549,8 @@ mod tests {
         assert_eq!(f.call(greeting)["ok"], true);
         f.board.add_list("Up for Grabs");
         f.board.add_list("In Progress");
-        f.board.add_card(
-            "Up for Grabs",
-            "card1",
-            TITLE,
-            &"看起来不对 🚨 — the retry path.\n".repeat(3_400),
-        );
+        f.board
+            .add_card("Up for Grabs", "card1", TITLE, &long_description());
         f.board.seed_comment(
             "card1",
             "c1",
@@ -1565,8 +1562,10 @@ mod tests {
     }
 
     /// A brief over the line is written whole to `task-files/<key>/README.md` and handed
-    /// over as a `from` entry, the description and the newest comment in it; the line fits,
-    /// and `finish` deletes the file.
+    /// over as a `from` entry, the description and the newest comment in it, and ending with
+    /// the note on the card's files. The handle names those files, which hold the whole
+    /// description and the comment, and the line fits. `finish` deletes the brief and keeps
+    /// the card's files.
     #[test]
     fn an_oversized_brief_is_handed_over_whole_as_a_file() {
         let dir = TempDir::new("brief-spill");
@@ -1584,50 +1583,83 @@ mod tests {
         let whole = std::fs::read_to_string(&file).unwrap();
         assert!(whole.starts_with(TITLE), "{}", &whole[..80]);
         assert!(whole.len() > 100 * 1024, "{}", whole.len());
+        assert!(whole.contains("Why did it come back? Use the retry path."));
         assert!(
-            whole
-                .trim_end()
-                .ends_with("Why did it come back? Use the retry path."),
+            whole.ends_with(BRIEF_NOTE),
             "{}",
             &whole[whole.len() - 120..]
         );
         assert!(!whole.contains("[afkd-trello:"), "nothing is cut");
-        // The handle's description is over the line on its own, and is cut to say where the
-        // whole is.
-        let description = unit["fields"]["description"].as_str().unwrap();
-        assert!(
-            description.ends_with("plugin line; task/README.md holds it whole]"),
-            "{}",
-            &description[description.len() - 120..]
+
+        // The handle carries no description, and names the files that hold it whole.
+        let card = dir.path().join("cards/card1");
+        let fields = &unit["fields"];
+        assert!(fields.get("description").is_none());
+        assert_eq!(
+            fields["description_file"],
+            card.join("description.md").to_str().unwrap()
+        );
+        assert_eq!(
+            fields["comments_file"],
+            card.join("comments.json").to_str().unwrap()
+        );
+        assert_eq!(
+            std::fs::read_to_string(card.join("description.md")).unwrap(),
+            long_description()
+        );
+        let comments: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(card.join("comments.json")).unwrap()).unwrap();
+        assert!(comments
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["body"] == "Why did it come back? Use the retry path."));
+        assert_eq!(
+            unit["files"],
+            json!([
+                {"path": "task/README.md", "from": file.to_str().unwrap()},
+                {"path": "task/description.md",
+                 "from": card.join("description.md").to_str().unwrap()},
+                {"path": "task/comments.json",
+                 "from": card.join("comments.json").to_str().unwrap()},
+            ])
         );
         assert_eq!(
             f.diag.errs(),
             [
                 "the brief for card1 is over afkd's 64 KiB plugin line and is handed over whole \
-                 as task/README.md",
-                "the description field of card1 was cut to fit afkd's 64 KiB plugin line"
+                 as task/README.md"
             ]
         );
 
         assert_eq!(f.finish(&unit["key"], "clean")["ok"], true);
         assert!(!file.exists(), "finish deletes the file");
         assert!(!folder.exists(), "and its folder");
+        assert!(card.join("description.md").is_file(), "the card files stay");
+        assert!(card.join("comments.json").is_file());
     }
 
-    /// A `state_dir` that is no folder cannot hold the file: the brief is cut as before, with
-    /// the trailer that says the rest is not in the task folder, and the cut is said.
+    /// A brief that cannot be written whole — `task-files` under the `state_dir` is a plain
+    /// file — is cut as before, but the card's files are written all the same, so the trailer
+    /// says the whole description and comments are in them, and the cut is said.
     #[test]
     fn a_brief_that_cannot_be_written_falls_back_to_the_cut() {
         let dir = TempDir::new("brief-fallback");
-        let plain = dir.path().join("plain");
-        std::fs::write(&plain, b"not a folder").unwrap();
-        let mut f = armed_with_a_long_card(&plain);
+        std::fs::write(dir.path().join("task-files"), b"not a folder").unwrap();
+        let mut f = armed_with_a_long_card(dir.path());
         let reply = f.poll();
         assert_eq!(reply["fire"], true);
         assert!(serde_json::to_string(&reply).unwrap().len() <= MAX_REPLY);
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("cards/card1/description.md")).unwrap(),
+            long_description()
+        );
         let brief = reply["unit"]["files"][0]["text"].as_str().unwrap();
         assert!(
-            brief.ends_with("plugin line; the rest is not in the task folder]"),
+            brief.ends_with(
+                "plugin line; the card's whole description and comments are in description.md \
+                 and comments.json]"
+            ),
             "{}",
             &brief[brief.len() - 120..]
         );

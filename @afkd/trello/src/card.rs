@@ -21,8 +21,8 @@
 //!
 //! The wire changes three things. afkd's stop is invisible here, so a claim never
 //! abandons mid-settle: a unit polled during a stop is handed straight back with
-//! `release`, which takes the ordinary reversal. The poll runs under a scan budget, since
-//! afkd ends a call at 60 seconds. And the lines go to [`Diag`], whose running form is
+//! `release`, which takes the ordinary reversal. The poll runs under a scan budget, so one
+//! slow board does not hold a beat's scan for long. And the lines go to [`Diag`], whose running form is
 //! stderr.
 //!
 //! A claimed card's key is `trello:<card id>`, the key a read of the same card hands out, so
@@ -42,6 +42,7 @@ use serde_json::{Map, Value};
 
 use crate::attachment::{write_atomic, MAX_ATTACHMENT_BYTES};
 use crate::board::{BoardClient, BoardError, Card, Checklist, Comment};
+use crate::card_files::{self, BRIEF_NOTE, COMMENTS_FILE, DESCRIPTION_FILE};
 use crate::claim::{
     claim_owner, claim_renewal_text, claim_text, is_claim, won_claim, ClaimMarker, CLAIM_LIFETIME,
     CLAIM_SETTLE,
@@ -54,7 +55,7 @@ use crate::file::{brief_with_files, files_linked_by, task_file_name};
 use crate::handles::{parse_read_key, read_key, CardFields};
 use crate::settings::{BoardConfig, DiscussWith, MemberRef};
 use crate::wire::{with_brief_from, Facts, FileSource, UnitOutcome, WireFile, WireUnit};
-use crate::{PARK_FILE, TASK_DIR, TASK_FILE};
+use crate::{COMMENTS_TASK_FILE, DESCRIPTION_TASK_FILE, PARK_FILE, TASK_DIR, TASK_FILE};
 
 /// The brief's own file in a claim's task-files folder, beside the downloads: a download is
 /// never named so, as its name is a file's own, in a folder of its own.
@@ -375,6 +376,12 @@ impl TrelloUnits {
             pending: Mutex::new(Vec::new()),
             call_deadline: Mutex::new(None),
         }
+    }
+
+    /// The plugin's own directory, when afkd named one: where a claim's record and a card's
+    /// files outlive the process.
+    pub(crate) fn state_dir(&self) -> Option<&Path> {
+        self.state_dir.as_deref()
     }
 
     /// Post `text`, a comment of the kind's own, on `card`, once: one Trello does not take
@@ -912,23 +919,30 @@ impl TrelloUnits {
         }
         // Every field of the card's handle, as the card is now: after the badge is off and
         // the claim comment is on, so a read of the card a moment later is the same.
-        let fields = match self.board.card_handle(&card.id) {
+        let mut fields = match self.board.card_handle(&card.id) {
             Ok(fields) => fields,
             Err(e) => {
-                self.drop_claim(&card.id, &claim.id, diag);
-                // The card goes back as it was found: a parked card keeps its badge, which
-                // is what the next beat's sweep finds it by.
-                if badge_removed {
-                    if let Err(e) = self
-                        .board
-                        .add_label(&self.board_id, &card.id, AWAITING_LABEL)
-                    {
-                        diag.err(&e);
-                    }
-                }
+                self.give_back(&card.id, &claim.id, badge_removed, diag);
                 return Err(e);
             }
         };
+        // The description and every comment, in files of their own: the handle names them,
+        // and the run is handed them beside its brief. The claim's own read is one window of
+        // the newest thousand, so the file's comments are read on to the oldest.
+        if let Some(state_dir) = &self.state_dir {
+            let written = self.board.every_card_comment(&card.id).and_then(|all| {
+                card_files::write(state_dir, &card.id, &mut fields, &all).map_err(|reason| {
+                    BoardError::File {
+                        stage: "write card files",
+                        reason,
+                    }
+                })
+            });
+            if let Err(e) = written {
+                self.give_back(&card.id, &claim.id, badge_removed, diag);
+                return Err(e);
+            }
+        }
         diag.narrate(&claimed_line(&card));
         // The feedback delta and the delivery boundary, computed once from the read that
         // judged the claim, so a comment arriving mid-run lands after the boundary.
@@ -947,6 +961,22 @@ impl TrelloUnits {
         // claim comment and the list it came from, across a restart too.
         self.keep_record(unit.record(), diag);
         Ok(ClaimRound::Won(Box::new(unit)))
+    }
+
+    /// Give a claim this poll won back, as a fault after the win does: the claim comment
+    /// goes, and the park badge a win took off goes back on (`badge_removed`), so the card is
+    /// as it was found and the next beat's sweep finds a parked card by it. Best-effort but
+    /// not silent.
+    fn give_back(&self, card_id: &str, claim_id: &str, badge_removed: bool, diag: &dyn Diag) {
+        self.drop_claim(card_id, claim_id, diag);
+        if badge_removed {
+            if let Err(e) = self
+                .board
+                .add_label(&self.board_id, card_id, AWAITING_LABEL)
+            {
+                diag.err(&e);
+            }
+        }
     }
 
     /// Release a claim comment this poll posted but will not keep. Best-effort but not
@@ -1264,9 +1294,22 @@ impl TrelloUnits {
     /// - `env`: the credentials and the card id the skill reads;
     /// - `files`: the brief, unframed — afkd frames `task/README.md` itself — with each link
     ///   to a file in `fetched` written as its name, and the files no text links listed at
-    ///   its end ([`brief_with_files`]); then each of those files, which afkd copies in from
-    ///   where [`fetch_files`](Self::fetch_files) wrote it.
+    ///   its end ([`brief_with_files`]), and [`BRIEF_NOTE`] after that when the claim wrote
+    ///   the card's files; then each of those files, which afkd copies in from where
+    ///   [`fetch_files`](Self::fetch_files) wrote it; and last the card's own description
+    ///   and comments, as `task/description.md` and `task/comments.json`.
     pub(crate) fn wire_unit(&self, unit: &Unit, fetched: &[FetchedFile]) -> WireUnit {
+        let card_files = match (&unit.fields.description_file, &unit.fields.comments_file) {
+            (Some(description), Some(comments)) => Some((description, comments)),
+            _ => None,
+        };
+        let mut brief = brief_with_files(
+            &brief_text(&unit.card, &unit.comments, &unit.self_author),
+            fetched,
+        );
+        if card_files.is_some() {
+            brief.push_str(BRIEF_NOTE);
+        }
         WireUnit {
             id: sanitize(&unit.card.short_link),
             key: unit.key(),
@@ -1281,20 +1324,20 @@ impl TrelloUnits {
                 (ENV_CARD_ID.to_string(), unit.card.id.clone()),
             ]),
             args: Map::from_iter([("account".to_string(), self.account.clone())]),
-            files: std::iter::once(WireFile::text(
-                TASK_FILE,
-                brief_with_files(
-                    &brief_text(&unit.card, &unit.comments, &unit.self_author),
-                    fetched,
-                ),
-            ))
-            .chain(fetched.iter().map(|file| {
-                WireFile::from_path(
-                    format!("{TASK_DIR}/{}", file.name),
-                    file.path.to_string_lossy(),
-                )
-            }))
-            .collect(),
+            files: std::iter::once(WireFile::text(TASK_FILE, brief))
+                .chain(fetched.iter().map(|file| {
+                    WireFile::from_path(
+                        format!("{TASK_DIR}/{}", file.name),
+                        file.path.to_string_lossy(),
+                    )
+                }))
+                .chain(card_files.into_iter().flat_map(|(description, comments)| {
+                    [
+                        WireFile::from_path(DESCRIPTION_TASK_FILE, description),
+                        WireFile::from_path(COMMENTS_TASK_FILE, comments),
+                    ]
+                }))
+                .collect(),
         }
     }
 
@@ -1408,7 +1451,12 @@ impl TrelloUnits {
         }
         let mut fetched: Vec<FetchedFile> = Vec::new();
         for (text, url) in wanted {
-            let names: Vec<String> = fetched.iter().map(|file| file.name.clone()).collect();
+            // The two card files share the task folder, so no download is named as either.
+            let names: Vec<String> = [DESCRIPTION_FILE, COMMENTS_FILE]
+                .into_iter()
+                .map(str::to_string)
+                .chain(fetched.iter().map(|file| file.name.clone()))
+                .collect();
             let name = task_file_name(&text, &url, &names);
             let path = dir.join(&name);
             let written = self
@@ -1599,7 +1647,7 @@ impl TrelloUnits {
 }
 
 /// Reduce a card id to a slug safe for a scratch dir / run token name.
-fn sanitize(id: &str) -> String {
+pub(crate) fn sanitize(id: &str) -> String {
     let slug: String = id
         .chars()
         .map(|c| {
@@ -1706,7 +1754,8 @@ fn transient(e: &BoardError) -> bool {
         BoardError::Decode { .. }
         | BoardError::ListNotFound { .. }
         | BoardError::MemberNotFound { .. }
-        | BoardError::Refused { .. } => false,
+        | BoardError::Refused { .. }
+        | BoardError::File { .. } => false,
     }
 }
 
@@ -3479,6 +3528,136 @@ mod tests {
         assert!(parked.poll().is_some(), "the next beat claims it");
     }
 
+    /// A claim writes the card's description byte for byte and the comments it read, oldest
+    /// first, to `<state_dir>/cards/<card id>/`, names both in the handle, hands both to
+    /// the run after the brief, and the brief ends by saying so.
+    #[test]
+    fn a_claim_writes_the_cards_description_and_comments_whole() {
+        let dir = TempDir::new("card-files-claim");
+        let description = "## Spec 修复\r\n\r\n```\nx\n```\n\n\n";
+        let h = files_harness(&dir, description);
+        h.board
+            .seed_comment_by("card1", "h2", "second 🚨", "bob", 200);
+        h.board
+            .seed_comment_by("card1", "h1", "first", "alice", 100);
+
+        let unit = h.poll().expect("claimed");
+        let folder = dir.path().join("cards/card1");
+        assert_eq!(
+            unit.fields.description_file.as_deref(),
+            folder.join("description.md").to_str()
+        );
+        assert_eq!(
+            unit.fields.comments_file.as_deref(),
+            folder.join("comments.json").to_str()
+        );
+        assert_eq!(
+            std::fs::read_to_string(folder.join("description.md")).unwrap(),
+            description
+        );
+        let written: Vec<serde_json::Value> =
+            serde_json::from_slice(&std::fs::read(folder.join("comments.json")).unwrap()).unwrap();
+        let bodies: Vec<(&str, &str)> = written
+            .iter()
+            .map(|c| (c["id"].as_str().unwrap(), c["body"].as_str().unwrap()))
+            .collect();
+        assert_eq!(bodies[..2], [("h1", "first"), ("h2", "second 🚨")]);
+        assert!(
+            written
+                .iter()
+                .any(|c| c["body"].as_str().is_some_and(is_claim)),
+            "the claim comment the read held is in it too"
+        );
+
+        let wire = h.units.wire_unit(&unit, &[]);
+        let [description_entry, comments_entry] = card_file_entries(&dir);
+        assert_eq!(wire.files.len(), 3);
+        assert_eq!(wire.files[1..], [description_entry, comments_entry]);
+        assert!(text_of(&wire.files[0]).ends_with(BRIEF_NOTE));
+        assert!(h.diag.errs().is_empty(), "{:?}", h.diag.errs());
+    }
+
+    /// Trello gives a page of at most 1000 comments, but a claim's `comments.json` holds
+    /// every comment the card has: the claim judges its lock off the newest window and then
+    /// reads on to the oldest for the file.
+    #[test]
+    fn a_claim_on_a_card_with_over_a_thousand_comments_writes_them_all() {
+        let dir = TempDir::new("card-files-long-thread");
+        let h = files_harness(&dir, "long thread");
+        h.board.window_comments(1000);
+        for n in 1..=1200_u64 {
+            h.board.seed_comment_by(
+                "card1",
+                &format!("h{n:04}"),
+                &format!("body {n}"),
+                "alice",
+                n,
+            );
+        }
+
+        let unit = h.poll().expect("claimed");
+        assert_eq!(unit.comments.len(), 1000, "the claim judged one window");
+        let written: Vec<serde_json::Value> = serde_json::from_slice(
+            &std::fs::read(dir.path().join("cards/card1/comments.json")).unwrap(),
+        )
+        .unwrap();
+        let ids: Vec<&str> = written
+            .iter()
+            .map(|c| c["id"].as_str().unwrap())
+            .filter(|id| id.starts_with('h'))
+            .collect();
+        let expected: Vec<String> = (1..=1200).map(|n| format!("h{n:04}")).collect();
+        assert_eq!(ids, expected, "every comment, oldest first");
+        assert_eq!(written.len(), 1201, "and the claim's own");
+    }
+
+    /// A claim won on a card whose files cannot be written is not kept, as one whose handle
+    /// cannot be read is not: the claim comment is deleted, the error says what could not be
+    /// written, no record is left and nothing is narrated, and a parked card is badged
+    /// again.
+    #[test]
+    fn a_claim_whose_card_files_cannot_be_written_is_dropped() {
+        let dir = TempDir::new("card-files-blocked");
+        let blocked = dir.path().join("state");
+        std::fs::write(&blocked, b"in the way").unwrap();
+        let in_blocked = |cfg: BoardConfig| {
+            Harness::in_dir(
+                Arc::new(MockBoard::new()),
+                cfg,
+                identity("me"),
+                Some(blocked.clone()),
+            )
+        };
+        let h = in_blocked(cfg());
+        seed_source_card(&h.board, "card1");
+        h.board.set_clock(1000);
+        let e = h.try_claim().err().expect("the poll fails");
+        let said = e.to_string();
+        assert!(
+            said.starts_with(&format!(
+                "trello write card files: cannot write {}",
+                blocked.join("cards/card1").display()
+            )),
+            "{said}"
+        );
+        assert_eq!(e.stage(), "write card files");
+        assert!(h.board.comments_on("card1").is_empty(), "the claim is gone");
+        assert!(lock(&h.units.records).is_empty());
+        assert!(h.diag.narrated().is_empty(), "nothing was claimed");
+
+        let parked = in_blocked(two_lists_cfg());
+        seed_two_lists(&parked.board);
+        seed_answered_park(&parked.board, "Ideas 💡", "p0", None);
+        parked.board.set_clock(1000);
+        assert!(parked.try_claim().is_err());
+        assert!(is_badged(&parked.board, "p0"), "badged again");
+        assert!(!parked
+            .board
+            .comments_on("p0")
+            .iter()
+            .any(|c| is_claim(&c.text)));
+    }
+
     /// A release of a `trello:` key no record holds — the plugin was restarted with no
     /// directory, or a second process on the same account found the key in afkd's journal —
     /// prunes every claim this account's member posted, but the ones carrying this
@@ -3787,10 +3966,26 @@ mod tests {
         dir.path().join("task-files").join("trello-card1")
     }
 
+    /// The two `from` entries every claim with a state directory ends its files with: the
+    /// card's description and its comments, under `dir`.
+    fn card_file_entries(dir: &TempDir) -> [WireFile; 2] {
+        let folder = dir.path().join("cards/card1");
+        [
+            WireFile::from_path(
+                "task/description.md",
+                folder.join("description.md").to_str().unwrap(),
+            ),
+            WireFile::from_path(
+                "task/comments.json",
+                folder.join("comments.json").to_str().unwrap(),
+            ),
+        ]
+    }
+
     /// A card whose description embeds a PNG and whose comment links a PDF: both are
     /// downloaded byte for byte, the brief points each at its relative name with no Trello
     /// url left, the handle's description stays Trello's own text, and each file rides as a
-    /// `from` entry beside the brief.
+    /// `from` entry beside the brief, the card's two files last.
     #[test]
     fn the_brief_points_at_the_files_and_each_rides_as_a_from_entry() {
         let dir = TempDir::new("files");
@@ -3815,10 +4010,13 @@ mod tests {
         let folder = files_dir(&dir);
         assert_eq!(
             text_of(&wire.files[0]),
-            "Title\n\nCrash on start:\n\n![shot.png](<shot.png>)\n\n## New comments\n\n\
-             **alice:** The spec: [report.pdf](<report.pdf>)\n"
+            format!(
+                "Title\n\nCrash on start:\n\n![shot.png](<shot.png>)\n\n## New comments\n\n\
+                 **alice:** The spec: [report.pdf](<report.pdf>)\n{BRIEF_NOTE}"
+            )
         );
         assert!(!text_of(&wire.files[0]).contains("mock.trello.test"));
+        let [description_entry, comments_entry] = card_file_entries(&dir);
         assert_eq!(
             wire.files[1..],
             [
@@ -3827,6 +4025,8 @@ mod tests {
                     "task/report.pdf",
                     folder.join("report.pdf").to_str().unwrap()
                 ),
+                description_entry,
+                comments_entry,
             ]
         );
         assert_eq!(std::fs::read(folder.join("shot.png")).unwrap(), PNG);
@@ -3853,12 +4053,14 @@ mod tests {
 
         assert_eq!(
             text_of(&wire.files[0]),
-            "Title\n\nBody\n\n## Files\n\n\
-             These files are attached to the card, and are downloaded beside this brief:\n\n\
-             - ![log.PNG](<log.PNG>)\n\
-             - [notes.txt](<notes.txt>)\n"
+            format!(
+                "Title\n\nBody\n\n## Files\n\n\
+                 These files are attached to the card, and are downloaded beside this brief:\n\n\
+                 - ![log.PNG](<log.PNG>)\n\
+                 - [notes.txt](<notes.txt>)\n{BRIEF_NOTE}"
+            )
         );
-        assert_eq!(wire.files.len(), 3);
+        assert_eq!(wire.files.len(), 5);
         let folder = files_dir(&dir);
         assert_eq!(std::fs::read(folder.join("log.PNG")).unwrap(), PNG);
         assert_eq!(std::fs::read(folder.join("notes.txt")).unwrap(), b"n\r\n");
@@ -3882,7 +4084,7 @@ mod tests {
         assert_eq!(fetched.len(), 1);
         assert_eq!(
             text_of(&h.units.wire_unit(&unit, &fetched).files[0]),
-            format!("Title\n\n![shot.png](<shot.png>) and [gone.pdf]({gone})")
+            format!("Title\n\n![shot.png](<shot.png>) and [gone.pdf]({gone}){BRIEF_NOTE}")
         );
         assert_eq!(
             h.diag.errs(),
@@ -3912,12 +4114,17 @@ mod tests {
         let fetched = h.units.fetch_files(&unit, &h.diag);
         assert!(fetched.is_empty());
         let wire = h.units.wire_unit(&unit, &fetched);
+        let [description_entry, comments_entry] = card_file_entries(&dir);
         assert_eq!(
             wire.files,
-            [WireFile::text(
-                "task/README.md",
-                format!("Title\n\n![shot.png]({png})")
-            )]
+            [
+                WireFile::text(
+                    "task/README.md",
+                    format!("Title\n\n![shot.png]({png}){BRIEF_NOTE}")
+                ),
+                description_entry,
+                comments_entry,
+            ]
         );
         let errs = h.diag.errs();
         assert_eq!(errs.len(), 2, "{errs:?}");
@@ -3947,7 +4154,7 @@ mod tests {
         );
         assert_eq!(
             text_of(&h.units.wire_unit(&unit, &fetched).files[0]),
-            "Title\n\n![shot.png](<shot.png>)"
+            format!("Title\n\n![shot.png](<shot.png>){BRIEF_NOTE}")
         );
         assert_eq!(
             h.diag.errs(),
@@ -3992,8 +4199,9 @@ mod tests {
         assert!(h.diag.errs().is_empty());
     }
 
-    /// Two files of one name are two files: the second is numbered, and neither is
-    /// `README.md`, the file afkd frames.
+    /// Two files of one name are two files: the second is numbered, and none is
+    /// `README.md`, the file afkd frames, or `description.md` or `comments.json`, the
+    /// card's own files.
     #[test]
     fn a_duplicate_name_is_numbered_and_readme_is_never_taken() {
         let dir = TempDir::new("files-names");
@@ -4002,12 +4210,14 @@ mod tests {
         h.board.seed_upload("card1", "a2", "shot.png", b"two", 20);
         h.board
             .seed_upload("card1", "a3", "README.md", b"# mine", 30);
+        h.board
+            .seed_upload("card1", "a4", "description.md", b"# theirs", 40);
 
         let unit = h.poll().expect("claimed");
         let fetched = h.units.fetch_files(&unit, &h.diag);
         assert_eq!(
             fetched.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
-            ["shot.png", "shot-2.png", "README-2.md"]
+            ["shot.png", "shot-2.png", "README-2.md", "description-2.md"]
         );
         let wire = h.units.wire_unit(&unit, &fetched);
         assert_eq!(
@@ -4019,12 +4229,24 @@ mod tests {
                 "task/README.md",
                 "task/shot.png",
                 "task/shot-2.png",
-                "task/README-2.md"
+                "task/README-2.md",
+                "task/description-2.md",
+                "task/description.md",
+                "task/comments.json",
             ]
         );
         let folder = files_dir(&dir);
         assert_eq!(std::fs::read(folder.join("shot.png")).unwrap(), PNG);
         assert_eq!(std::fs::read(folder.join("shot-2.png")).unwrap(), b"two");
+        assert_eq!(
+            std::fs::read(folder.join("description-2.md")).unwrap(),
+            b"# theirs"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("cards/card1/description.md")).unwrap(),
+            "Body",
+            "the card's own file is not the upload"
+        );
         assert_eq!(
             std::fs::read(folder.join("README-2.md")).unwrap(),
             b"# mine"
@@ -4064,7 +4286,7 @@ mod tests {
             format!(
                 "Title\n\n[big.bin]({big})\n\n## Files\n\n\
                  These files are attached to the card, and are downloaded beside this brief:\n\n\
-                 - [ok.txt](<ok.txt>)\n"
+                 - [ok.txt](<ok.txt>)\n{BRIEF_NOTE}"
             )
         );
     }
@@ -5185,6 +5407,8 @@ mod tests {
             number: 1,
             name: card.title.clone(),
             url: card.url.clone(),
+            description_file: None,
+            comments_file: None,
             description: card.description.clone(),
             board: "BID".into(),
             list: "Up for Grabs".into(),
@@ -7832,7 +8056,7 @@ mod tests {
 
     // --- The call's claim reserve ---
 
-    const RESERVE_LINE: &str = "trello poll: less than 10s of the call's 45s budget is left; \
+    const RESERVE_LINE: &str = "trello poll: less than 60s of the call's 585s budget is left; \
                                 the rest of the scan waits for the next poll";
 
     /// How many comments the board was asked to post — each one a claim, on a poll.
@@ -7868,8 +8092,8 @@ mod tests {
 
     /// The reserve is re-checked right before each claim, not only at the top of each
     /// candidate: a slow read in between can spend it. Every clock read here costs two
-    /// seconds against a deadline fifteen past the first — the scan starts with 13s left,
-    /// the candidate's check finds 11s, and the check before its claim finds 9s. Both the
+    /// seconds against a deadline five past the reserve from the first — the scan starts with
+    /// 63s left, the candidate's check finds 61s, and the check before its claim finds 59s. Both the
     /// parked sweep (a card read between) and the list scan stop there.
     #[test]
     fn a_candidate_short_of_the_claim_reserve_by_its_claim_posts_none() {
@@ -7896,7 +8120,7 @@ mod tests {
             .add_card("Up for Grabs", "queued", "Next up", "Body");
         let read0 = h.clock.now();
         h.units
-            .set_call_deadline(Some(read0 + Duration::from_secs(15)));
+            .set_call_deadline(Some(read0 + CLAIM_RESERVE + Duration::from_secs(5)));
 
         assert!(h.poll().is_none(), "the beat ends idle");
         assert_eq!(h.board.card_reads(), ["p0"]);
@@ -7916,7 +8140,7 @@ mod tests {
         seed_source_card(&h.board, "card1");
         let read0 = h.clock.now();
         h.units
-            .set_call_deadline(Some(read0 + Duration::from_secs(15)));
+            .set_call_deadline(Some(read0 + CLAIM_RESERVE + Duration::from_secs(5)));
 
         assert!(h.poll().is_none(), "the beat ends idle");
         assert!(h.board.calls().contains(&"list cards"));
@@ -7926,7 +8150,7 @@ mod tests {
 
     /// A two-list sweep resolves its lists ahead of the check before its claim, so the
     /// check still stands between the last request and the post. The clock as above: the
-    /// mock's requests read none, so the resolves cost no tick and the check finds 9s.
+    /// mock's requests read none, so the resolves cost no tick and the check finds 59s.
     #[test]
     fn a_two_list_sweep_resolves_before_its_reserve_check() {
         let h = Harness {
@@ -7937,7 +8161,7 @@ mod tests {
         seed_answered_park(&h.board, "Up for Grabs", "p0", None);
         let read0 = h.clock.now();
         h.units
-            .set_call_deadline(Some(read0 + Duration::from_secs(15)));
+            .set_call_deadline(Some(read0 + CLAIM_RESERVE + Duration::from_secs(5)));
 
         assert!(h.poll().is_none(), "the beat ends idle");
         assert_eq!(claim_posts(&h.board), 0, "{:?}", h.board.calls());
