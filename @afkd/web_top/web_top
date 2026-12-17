@@ -1424,10 +1424,11 @@ def check_socket(path):
         die("%s: cannot reach the control socket afkd named: %s" % (NAME, err))
 
 
-# The `--backfill` liveness words, each as the `(busy, at_rest)` a snapshot entry of that kind
-# gives (see `snapshot_targets`): `idle` is state `armed`, and `starting` is not busy yet may
-# be running a lifecycle body.
-LIVENESS = {"busy": (True, False), "idle": (False, True), "starting": (False, False)}
+# The `--backfill` liveness words, each as the snapshot entry `(state, busy_ms)` it stands for:
+# `busy` is a running service, `idle` an armed one at rest, and `starting` one running its
+# `init`, whose `busy_ms` reads 0 though a body is in progress. `snapshot_targets` reads them,
+# as it reads an attach snapshot, so the words restate no mapping of their own.
+LIVENESS = {"busy": ("busy", 1), "idle": ("armed", 0), "starting": ("starting", 0)}
 
 
 def inspect(runs_dir, service, liveness):
@@ -1435,8 +1436,9 @@ def inspect(runs_dir, service, liveness):
     served.
 
     One JSON frame per line, on stdout — the operator-facing answer to "what history does a
-    tab opening now actually get?". It runs `served_burst` itself, the same producer the
-    stream seam calls, so the dump cannot drift from what a subscriber is served; and it is
+    tab opening now actually get?". It builds the one-entry snapshot the word stands for and
+    runs `snapshot_targets` and `served_burst` on it, the same producers the stream seam
+    calls, so the dump cannot drift from what a subscriber is served; and it is
     what `backfill.test.mjs` replays, so the read is tested exactly as it ships rather than
     re-stated in javascript.
 
@@ -1451,9 +1453,10 @@ def inspect(runs_dir, service, liveness):
     """
     if liveness not in LIVENESS:
         die("%s: --backfill takes `busy`, `idle` or `starting`, not %r" % (NAME, liveness))
-    busy, at_rest = LIVENESS[liveness]
+    state, busy_ms = LIVENESS[liveness]
+    snapshot = {"services": [{"name": service, "state": state, "busy_ms": busy_ms}]}
     for frame in served_burst(runs_dir, True, live_runs_base(),
-                              [(service, busy, at_rest)], DEFAULT_LOG_LINES):
+                              snapshot_targets(snapshot), DEFAULT_LOG_LINES):
         sys.stdout.write(json.dumps(frame) + "\n")
     sys.stdout.flush()
     return 0

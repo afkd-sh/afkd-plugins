@@ -481,8 +481,9 @@ test("a busy burst still serves the run in flight mid-run", { skip: SKIP_PYTHON 
 });
 
 test("a starting service's begun-only init run with a fresh trace is served", { skip: SKIP_PYTHON }, () => {
-  // `busy_ms` reads 0 while a service runs its `init`, so the snapshot's `state` is the word:
-  // a `starting` service is not at rest, and a run in flight that began before the snapshot has
+  // `busy_ms` reads 0 while a service runs its `init`, so the snapshot's `state` is the word
+  // (`--backfill` builds the snapshot entry `starting` stands for and `snapshot_targets` reads
+  // it, as it does an attach snapshot): a `starting` service is not at rest, and a run in flight that began before the snapshot has
   // sent frames this client never gets live. It is served mid-run, as `afkd top` shows it.
   const burst = spannedBurst("starting", { newestEnded: false, mtimes: { [NEWEST_RUN]: AN_HOUR_AHEAD } });
   const without = servedBurst("runs", "starting", { place: (run) => (run === NEWEST_RUN ? [] : ["kept"]) });
