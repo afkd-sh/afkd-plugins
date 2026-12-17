@@ -2483,8 +2483,9 @@ fn a_late_attach_is_served_the_finished_run_off_disk_before_any_live_frame() {
     // The ordering half is what a burst injected in the wrong place would fail: the service is
     // fired a second time **immediately** after the attach and before a single frame is
     // drained (bar the snapshot, read first so it shows the service at rest after the first
-    // run), so live frames are genuinely racing the disk read, which follows the snapshot. Every backfilled frame must
-    // still sit after the `meta.snapshot` and before that fire's first `trace` — and that
+    // run), so live frames are genuinely racing the disk read, which follows the snapshot.
+    // Every backfilled frame must still sit after the `meta.snapshot` and before that fire's
+    // first `trace` — and that
     // `trace` is asserted present, so neither half can pass on an empty stream.
     //
     // The racing fire is also what must **not** be served: the relay reads the disk after it
