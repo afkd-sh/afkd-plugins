@@ -118,7 +118,7 @@ function recordedAt(run) {
 /**
  * Rewrites every trace of the copied kept corpus `root` the way a daemon with run spans writes
  * it: `{"ev":"began"}` first, and `{"ev":"ended",…}` last on each run `ended` names. The recorded
- * traces carry no span lines at all, so a run is only "unfinished" once this has been done.
+ * `runs` traces carry no span lines at all, so a run is only "unfinished" once this has been done.
  *
  * Each rewritten `trace.jsonl` and its dir then take the mtime `mtimes[run]` gives, in epoch
  * seconds, or else the recorded one the run's name encodes — the rewrite itself would stamp

@@ -390,7 +390,7 @@ def read_run_trace(path):
     (`tracefile.rs`'s `RunSpan`): `{"ev":"began"}` as the run starts and
     `{"ev":"ended",…}` as it finishes, none of it mid-run. The result's `in_flight` is a
     `began` with no `ended`: a run still writing, or one whose daemon went away mid-run. The
-    span lines map to no wire event, and a trace with none (the recorded fixtures) is never
+    span lines map to no wire event, and a trace with none (most recorded fixtures) is never
     in flight.
     """
     if not is_real_run_dir(path):
@@ -518,8 +518,8 @@ def tree_backfill_window(service_runs, busy):
     return dirs, events
 
 
-def trace_record_to_wire(record):
-    """One parsed `trace.jsonl` line `record`, a JSON object, as the wire's `TraceEvent`, or
+def trace_record_to_wire(event):
+    """One parsed `trace.jsonl` line `event`, a JSON object, as the wire's `TraceEvent`, or
     `None` when it maps to none.
 
     Malformed JSON and a line that is not an object never get here: `read_run_trace` parses
@@ -536,7 +536,6 @@ def trace_record_to_wire(record):
     encoder does (`skip_serializing_if = "Option::is_none"`), so these frames are
     byte-comparable with the ones a TCP client is served.
     """
-    event = record
     kind = event.get("ev")
     if kind == "opened":
         node_id = wire_u64(event.get("id"))

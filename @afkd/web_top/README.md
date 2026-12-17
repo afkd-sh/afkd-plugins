@@ -436,7 +436,7 @@ with a `began` line and closes with an `ended` one:
   than the terminal;
 - a **busy** service's run in flight is still served mid-run, as the snapshot has it running.
 
-A trace with no span lines at all, as the recorded fixtures are, is never in flight.
+A trace with no span lines at all, as most recorded fixtures are, is never in flight.
 
 The corpus has **two roots**, as it does for `afkd top`, and each serves different runs:
 
