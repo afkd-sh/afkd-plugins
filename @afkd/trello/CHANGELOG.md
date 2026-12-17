@@ -10,7 +10,7 @@
   card goes to`); nothing is made or moved. `create_card`'s `at` no longer declares the
   default `Bottom`, which would have been bound into every call and refused `after`: a card
   with neither is still made at the bottom. The `create_card.py` and `update_card.py` skill
-  scripts take `--after CARD`, not with `--at`.
+  scripts take `--after CARD`; given with `--at`, they exit 2.
 
 ## 0.23.0
 
