@@ -7,7 +7,9 @@
 # characters, checked before any request) REPLACE the field whole; the placeholder title is
 # refused (exit 2). --list is a list's name, or its id, resolved on the card's own board, and a
 # card moved to another list lands at the top unless --at bottom says otherwise, as
-# a service's `move_to` puts it; --at alone places the card in the list it is in. --due is an
+# a service's `move_to` puts it; --at alone places the card in the list it is in. --after, an
+# id or a short link, puts the card right below that card of the list it goes to, moved or
+# not (it exits 2 with --at, and 1 for a card not in that list). --due is an
 # RFC 3339 time, `--clear due` takes the date away, and --due_complete marks it done or not.
 # The card is --card, else $TRELLO_CARD_ID. It reads TRELLO_API_KEY and TRELLO_TOKEN. Ports
 # src/writes.rs's `update_card`.
@@ -30,7 +32,7 @@ def main():
     parser.add_argument("--name", help="the card's new name")
     trello.add_description_args(parser)
     parser.add_argument("--list", help="move it to this list, by name or id, of its board")
-    trello.add_place_arg(parser, "the top or the bottom of its list (a moved card: the top)")
+    trello.add_place_args(parser, "the top or the bottom of its list (a moved card: the top)")
     due = parser.add_mutually_exclusive_group()
     due.add_argument("--due", type=trello.rfc3339, metavar="RFC3339", help="when it is due")
     due.add_argument("--clear", choices=("due",), help="take the due date away")
@@ -54,9 +56,9 @@ def main():
         body["due"] = None
     if args.due_complete is not None:
         body["dueComplete"] = args.due_complete == "true"
-    if args.list is not None or args.at is not None:
+    if args.list is not None or args.at is not None or args.after is not None:
         here = trello.request(
-            "read card", "GET", f"/cards/{trello.seg(card)}", [("fields", "idBoard,idList")]
+            "read card", "GET", f"/cards/{trello.seg(card)}", [("fields", "id,idBoard,idList")]
         )
         current = trello.str_of(here, "idList")
         target = current
@@ -65,11 +67,14 @@ def main():
             if not board:
                 raise trello.undecodable("read card", "card has no board")
             target = trello.named_or_id("list", args.list, trello.open_lists(board))
-        # A card moved to another list lands at the top; one `--at` places in its own list
-        # goes where it says.
-        if target != current or args.at is not None:
+        # A card moved to another list lands at the top; one `--at` or `--after` places in
+        # its own list goes where it says.
+        if target != current or args.at is not None or args.after is not None:
             body["idList"] = target
-            body["pos"] = args.at or "top"
+            if args.after is not None:
+                body["pos"] = trello.pos_after(target, args.after, trello.str_of(here, "id"))
+            else:
+                body["pos"] = args.at or "top"
     if body:
         trello.request("update card", "PUT", f"/cards/{trello.seg(card)}", body=body)
     trello.emit(trello.read_back("card", lambda: trello.read_card(card)))

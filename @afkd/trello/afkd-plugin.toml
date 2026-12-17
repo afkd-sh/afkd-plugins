@@ -1,5 +1,5 @@
 name = "@afkd/trello"
-version = "0.23.0"
+version = "0.24.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -757,8 +757,10 @@ returns = "list[Member]"
 # before anything is sent. `add_label` and `add_member`, and their removes, put a name the board
 # has on a card and take it off, and never make a label.
 
-# A card made in a list of a board, at the top or the bottom of it. `create_card` never makes a
-# label the board lacks.
+# A card made in a list of a board, at the top or the bottom of it, or right below a card of
+# the list with `after`: `at` and `after` are not given together, and with neither the card
+# goes to the bottom. An `after` card that is not in the list is refused. `create_card` never
+# makes a label the board lacks.
 [[action]]
 name = "create_card"
 doc = "Makes a card in a list of a board"
@@ -797,11 +799,17 @@ returns = "Card"
 
   [[action.param]]
   name = "at"
-  doc = "Whether the card lands at the top or the bottom of the list"
+  doc = "Whether the card lands at the top or the bottom of the list, not with after"
   type = "enum"
   values = ["Top", "Bottom"]
   named_only = true
-  default = "Bottom"
+
+  # A card of the list the card is made in, open, by its id or short link.
+  [[action.param]]
+  name = "after"
+  doc = "The card, by id or short link, it lands right below, not with at"
+  type = "str"
+  named_only = true
 
   # Names on the board.
   [[action.param]]
@@ -824,8 +832,10 @@ returns = "Card"
   named_only = true
 
 # A card changed in one request: each field passed is set and each left out stays. `at` places
-# the card in its list, the new one or the one it is in; a card moved to another list with no
-# `at` lands at the top, as `move_to` puts it. With nothing passed no request is sent.
+# the card in its list, the new one or the one it is in, and `after` puts it right below a
+# card of that list; the two are not given together. A card moved to another list with
+# neither lands at the top, as `move_to` puts it. An `after` card that is not in the list the
+# card goes to is refused. With nothing passed no request is sent.
 [[action]]
 name = "update_card"
 doc = "Changes a card's name, description, list, place or due date"
@@ -865,9 +875,16 @@ returns = "Card"
 
   [[action.param]]
   name = "at"
-  doc = "Whether the card lands at the top or the bottom of its list"
+  doc = "Whether the card lands at the top or the bottom of its list, not with after"
   type = "enum"
   values = ["Top", "Bottom"]
+  named_only = true
+
+  # An open card of the list the card goes to, by its id or short link.
+  [[action.param]]
+  name = "after"
+  doc = "The card, by id or short link, it lands right below, not with at"
+  type = "str"
   named_only = true
 
   [[action.param]]

@@ -127,7 +127,8 @@ it sends nothing, and prints the card):
   A description holds at most 16 384 characters.
 - `--due RFC3339` — when the card is due (`2026-12-24T10:00:00Z`); `--clear due` takes the
   due date away. `--due_complete true|false` marks it done or not.
-- `--list NAME` and `--at top|bottom` — see [Move the card](#move-the-card-to-another-list).
+- `--list NAME`, `--at top|bottom` and `--after CARD` — see
+  [Move the card](#move-the-card-to-another-list).
 - `--card ID` — change a different card (overrides `$TRELLO_CARD_ID`).
 
 **Blast radius:** the board token is account-wide (ADR-0046 §A), so a `--card` override can
@@ -149,6 +150,11 @@ matching where a service's own `trello.update_card(account, card, list=…)` put
 `--at` alone places the card in the list it is in:
 
 !`"${CLAUDE_PLUGIN_ROOT}/skills/trello/update_card.py" --at bottom`
+
+`--after CARD`, a card's id or short link, puts the card right below that card of the list it
+goes to, whether it moves there or is already in it, in place of `--at` (both together exit
+2). A card that is not an open card of that list, or is the card itself, is refused with
+`card CARD is not in the list the card goes to` and nothing is moved.
 
 **Blast radius:** the board token is account-wide (ADR-0046 §A), so a `--card` override can move
 **any** card the token reaches. Sharper still: moving a card **into** the list the afkd trello
@@ -196,6 +202,9 @@ Optional flags:
   which reads it from a file. Use that for a real, multi-line card body; write it into
   `$AFKD_SCRATCH_DIR` first. At most 16 384 characters.
 - `--at top|bottom` — where in the list the card lands (default `bottom`).
+- `--after CARD` — instead of `--at`: the id or short link of a card of that list; the card
+  lands right below it, or last when it is last. A card not in the list is refused and
+  **nothing is filed**; `--at` and `--after` together exit 2.
 - `--labels NAME`, `--members USERNAME` — a label of the board, a member of the board (`me`
   for this run's); each repeatable. Each is resolved before the card is made, so one the board
   lacks is refused and **nothing is filed**; a label is never created.

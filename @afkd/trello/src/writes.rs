@@ -34,8 +34,8 @@ use crate::client::{pos_value, ListPosition, TrelloClient};
 use crate::common::Diag;
 use crate::handles::{
     build_attachment, build_check_items, build_checklist, build_comment, parse_attachment_key,
-    parse_check_item_key, parse_read_key, str_of, AttachmentFields, CardFields, CheckItemFields,
-    ChecklistFields, CommentFields,
+    parse_check_item_key, parse_read_key, position, str_of, AttachmentFields, CardFields,
+    CheckItemFields, ChecklistFields, CommentFields,
 };
 use crate::reads::{
     array, board_arg, board_labels, board_members, card_arg, card_id, fit_call, handle_arg,
@@ -84,6 +84,15 @@ pub(crate) enum Change<T> {
     Set(T),
 }
 
+/// Where a card lands in its list: at an end of it, or right below another card.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Place {
+    /// The top or the bottom of the list.
+    At(ListPosition),
+    /// Right below the card with this id or short link.
+    After(String),
+}
+
 /// The card `create_card` files, its names still to be resolved against the board.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct NewCard {
@@ -92,7 +101,7 @@ pub(crate) struct NewCard {
     pub(crate) list: String,
     pub(crate) name: String,
     pub(crate) description: Option<String>,
-    pub(crate) at: ListPosition,
+    pub(crate) place: Place,
     pub(crate) labels: Vec<String>,
     pub(crate) members: Vec<String>,
     /// Unix milliseconds.
@@ -106,7 +115,7 @@ pub(crate) struct CardEdit {
     pub(crate) name: Option<String>,
     pub(crate) description: Option<String>,
     pub(crate) list: Option<String>,
-    pub(crate) at: Option<ListPosition>,
+    pub(crate) place: Option<Place>,
     pub(crate) due: Change<u64>,
     pub(crate) due_complete: Option<bool>,
 }
@@ -220,8 +229,9 @@ pub(crate) fn answer(
 ///
 /// Returns the sentence for an `acct` that is no account or holds an empty key or token, an
 /// argument missing or of another type than the manifest's, a handle whose key is none of the
-/// kind the write takes, an `at` that is neither top nor bottom, a `path` that is not absolute,
-/// and a `description` or `body` past Trello's 16 384 characters.
+/// kind the write takes, an `at` that is neither top nor bottom, an `after` that is not a
+/// string, an `at` and an `after` together, a `path` that is not absolute, and a `description`
+/// or `body` past Trello's 16 384 characters.
 pub(crate) fn decode(
     action: &str,
     args: &Map<String, Value>,
@@ -233,7 +243,7 @@ pub(crate) fn decode(
             list: string(action, args, "list")?,
             name: string(action, args, "name")?,
             description: optional_text(action, args, "description")?,
-            at: at(action, args)?.unwrap_or(ListPosition::Bottom),
+            place: place(action, args)?.unwrap_or(Place::At(ListPosition::Bottom)),
             labels: strings(action, args, "labels")?,
             members: strings(action, args, "members")?,
             due: match due(action, args)? {
@@ -246,7 +256,7 @@ pub(crate) fn decode(
             name: optional(action, args, "name", text, "a string")?,
             description: optional_text(action, args, "description")?,
             list: optional(action, args, "list", text, "a string")?,
-            at: at(action, args)?,
+            place: place(action, args)?,
             due: due(action, args)?,
             due_complete: optional(action, args, "due_complete", Value::as_bool, "a bool")?,
         })),
@@ -381,6 +391,19 @@ fn at(action: &str, args: &Map<String, Value>) -> Result<Option<ListPosition>, S
         _ => None,
     };
     optional(action, args, "at", place, "Top or Bottom")
+}
+
+/// Where `at` or `after` places a card, `None` when both are left out, or the sentence refusing
+/// the two together or either one of the wrong kind.
+fn place(action: &str, args: &Map<String, Value>) -> Result<Option<Place>, String> {
+    let at = at(action, args)?;
+    let after = optional(action, args, "after", text, "a string")?;
+    match (at, after) {
+        (Some(_), Some(_)) => Err(format!("{action}: at and after cannot both be given")),
+        (Some(at), None) => Ok(Some(Place::At(at))),
+        (None, Some(after)) => Ok(Some(Place::After(after))),
+        (None, None) => Ok(None),
+    }
 }
 
 /// The `due` argument of `action`: [`Change::Keep`] when it is left out, [`Change::Clear`] for
@@ -815,7 +838,11 @@ fn create_card(
     if let Some(description) = &new.description {
         body.insert("desc".into(), json!(description));
     }
-    body.insert("pos".into(), json!(pos_value(new.at)));
+    let pos = match &new.place {
+        Place::At(at) => json!(pos_value(*at)),
+        Place::After(after) => after_pos(client, action, &list, after, None)?,
+    };
+    body.insert("pos".into(), pos);
     if !label_ids.is_empty() {
         body.insert("idLabels".into(), json!(label_ids));
     }
@@ -840,23 +867,59 @@ fn create_card(
 
 /// Where `update_card` puts a card of the list `current` that is to be in the list `target`,
 /// and at what position: `None` when it stays where it is. A card moved to another list lands
-/// at the top unless `at` says the bottom; one `at` places in the list it is in goes there.
-fn placement(
-    at: Option<ListPosition>,
-    current: &str,
-    target: &str,
-) -> Option<(String, ListPosition)> {
+/// at the top unless `place` says otherwise; one `place` puts in the list it is in goes there.
+fn placement(place: Option<&Place>, current: &str, target: &str) -> Option<(String, Place)> {
     if target != current {
-        Some((target.to_string(), at.unwrap_or(ListPosition::Top)))
+        let place = place.cloned().unwrap_or(Place::At(ListPosition::Top));
+        Some((target.to_string(), place))
     } else {
-        at.map(|at| (target.to_string(), at))
+        place.map(|place| (target.to_string(), place.clone()))
     }
 }
 
+/// The `pos` of a card that lands right below the card `after` in the list `list_id`, read
+/// from Trello: `"bottom"` when `after` is the last open card, or the sentence refusing an
+/// `after` that is not an open card of the list. The card `moving` is left out of the list, as
+/// it is about to leave its place in it.
+fn after_pos(
+    client: &TrelloClient,
+    action: &str,
+    list_id: &str,
+    after: &str,
+    moving: Option<&str>,
+) -> Result<Value, String> {
+    let cards = array(
+        client,
+        "read list cards",
+        &format!("/lists/{list_id}/cards"),
+        &[("fields", "id,shortLink,pos")],
+    )?;
+    pos_after(&cards, after, moving)
+        .ok_or_else(|| format!("{action}: card {after} is not in the list the card goes to"))
+}
+
+/// The `pos` that puts a card right below the card of `cards` whose id or short link is
+/// `after`: the midpoint between its `pos` and the next card's, or `"bottom"` when it is the
+/// last. `None` when `after` is not among `cards`. The card with the id `moving` is skipped.
+fn pos_after(cards: &[Value], after: &str, moving: Option<&str>) -> Option<Value> {
+    let mut open: Vec<&Value> = cards
+        .iter()
+        .filter(|card| Some(str_of(card, "id")) != moving)
+        .collect();
+    open.sort_by(|a, b| position(a).total_cmp(&position(b)));
+    let index = open
+        .iter()
+        .position(|card| str_of(card, "id") == after || str_of(card, "shortLink") == after)?;
+    Some(match open.get(index + 1) {
+        Some(next) => json!(position(open[index]) / 2.0 + position(next) / 2.0),
+        None => json!("bottom"),
+    })
+}
+
 /// The JSON body of the one `PUT` `update_card` sends: only what `edit` gives, and `placed`
-/// as the card's list and position when it is placed. Empty when nothing was given, and then
-/// no `PUT` is sent.
-fn put_body(edit: &CardEdit, placed: Option<&(String, ListPosition)>) -> Map<String, Value> {
+/// as the card's list and its resolved `pos` when it is placed. Empty when nothing was given,
+/// and then no `PUT` is sent.
+fn put_body(edit: &CardEdit, placed: Option<&(String, Value)>) -> Map<String, Value> {
     let mut body = Map::new();
     if let Some(name) = &edit.name {
         body.insert("name".into(), json!(name));
@@ -876,9 +939,9 @@ fn put_body(edit: &CardEdit, placed: Option<&(String, ListPosition)>) -> Map<Str
     if let Some(done) = edit.due_complete {
         body.insert("dueComplete".into(), json!(done));
     }
-    if let Some((list, at)) = placed {
+    if let Some((list, pos)) = placed {
         body.insert("idList".into(), json!(list));
-        body.insert("pos".into(), json!(pos_value(*at)));
+        body.insert("pos".into(), pos.clone());
     }
     body
 }
@@ -891,7 +954,7 @@ fn update_card(
     edit: &CardEdit,
 ) -> Result<WireHandle<CardFields>, String> {
     let id = card_id(&edit.card);
-    let placed = if edit.list.is_some() || edit.at.is_some() {
+    let placed = if edit.list.is_some() || edit.place.is_some() {
         let here = client
             .get_json(
                 "read card",
@@ -912,7 +975,15 @@ fn update_card(
                 one_named(action, "list", name, &open_lists(client, board)?)?
             }
         };
-        placement(edit.at, current, &target)
+        placement(edit.place.as_ref(), current, &target)
+            .map(|(list, place)| {
+                let pos = match place {
+                    Place::At(at) => json!(pos_value(at)),
+                    Place::After(after) => after_pos(client, action, &list, &after, Some(id))?,
+                };
+                Ok::<_, String>((list, pos))
+            })
+            .transpose()?
     } else {
         None
     };
@@ -1210,7 +1281,7 @@ mod tests {
         assert_eq!(all.len(), count);
     }
 
-    /// `create_card` reads the board by address, the three names, and `at`, `labels`,
+    /// `create_card` reads the board by address, the three names, and `at` or `after`, `labels`,
     /// `members` and `due` as given; left out, the card goes to the bottom with nothing else.
     #[test]
     fn create_card_decodes_its_names_and_options() {
@@ -1225,7 +1296,7 @@ mod tests {
                 list: "Backlog".into(),
                 name: "Plan 計画".into(),
                 description: None,
-                at: ListPosition::Bottom,
+                place: Place::At(ListPosition::Bottom),
                 labels: Vec::new(),
                 members: Vec::new(),
                 due: None,
@@ -1246,11 +1317,19 @@ mod tests {
                 list: "Backlog".into(),
                 name: "Plan".into(),
                 description: Some("## Why".into()),
-                at: ListPosition::Top,
+                place: Place::At(ListPosition::Top),
                 labels: words(&["bug", "ready"]),
                 members: words(&["me", "phil"]),
                 due: Some(1_798_106_400_250),
             })))
+        );
+        // `after` alone places the card right below that card.
+        let after = call(
+            "create_card",
+            json!({"board": "B", "list": "L", "name": "N", "after": "AAAA0001"}),
+        );
+        assert!(
+            matches!(after, Ok(WriteCall::CreateCard(n)) if n.place == Place::After("AAAA0001".into()))
         );
         // `nil` for the due date is no date, as it is left out.
         let nil = call(
@@ -1283,7 +1362,7 @@ mod tests {
                 name: None,
                 description: None,
                 list: None,
-                at: None,
+                place: None,
                 due: Change::Keep,
                 due_complete: None,
             }
@@ -1298,10 +1377,14 @@ mod tests {
                 name: Some("New".into()),
                 description: Some("".into()),
                 list: Some("Doing".into()),
-                at: Some(ListPosition::Bottom),
+                place: Some(Place::At(ListPosition::Bottom)),
                 due: Change::Clear,
                 due_complete: Some(true),
             }
+        );
+        assert_eq!(
+            edit(json!({"after": "AAAA0001"})).place,
+            Some(Place::After("AAAA0001".into()))
         );
         assert_eq!(edit(json!({"due": 0})).due, Change::Set(0));
     }
@@ -1536,6 +1619,26 @@ mod tests {
             ),
             (
                 "create_card",
+                json!({"board": "B", "list": "L", "name": "N", "at": "Top", "after": "A1"}),
+                "create_card: at and after cannot both be given".to_string(),
+            ),
+            (
+                "create_card",
+                json!({"board": "B", "list": "L", "name": "N", "after": 7}),
+                "create_card: parameter after must be a string".to_string(),
+            ),
+            (
+                "update_card",
+                json!({"card": card_json(), "at": "Bottom", "after": "A1"}),
+                "update_card: at and after cannot both be given".to_string(),
+            ),
+            (
+                "update_card",
+                json!({"card": card_json(), "after": true}),
+                "update_card: parameter after must be a string".to_string(),
+            ),
+            (
+                "create_card",
                 json!({"board": "B", "list": "L", "name": "N", "labels": "bug"}),
                 "create_card: parameter labels must be a list of strings".to_string(),
             ),
@@ -1757,21 +1860,44 @@ mod tests {
         assert_eq!(edit(&over), Err(sentence("update_comment", "body")));
     }
 
-    /// A card moved to another list lands at the top unless `at` says otherwise; one `at`
-    /// places in the list it is in goes there; and one told neither stays.
+    /// A card moved to another list lands at the top unless `at` or `after` says otherwise;
+    /// one of them places in the list it is in goes there; and one told neither stays.
     #[test]
     fn a_card_is_placed_only_when_it_moves_or_at_says_so() {
         use ListPosition::{Bottom, Top};
-        let placed = |at, target: &str| placement(at, "here", target);
-        assert_eq!(placed(None, "there"), Some(("there".into(), Top)));
+        let placed = |place: Option<Place>, target: &str| placement(place.as_ref(), "here", target);
+        let at = |at| Some(Place::At(at));
+        let below = || Place::After("AAAA0001".into());
         assert_eq!(
-            placed(Some(Bottom), "there"),
-            Some(("there".into(), Bottom))
+            placed(None, "there"),
+            Some(("there".into(), Place::At(Top)))
         );
-        assert_eq!(placed(Some(Top), "there"), Some(("there".into(), Top)));
+        assert_eq!(
+            placed(at(Bottom), "there"),
+            Some(("there".into(), Place::At(Bottom)))
+        );
+        assert_eq!(
+            placed(at(Top), "there"),
+            Some(("there".into(), Place::At(Top)))
+        );
         assert_eq!(placed(None, "here"), None);
-        assert_eq!(placed(Some(Bottom), "here"), Some(("here".into(), Bottom)));
-        assert_eq!(placed(Some(Top), "here"), Some(("here".into(), Top)));
+        assert_eq!(
+            placed(at(Bottom), "here"),
+            Some(("here".into(), Place::At(Bottom)))
+        );
+        assert_eq!(
+            placed(at(Top), "here"),
+            Some(("here".into(), Place::At(Top)))
+        );
+        // `after` goes to the list it is given, moving or not.
+        assert_eq!(
+            placed(Some(below()), "there"),
+            Some(("there".into(), below()))
+        );
+        assert_eq!(
+            placed(Some(below()), "here"),
+            Some(("here".into(), below()))
+        );
     }
 
     /// The `PUT` body of `update_card` holds only what was given, `idList` and `pos` only
@@ -1784,12 +1910,17 @@ mod tests {
             name: None,
             description: None,
             list: None,
-            at: None,
+            place: None,
             due: Change::Keep,
             due_complete: None,
         };
         assert!(put_body(&edit, None).is_empty());
-        let body = |edit: &CardEdit, placed: Option<(String, ListPosition)>| {
+        // The place resolved as `update_card` resolves it, an `after` to the `pos` 1.5.
+        let body = |edit: &CardEdit, placed: Option<(String, Place)>| {
+            let placed = placed.map(|(list, place)| match place {
+                Place::At(at) => (list, json!(pos_value(at))),
+                Place::After(_) => (list, json!(1.5)),
+            });
             Value::Object(put_body(edit, placed.as_ref()))
         };
         // A list change alone: the list and the top.
@@ -1798,16 +1929,22 @@ mod tests {
             json!({"idList": "b", "pos": "top"})
         );
         // `at` alone: the list the card is in, and the place.
+        let bottom = Place::At(ListPosition::Bottom);
         assert_eq!(
-            body(&edit, placement(Some(ListPosition::Bottom), "a", "a")),
+            body(&edit, placement(Some(&bottom), "a", "a")),
             json!({"idList": "a", "pos": "bottom"})
         );
         // A list change and `at`.
         assert_eq!(
-            body(&edit, placement(Some(ListPosition::Bottom), "a", "b")),
+            body(&edit, placement(Some(&bottom), "a", "b")),
             json!({"idList": "b", "pos": "bottom"})
         );
-        // The same list and no `at`: nothing to place.
+        // `after`, resolved to a `pos`, goes in as a number.
+        assert_eq!(
+            body(&edit, placement(Some(&Place::After("A".into())), "a", "b")),
+            json!({"idList": "b", "pos": 1.5})
+        );
+        // The same list and no place: nothing to place.
         assert_eq!(body(&edit, placement(None, "a", "a")), json!({}));
         // Everything given, a description emptied and a due date to the millisecond.
         let all = CardEdit {
@@ -1818,7 +1955,10 @@ mod tests {
             ..edit.clone()
         };
         assert_eq!(
-            body(&all, placement(Some(ListPosition::Top), "a", "b")),
+            body(
+                &all,
+                placement(Some(&Place::At(ListPosition::Top)), "a", "b")
+            ),
             json!({
                 "name": "New", "desc": "", "due": "2026-12-24T10:00:00.250Z",
                 "dueComplete": false, "idList": "b", "pos": "top",
@@ -1830,5 +1970,36 @@ mod tests {
             ..edit
         };
         assert_eq!(body(&cleared, None), json!({"due": null}));
+    }
+
+    /// A card lands right below `after`: at the midpoint of its `pos` and the next card's, or
+    /// at the `"bottom"` when it is last, found by id or short link, the card being moved left
+    /// out of the list, and `None` for a card the list lacks.
+    #[test]
+    fn a_card_goes_right_below_the_card_it_is_after() {
+        let cards = [
+            json!({"id": "id3", "shortLink": "CCCC0003", "pos": 4096}),
+            json!({"id": "id1", "shortLink": "AAAA0001", "pos": 1024}),
+            json!({"id": "id2", "shortLink": "BBBB0002", "pos": 2048}),
+        ];
+        // A middle card: the midpoint with the next, whatever order the cards came in.
+        assert_eq!(pos_after(&cards, "id2", None), Some(json!(3072.0)));
+        assert_eq!(pos_after(&cards, "AAAA0001", None), Some(json!(1536.0)));
+        // The last card: the bottom.
+        assert_eq!(pos_after(&cards, "CCCC0003", None), Some(json!("bottom")));
+        assert_eq!(pos_after(&cards, "id3", None), Some(json!("bottom")));
+        // The card moving is no neighbour, and cannot be the one it goes after.
+        assert_eq!(
+            pos_after(&cards, "AAAA0001", Some("id2")),
+            Some(json!(2560.0))
+        );
+        assert_eq!(
+            pos_after(&cards, "BBBB0002", Some("id3")),
+            Some(json!("bottom"))
+        );
+        assert_eq!(pos_after(&cards, "AAAA0001", Some("id1")), None);
+        // A card the list lacks.
+        assert_eq!(pos_after(&cards, "DDDD0004", None), None);
+        assert_eq!(pos_after(&[], "AAAA0001", None), None);
     }
 }
