@@ -2525,10 +2525,16 @@ fn a_late_attach_is_served_the_finished_run_off_disk_before_any_live_frame() {
     // the snapshot. Every live frame for the fire queues behind whatever the relay is writing.
     let mut late = Sse::admitted(port);
     late.handshake();
-    let snapshot = late.frame(BUDGET);
+    // `raw` keeps it verbatim, as the render below needs the page's board seeded by it.
+    let mut raw = Vec::new();
+    assert!(
+        late.collect_frames(BUDGET, &mut raw, |f| f["meta"] == "snapshot"),
+        "the attach snapshot never arrived; the stream carried {raw:?}"
+    );
     assert_eq!(
-        snapshot["meta"], "snapshot",
-        "the first forwarded frame is the attach snapshot: {snapshot:#}"
+        raw.len(),
+        1,
+        "the snapshot is the first forwarded frame: {raw:?}"
     );
     let (status, body) = post_command(
         port,
@@ -2536,7 +2542,6 @@ fn a_late_attach_is_served_the_finished_run_off_disk_before_any_live_frame() {
     );
     assert_eq!(status, 200, "the racing second fire: {body}");
 
-    let mut raw = Vec::new();
     let saw_live = late.collect_frames(BUDGET, &mut raw, |f| f["type"] == "trace");
     assert!(
         saw_live,
@@ -2544,12 +2549,15 @@ fn a_late_attach_is_served_the_finished_run_off_disk_before_any_live_frame() {
     );
     // The snapshot opens the stream, as it does on every attach; everything after it is the
     // burst and the live frames.
-    let frames: Vec<serde_json::Value> = std::iter::once(snapshot)
-        .chain(
-            raw.iter()
-                .map(|line| serde_json::from_str(line).expect("a forwarded frame is JSON")),
-        )
+    let frames: Vec<serde_json::Value> = raw
+        .iter()
+        .map(|line| serde_json::from_str(line).expect("a forwarded frame is JSON"))
         .collect();
+    assert_eq!(
+        frames[0]["meta"], "snapshot",
+        "the first forwarded frame is still the attach snapshot: {:#}",
+        frames[0]
+    );
 
     // The tree: a replayed `opened` for the first fire's own node, naming the service
     // verbatim — its package intact through the `package.name` run dir.
