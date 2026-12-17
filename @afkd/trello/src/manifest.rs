@@ -594,9 +594,10 @@ fn the_reads_take_an_account_and_return_what_they_read() {
 /// Each write takes a `trello.Account` first and returns what it makes or changes — a card, a
 /// comment, a checklist, a check item or an attachment — and each delete nothing; and the
 /// parameters are the code's: the handle each takes typed by its kind, the required ones first,
-/// then the named-only ones, `at` an enum of top and bottom that defaults to the bottom where
-/// the write makes something and has no default where it changes a card. A label write names
-/// its label, required; a member write names its member, which defaults to the token's own.
+/// then the named-only ones, `at` an enum of top and bottom that defaults to the bottom only
+/// on `create_check_item`, and `after` a string beside `at` on the two card writes. A label
+/// write names its label, required; a member write names its member, which defaults to the
+/// token's own.
 #[test]
 fn the_writes_take_an_account_and_return_what_they_write() {
     let tables = tables(MANIFEST);
@@ -674,7 +675,8 @@ fn the_writes_take_an_account_and_return_what_they_write() {
                 required("list", "str"),
                 required("name", "str"),
                 named_only("description", "str"),
-                at(Some("Bottom")),
+                at(None),
+                named_only("after", "str"),
                 named_only("labels", "list[str]"),
                 named_only("members", "list[str]"),
                 named_only("due", "time?"),
@@ -687,6 +689,7 @@ fn the_writes_take_an_account_and_return_what_they_write() {
                 named_only("description", "str"),
                 named_only("list", "str"),
                 at(None),
+                named_only("after", "str"),
                 named_only("due", "time?"),
                 named_only("due_complete", "bool"),
             ]),

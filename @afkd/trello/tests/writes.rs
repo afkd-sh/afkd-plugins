@@ -339,6 +339,160 @@ fn a_card_made_or_moved_lands_where_it_was_asked() {
     plugin.finish();
 }
 
+/// `create_card` and `update_card` with `after` put a card right below another, named by its
+/// short link or its id: a card made in the middle of a list, and one after the last card, land
+/// there; a card moved to another list, or inside its own, lands right below the card, one
+/// already there staying.
+#[test]
+fn a_card_made_or_moved_after_another_lands_right_below_it() {
+    let b = board();
+    let mut plugin = Plugin::spawn();
+    let make = |plugin: &mut Plugin, after: &str| -> String {
+        let reply = b.call(
+            plugin,
+            "create_card",
+            json!({"board": BOARD, "list": "Backlog", "name": "made", "after": after}),
+        );
+        handle(&reply)["id"].as_str().unwrap().to_string()
+    };
+    let update = |plugin: &mut Plugin, link: &str, extra: Value| -> Value {
+        let mut args = json!({"card": b.card(link)});
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        handle(&b.call(plugin, "update_card", args)).clone()
+    };
+
+    // A card made after one in the middle of the list, by its short link.
+    let middle = make(&mut plugin, "AAAA0001");
+    assert_eq!(
+        b.order(&mut plugin, "Backlog"),
+        want(&["AAAA0001", &middle, "BBBB0002"])
+    );
+    // A card made after the last card, by its id, is the last.
+    let last = make(&mut plugin, b.id("BBBB0002"));
+    assert_eq!(
+        b.order(&mut plugin, "Backlog"),
+        want(&["AAAA0001", &middle, "BBBB0002", &last])
+    );
+
+    // A card moved to another list, right below a card of it.
+    let moved = update(
+        &mut plugin,
+        "CCCC0003",
+        json!({"list": "Backlog", "after": "AAAA0001"}),
+    );
+    assert_eq!(moved["fields"]["list"], "Backlog");
+    assert_eq!(
+        b.order(&mut plugin, "Backlog"),
+        want(&["AAAA0001", "CCCC0003", &middle, "BBBB0002", &last])
+    );
+    assert_eq!(b.order(&mut plugin, "Doing"), want(&["DDDD0004"]));
+
+    // `after` alone places a card in its own list: up, where it already is, and down.
+    update(&mut plugin, "BBBB0002", json!({"after": "AAAA0001"}));
+    assert_eq!(
+        b.order(&mut plugin, "Backlog"),
+        want(&["AAAA0001", "BBBB0002", "CCCC0003", &middle, &last])
+    );
+    update(&mut plugin, "BBBB0002", json!({"after": "AAAA0001"}));
+    assert_eq!(
+        b.order(&mut plugin, "Backlog"),
+        want(&["AAAA0001", "BBBB0002", "CCCC0003", &middle, &last])
+    );
+    update(&mut plugin, "AAAA0001", json!({"after": &last}));
+    assert_eq!(
+        b.order(&mut plugin, "Backlog"),
+        want(&["BBBB0002", "CCCC0003", &middle, &last, "AAAA0001"])
+    );
+    update(&mut plugin, "AAAA0001", json!({"after": "CCCC0003"}));
+    assert_eq!(
+        b.order(&mut plugin, "Backlog"),
+        want(&["BBBB0002", "CCCC0003", "AAAA0001", &middle, &last])
+    );
+    plugin.finish();
+}
+
+/// `after` with `at` is refused before any request, and so is an `after` card that is not in
+/// the list the card goes to, a card made or moved to it: nothing is written.
+#[test]
+fn after_is_refused_with_at_and_for_a_card_in_another_list() {
+    let b = board();
+    let mut plugin = Plugin::spawn();
+    let writes = |b: &Board| (b.count("POST"), b.count("PUT"));
+    let before = writes(&b);
+
+    let reply = b.call(
+        &mut plugin,
+        "create_card",
+        json!({"board": BOARD, "list": "Backlog", "name": "made", "at": "Top",
+               "after": "AAAA0001"}),
+    );
+    assert_eq!(
+        refusal(&reply),
+        "create_card: at and after cannot both be given"
+    );
+    let reply = b.call(
+        &mut plugin,
+        "update_card",
+        json!({"card": b.card("CCCC0003"), "at": "Bottom", "after": "DDDD0004"}),
+    );
+    assert_eq!(
+        refusal(&reply),
+        "update_card: at and after cannot both be given"
+    );
+    assert_eq!(writes(&b), before);
+
+    // A card of Backlog is no place in Doing, for a card made there or moved there.
+    let reply = b.call(
+        &mut plugin,
+        "create_card",
+        json!({"board": BOARD, "list": "Doing", "name": "made", "after": "AAAA0001"}),
+    );
+    assert_eq!(
+        refusal(&reply),
+        "create_card: card AAAA0001 is not in the list the card goes to"
+    );
+    let reply = b.call(
+        &mut plugin,
+        "update_card",
+        json!({"card": b.card("BBBB0002"), "list": "Doing", "after": "AAAA0001"}),
+    );
+    assert_eq!(
+        refusal(&reply),
+        "update_card: card AAAA0001 is not in the list the card goes to"
+    );
+    // Nor is the card itself, or a card of another list when the card names its own.
+    let reply = b.call(
+        &mut plugin,
+        "update_card",
+        json!({"card": b.card("AAAA0001"), "after": "AAAA0001"}),
+    );
+    assert_eq!(
+        refusal(&reply),
+        "update_card: card AAAA0001 is not in the list the card goes to"
+    );
+    let reply = b.call(
+        &mut plugin,
+        "update_card",
+        json!({"card": b.card("CCCC0003"), "list": "Doing", "after": "AAAA0001"}),
+    );
+    assert_eq!(
+        refusal(&reply),
+        "update_card: card AAAA0001 is not in the list the card goes to"
+    );
+    assert_eq!(writes(&b), before, "nothing was written");
+    assert_eq!(
+        b.order(&mut plugin, "Backlog"),
+        want(&["AAAA0001", "BBBB0002"])
+    );
+    assert_eq!(
+        b.order(&mut plugin, "Doing"),
+        want(&["CCCC0003", "DDDD0004"])
+    );
+    plugin.finish();
+}
+
 /// `update_card` sends one `PUT` holding only what was given: a name, a description (which `""`
 /// empties), a due date to the millisecond (which `nil` clears) and whether it is complete; and
 /// with nothing given it sends none, and answers the card as it is.

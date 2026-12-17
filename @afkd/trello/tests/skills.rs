@@ -1038,6 +1038,146 @@ fn update_card_places_a_card_at_the_bottom_of_its_own_list_or_another() {
 }
 
 #[test]
+fn create_card_after_a_card_lands_right_below_it_or_last() {
+    let b = board();
+    let [a, bb, c, d] = [0, 1, 2, 3].map(|i| b.cards[i].clone());
+    // In the middle, by short link: the midpoint of the two cards' positions.
+    let middle = run(
+        "create_card.py",
+        &[
+            "Up for Grabs",
+            "middle",
+            "--board",
+            BOARD,
+            "--after",
+            QUEUE[0].0,
+        ],
+        &b.fake,
+    );
+    let middle = middle["key"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches("trello:");
+    assert_eq!(
+        b.fake.cards_in("Up for Grabs"),
+        [
+            a.clone(),
+            middle.to_string(),
+            bb.clone(),
+            c.clone(),
+            d.clone()
+        ]
+    );
+    let sent = writes(&b.fake);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(
+        body_of(&sent[0]),
+        json!({"idList": b.queue, "name": "middle", "pos": 24576.0})
+    );
+    // After the last card, by id: the bottom.
+    let last = run(
+        "create_card.py",
+        &["Up for Grabs", "last", "--board", BOARD, "--after", &d],
+        &b.fake,
+    );
+    let last = last["key"].as_str().unwrap().trim_start_matches("trello:");
+    assert_eq!(
+        b.fake.cards_in("Up for Grabs").last().map(String::as_str),
+        Some(last)
+    );
+    assert_eq!(body_of(&writes(&b.fake)[1])["pos"], "bottom");
+}
+
+#[test]
+fn update_card_after_a_card_moves_it_right_below_that_card() {
+    let b = board();
+    let [a, bb, c, d] = [0, 1, 2, 3].map(|i| b.cards[i].clone());
+    // To another list, right below a card of it.
+    run(
+        "update_card.py",
+        &[
+            "--card",
+            &b.parked,
+            "--list",
+            "Up for Grabs",
+            "--after",
+            QUEUE[0].0,
+        ],
+        &b.fake,
+    );
+    assert_eq!(
+        b.fake.cards_in("Up for Grabs"),
+        [
+            a.clone(),
+            b.parked.clone(),
+            bb.clone(),
+            c.clone(),
+            d.clone()
+        ]
+    );
+    assert_eq!(
+        body_of(&writes(&b.fake)[0]),
+        json!({"idList": b.queue, "pos": 24576.0})
+    );
+    // In its own list: `--after` alone places the card, the card itself no neighbour.
+    run("update_card.py", &["--card", &a, "--after", &c], &b.fake);
+    assert_eq!(
+        b.fake.cards_in("Up for Grabs"),
+        [b.parked.clone(), bb, c, a, d]
+    );
+}
+
+#[test]
+fn after_is_refused_with_at_and_for_a_card_of_another_list_and_writes_nothing() {
+    let b = board();
+    let card = &b.cards[0];
+    let both = "not allowed with";
+    refused(
+        "create_card.py",
+        &[
+            "Backlog", "x", "--board", BOARD, "--at", "top", "--after", QUEUE[0].0,
+        ],
+        &b.fake,
+        2,
+        both,
+    );
+    refused(
+        "update_card.py",
+        &["--card", card, "--at", "top", "--after", QUEUE[1].0],
+        &b.fake,
+        2,
+        both,
+    );
+    assert!(b.fake.seen().is_empty(), "refused before any request");
+
+    let other = "card Qa1Bc2De is not in the list the card goes to";
+    refused(
+        "create_card.py",
+        &["Backlog", "x", "--board", BOARD, "--after", QUEUE[0].0],
+        &b.fake,
+        1,
+        other,
+    );
+    refused(
+        "update_card.py",
+        &[
+            "--card",
+            &b.cards[1],
+            "--list",
+            "Backlog",
+            "--after",
+            QUEUE[0].0,
+        ],
+        &b.fake,
+        1,
+        other,
+    );
+    assert!(writes(&b.fake).is_empty(), "{:?}", writes(&b.fake));
+    assert_eq!(b.fake.cards_in("Backlog"), std::slice::from_ref(&b.parked));
+    assert_eq!(b.fake.cards_in("Up for Grabs"), b.cards);
+}
+
+#[test]
 fn update_card_resolves_a_list_on_the_cards_own_board() {
     let b = board();
     b.fake.board("Zz9Yy8Xx", "Other");

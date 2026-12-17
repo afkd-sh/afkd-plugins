@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.24.0
+
+- `trello.create_card` and `trello.update_card` take a named `after`, a card's id or short
+  link: the card lands right below that card in the list it is made in or moved to, with a
+  `pos` between it and the card below it, or last when it is last. `after` and `at` together
+  are refused (`create_card: at and after cannot both be given`), and so is an `after` card
+  that is not an open card of that list (`create_card: card <after> is not in the list the
+  card goes to`); nothing is made or moved. `create_card`'s `at` no longer declares the
+  default `Bottom`, which would have been bound into every call and refused `after`: a card
+  with neither is still made at the bottom. The `create_card.py` and `update_card.py` skill
+  scripts take `--after CARD`; given with `--at`, they exit 2.
+
 ## 0.23.0
 
 - **Breaking:** the `trello.Card` handle has no `description` field any more. It has
