@@ -490,7 +490,7 @@ test("a starting service's begun-only init run with a fresh trace is served", { 
   assert.deepEqual(burst, servedBurst("runs", "starting"), "the begun-only init run is served as the newest");
 });
 
-test("a begun-only run older than the relay is a dead daemon's and is served",{ skip: SKIP_PYTHON }, () => {
+test("a begun-only run older than the relay is a dead daemon's and is served", { skip: SKIP_PYTHON }, () => {
   // `RunSpan::Begun` also stands for a run "whose daemon went away mid-run". The relay is
   // started by the daemon, so such a run began before every snapshot it forwards: it keeps its
   // recorded mtimes, older than the cutoff, and is the newest run, tree and log, as `afkd top`
