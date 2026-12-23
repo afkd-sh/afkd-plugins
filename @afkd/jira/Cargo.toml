@@ -1,0 +1,29 @@
+[package]
+name = "afkd-jira"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+description = "The @afkd/jira trigger plugin: Jira Cloud issues as afkd units, over the plugin wire"
+
+[[bin]]
+name = "afkd-jira"
+path = "src/main.rs"
+
+# No afkd crate: afkd's crates are unpublished. This repository's release workflow builds the
+# plugin as a static musl binary and ships it finished; no operator's host ever compiles it.
+[dependencies]
+# The plugin protocol and Jira both speak JSON, and std has none.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Basic auth is base64 of the email and the token, and std has no encoder. ureq compiles this
+# crate already, so it adds nothing to the build.
+base64 = "0.23"
+# std has no HTTP client. ureq's default TLS is rustls on aws-lc-rs, which builds for the
+# static musl binaries with a C compiler alone.
+ureq = "3.6"
+
+# Its own workspace, so the repository's root workspace (the drift gates) never captures it.
+# `target/` is local build output that never ships: `tools/pack-release` copies the binary out
+# of it.
+[workspace]

@@ -252,8 +252,8 @@ fn every_first_party_manifest_documents_every_item() {
     let root = Path::new(REPO_ROOT);
     let manifests = manifests();
     assert!(
-        manifests.len() >= 8,
-        "the sweep reads the eight first-party manifests, but found {manifests:?}"
+        manifests.len() >= 9,
+        "the sweep reads the nine first-party manifests, but found {manifests:?}"
     );
     let mut found = Vec::new();
     for path in &manifests {
