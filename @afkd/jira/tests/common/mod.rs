@@ -7,6 +7,7 @@
 pub mod fake;
 
 use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex};
@@ -31,6 +32,36 @@ pub const OWNER: &str = "afkd-4242";
 pub fn settings(url: &str) -> Value {
     json!({ "url": url, "email": EMAIL, "token": TOKEN,
             "project": ["OPS"], "claim_from": ["To Do"] })
+}
+
+/// The `hello` afkd sends a service of the `issue` kind with `settings`.
+fn greeting(settings: Value) -> Value {
+    json!({ "call": "hello", "proto": 2, "kind": "issue",
+            "service": "afkd::develop", "roster": ["afkd::develop"],
+            "owner": OWNER, "settings": settings })
+}
+
+/// An empty directory of one test's own, deleted when dropped.
+pub struct TempDir(PathBuf);
+
+impl TempDir {
+    /// A directory named for the test `name` and this test run.
+    pub fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("afkd-jira-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("make a temp dir");
+        Self(dir)
+    }
+
+    /// Where it is.
+    pub fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 /// One running plugin.
@@ -91,11 +122,20 @@ impl Plugin {
         plugin
     }
 
+    /// Spawn and greet with `settings`, naming `state_dir` as the plugin's own directory,
+    /// asserting it arms.
+    pub fn armed_in(settings: Value, state_dir: &Path) -> Self {
+        let mut plugin = Self::spawn();
+        let mut greeting = greeting(settings);
+        greeting["state_dir"] = json!(state_dir);
+        let reply = plugin.call(greeting);
+        assert_eq!(reply["ok"], true, "hello refused: {}", plugin.stderr());
+        plugin
+    }
+
     /// Greet as afkd does: the kind, its settings and the claim owner.
     pub fn hello(&mut self, settings: Value) -> Value {
-        self.call(json!({ "call": "hello", "proto": 2, "kind": "issue",
-                          "service": "afkd::develop", "roster": ["afkd::develop"],
-                          "owner": OWNER, "settings": settings }))
+        self.call(greeting(settings))
     }
 
     /// Write one request and read its reply line: under afkd's cap, newline-terminated, one

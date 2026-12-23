@@ -19,7 +19,7 @@ use crate::client::{Client, Comment, Issue};
 use crate::common::{Clock, Diag, CLAIM_RESERVE, POLL_BUDGET};
 use crate::error::JiraError;
 use crate::settings::IntakeConfig;
-use crate::wire::{IssueFields, WireFile, WireUnit};
+use crate::wire::{FileSource, IssueFields, WireFile, WireUnit};
 use crate::TASK_FILE;
 
 /// Said when a scan stops short of its candidates for want of time.
@@ -265,7 +265,7 @@ impl Intake {
             args: Map::from_iter([("site".to_string(), self.config.site.value())]),
             files: vec![WireFile {
                 path: TASK_FILE.to_string(),
-                text: brief(issue, comments, &session.me),
+                source: FileSource::Text(brief(issue, comments, &session.me)),
             }],
         }
     }

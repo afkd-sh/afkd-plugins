@@ -3,10 +3,12 @@
 
 mod common;
 
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::time::Duration;
 
 use common::fake::{Failure, FakeJira, ADA, BASE_URL, EMAIL, TOKEN};
-use common::{comments, handle, once, settings, Plugin};
+use common::{comments, handle, once, settings, Plugin, TempDir};
 use serde_json::{json, Value};
 
 const OURS: &str = "[afkd-claim] owner=afkd-4242";
@@ -109,6 +111,87 @@ fn a_claim_is_briefed_renewed_watched_and_finished() {
         "{stderr}"
     );
     assert!(!stderr.contains(TOKEN), "{stderr}");
+}
+
+const ANSWER: &str = "Why did it come back? Use the retry path.";
+
+/// A site whose `OPS-1` has a description past afkd's 64 KiB line and a comment after it.
+fn long_issue() -> FakeJira {
+    let jira = FakeJira::start();
+    jira.seed_issue("OPS-1", "To Do", "one");
+    jira.edit("OPS-1", |issue| {
+        issue.description = common::fake::adf(&"看起来不对 🚨 — the retry path.\n".repeat(3_400));
+    });
+    jira.seed_comment("OPS-1", ADA, ANSWER, Duration::from_secs(60));
+    jira
+}
+
+/// The brief is written whole, for its owner alone, and handed over as a `from` entry; its
+/// folder goes at `finish`, and at the `release` of a child started since the claim.
+#[test]
+fn a_brief_over_the_line_is_handed_over_whole_as_a_file() {
+    for end in ["finish", "release"] {
+        let jira = long_issue();
+        let state = TempDir::new(&format!("brief-{end}"));
+        let mut plugin = Plugin::armed_in(settings(&jira.url()), state.path());
+        let unit = plugin.claim();
+
+        assert_eq!(unit["files"].as_array().unwrap().len(), 1);
+        assert_eq!(unit["files"][0]["path"], "task/README.md");
+        let file = Path::new(unit["files"][0]["from"].as_str().unwrap());
+        let dir = file.parent().unwrap();
+        assert_eq!(dir.parent().unwrap(), state.path().join("task-files"));
+        let mode = std::fs::metadata(file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        let brief = std::fs::read_to_string(file).unwrap();
+        assert!(brief.len() > 100 * 1024, "{}", brief.len());
+        assert!(!brief.contains("[afkd-jira:"), "nothing is cut");
+        assert!(brief.ends_with(ANSWER));
+        let field = unit["fields"]["description"].as_str().unwrap();
+        assert!(field.ends_with("task/README.md holds it whole]"));
+
+        if end == "release" {
+            plugin.finish();
+            plugin = Plugin::armed_in(settings(&jira.url()), state.path());
+        }
+        plugin.call(keyed(end, &unit));
+        assert!(!dir.exists(), "{end} deletes the folder");
+        clean(&jira);
+        plugin.finish();
+    }
+}
+
+/// With no `state_dir`, or one no file can be written under, the brief is cut and the log
+/// says why.
+#[test]
+fn a_brief_that_cannot_be_written_is_cut() {
+    let state = TempDir::new("brief-cut");
+    let plain = state.path().join("plain");
+    std::fs::write(&plain, b"not a folder").unwrap();
+    for (state_dir, why) in [
+        (None, "afkd sent no state_dir"),
+        (Some(&plain), "cannot write "),
+    ] {
+        let jira = long_issue();
+        let settings = settings(&jira.url());
+        let mut plugin = match state_dir {
+            Some(dir) => Plugin::armed_in(settings, dir),
+            None => Plugin::armed(settings),
+        };
+        let unit = plugin.claim();
+        let brief = unit["files"][0]["text"].as_str().unwrap();
+        assert!(brief.ends_with("the rest is not in the task folder]"));
+        clean(&jira);
+        let stderr = plugin.finish();
+        assert!(
+            stderr.contains(&format!("OPS-1 is not written whole: {why}")),
+            "{stderr}"
+        );
+        assert!(
+            stderr.contains("the brief for OPS-1 was cut to fit"),
+            "{stderr}"
+        );
+    }
 }
 
 /// Run each action on the claimed `unit` through `call`.

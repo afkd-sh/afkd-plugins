@@ -131,6 +131,12 @@ Comments added while the run goes on reach it as they arrive. Comments written b
 own account are taken for afkd's and left out of both, so **give afkd an account of its
 own**.
 
+afkd reads at most 64 KiB in one line from a plugin. A brief too long for that is written
+whole to a file under the plugin's own state directory, which afkd copies to
+`task/README.md`, and the file is deleted when the run is over. Only if it cannot be written
+is the brief cut, losing its newest comments first, and the log says why. The handle's
+`description` is cut to fit the line, and says so where it is.
+
 The run carries no environment variable of the plugin's: the token stays with the plugin.
 
 ### The slots

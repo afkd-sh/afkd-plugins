@@ -22,13 +22,16 @@ pub(crate) const MAX_REPLY: usize = 64 * 1024 - 1;
 #[serde(tag = "call", rename_all = "snake_case")]
 pub(crate) enum Request {
     /// Sent once, when the service arms. `owner` is this afkd process's claim owner, empty
-    /// when an older afkd leaves it out so that the refusal names it.
+    /// when an older afkd leaves it out so that the refusal names it. `state_dir` is the
+    /// plugin's own directory, `None` from an afkd that sends none.
     Hello {
         proto: u32,
         kind: String,
         settings: Value,
         #[serde(default)]
         owner: String,
+        #[serde(default)]
+        state_dir: Option<String>,
     },
     /// Sent once a beat.
     Poll,
@@ -103,8 +106,31 @@ pub(crate) struct IssueFields {
 pub(crate) struct WireFile {
     /// Where it lands.
     pub(crate) path: String,
-    /// Its text.
-    pub(crate) text: String,
+    #[serde(flatten)]
+    pub(crate) source: FileSource,
+}
+
+/// Where afkd gets a file's bytes: the text the reply carries, or a file on this machine it
+/// copies in byte for byte on each attempt.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum FileSource {
+    /// Inline text.
+    Text(String),
+    /// The absolute path of a file to copy.
+    From(String),
+}
+
+/// `unit` with its `task/README.md` entry a file afkd copies from the absolute path `path`,
+/// in place of the text it carried.
+pub(crate) fn with_brief_from(unit: &WireUnit, path: &str) -> WireUnit {
+    let mut unit = unit.clone();
+    for file in &mut unit.files {
+        if file.path == TASK_FILE {
+            file.source = FileSource::From(path.to_string());
+        }
+    }
+    unit
 }
 
 /// One comment in a `comments` reply.
@@ -171,7 +197,8 @@ fn longest_fitting(text: &str, line: impl Fn(usize) -> String) -> Option<usize> 
 
 /// Fit a `poll` reply under [`MAX_REPLY`]: the handle's `description` field is cut first,
 /// the brief whole beside it if it can be, and only then the brief too. `None` when not even
-/// the trailers alone fit, which only a unit whose other fields overflow can reach.
+/// the trailers alone fit, which only a unit whose other fields overflow can reach. A brief
+/// that is a `from` file is never cut.
 pub(crate) fn fit_poll(unit: &WireUnit) -> Option<Fitted> {
     let line = fire_line(unit);
     if line.len() <= MAX_REPLY {
@@ -206,13 +233,15 @@ pub(crate) fn fit_poll(unit: &WireUnit) -> Option<Fitted> {
         }
     }
     let brief = unit.files.iter().position(|f| f.path == TASK_FILE)?;
-    let text = unit.files[brief].text.clone();
+    let FileSource::Text(text) = &unit.files[brief].source else {
+        return None;
+    };
     let with_brief = |n: usize| {
         let mut cut = unit.clone();
-        cut.files[brief].text = cut_text(&text, n, "brief", false);
+        cut.files[brief].source = FileSource::Text(cut_text(text, n, "brief", false));
         fire_line(&cut)
     };
-    let n = longest_fitting(&text, with_brief)?;
+    let n = longest_fitting(text, with_brief)?;
     Some(Fitted {
         line: with_brief(n),
         description_cut,
@@ -268,7 +297,7 @@ mod tests {
             args: Map::new(),
             files: vec![WireFile {
                 path: TASK_FILE.into(),
-                text: brief.into(),
+                source: FileSource::Text(brief.into()),
             }],
         }
     }
@@ -281,11 +310,12 @@ mod tests {
         assert!(matches!(
             read(r#"{"call":"hello","proto":2,"kind":"issue","service":"a::b","roster":[],
                      "owner":"afkd-1","settings":{},"state_dir":"/s","later":1}"#),
-            Request::Hello { proto: 2, kind, owner, .. } if kind == "issue" && owner == "afkd-1"
+            Request::Hello { proto: 2, kind, owner, state_dir: Some(dir), .. }
+                if kind == "issue" && owner == "afkd-1" && dir == "/s"
         ));
         assert!(matches!(
             read(r#"{"call":"hello","proto":2,"kind":"issue","settings":{}}"#),
-            Request::Hello { owner, .. } if owner.is_empty()
+            Request::Hello { owner, state_dir: None, .. } if owner.is_empty()
         ));
         assert!(matches!(read(r#"{"call":"poll"}"#), Request::Poll));
         assert!(matches!(
@@ -373,6 +403,23 @@ mod tests {
                 assert!(field.ends_with("task/README.md holds it whole]"));
             }
         }
+    }
+
+    /// A brief handed over as a file leaves the line, so only the description is cut, and
+    /// says the brief holds it whole.
+    #[test]
+    fn a_brief_from_a_file_is_not_cut() {
+        let long = "看起来不对 🚨\n".repeat(8_000);
+        let from = with_brief_from(&unit(&long, &long), "/state/task-files/k/README.md");
+        let fitted = fit_poll(&from).unwrap();
+        assert!(fitted.description_cut && !fitted.brief_cut);
+        let reply: Value = serde_json::from_str(&fitted.line).unwrap();
+        assert_eq!(
+            reply["unit"]["files"],
+            json!([{ "path": "task/README.md", "from": "/state/task-files/k/README.md" }])
+        );
+        let field = reply["unit"]["fields"]["description"].as_str().unwrap();
+        assert!(field.ends_with("task/README.md holds it whole]"));
     }
 
     /// A unit whose other fields overflow the line cannot be handed over at all.

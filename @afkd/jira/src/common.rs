@@ -2,6 +2,10 @@
 //! [`Diag`] sink its lines go to, plus the call's and the poll's budgets.
 
 use std::fmt::Display;
+use std::fs::OpenOptions;
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -25,6 +29,39 @@ pub(crate) const CLAIM_RESERVE: Duration = Duration::from_secs(10);
 /// Lock `m`, recovering the data from a poisoned lock rather than panicking.
 pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `text` as one file name: every byte but `A-Z a-z 0-9 _ -` written `%XX`, so that no
+/// claim key can name another path.
+pub(crate) fn file_safe(text: &str) -> String {
+    let mut safe = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-') {
+            safe.push(char::from(b));
+        } else {
+            safe.push_str(&format!("%{b:02X}"));
+        }
+    }
+    safe
+}
+
+/// Write `text` to `path`, in a file only its owner may read (mode 0600), making the folders
+/// above it.
+///
+/// # Errors
+///
+/// Returns the I/O error of a folder that cannot be made or a file that cannot be written.
+pub(crate) fn write_private(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?
+        .write_all(text.as_bytes())
 }
 
 /// The time the claim settles on and the budgets are measured with.

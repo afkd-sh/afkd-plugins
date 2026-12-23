@@ -7,19 +7,25 @@
 //! - **A key names its site** by the whole url, so a `release` of another site's claim is
 //!   answered `null`, and left for the service it is of.
 //! - **A `call` needs no `hello`**: afkd may start a child for one call.
+//! - **A brief over the reply line is handed over as a file**, written whole under the
+//!   plugin's own directory, and deleted once the unit is finished or released.
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use serde_json::{json, Map, Value};
 
 use crate::actions;
 use crate::claim::ClaimKey;
-use crate::common::{Clock, Diag, CALL_BUDGET};
+use crate::common::{file_safe, write_private, Clock, Diag, CALL_BUDGET};
 use crate::issue::{is_afkd, Intake};
 use crate::rfc3339;
 use crate::settings::intake_config;
-use crate::wire::{fit_comments, fit_poll, Request, WireComment, WireUnit, PROTO};
+use crate::wire::{
+    fit_comments, fit_poll, with_brief_from, FileSource, Request, WireComment, WireUnit, PROTO,
+};
+use crate::TASK_FILE;
 
 /// The `issue` kind.
 pub(crate) const KIND: &str = "issue";
@@ -55,6 +61,8 @@ struct Live {
 /// An armed service.
 struct Armed {
     intake: Intake,
+    /// The plugin's own directory, as `hello` named it.
+    state_dir: Option<PathBuf>,
     /// The units handed over and not finished, by key.
     live: HashMap<String, Live>,
 }
@@ -85,8 +93,9 @@ impl Plugin {
                 kind,
                 settings,
                 owner,
+                state_dir,
             } => {
-                *armed = arm(proto, &kind, &settings, owner)
+                *armed = arm(proto, &kind, &settings, owner, state_dir.map(PathBuf::from))
                     .map_err(|problem| diag.err(&problem))
                     .ok();
                 match armed {
@@ -144,10 +153,17 @@ fn call(action: &str, args: &Map<String, Value>, clock: &dyn Clock, diag: &dyn D
     }
 }
 
-/// Arm the kind `hello` names over its settings, claiming as `owner`, or say why not. afkd
-/// has already held the block to the manifest, so what can be wrong here is the protocol,
-/// the kind, a missing owner, or a rule the manifest cannot express.
-fn arm(proto: u32, kind: &str, settings: &Value, owner: String) -> Result<Armed, String> {
+/// Arm the kind `hello` names over its settings, claiming as `owner` and keeping the
+/// plugin's directory `state_dir`, or say why not. afkd has already held the block to the
+/// manifest, so what can be wrong here is the protocol, the kind, a missing owner, or a rule
+/// the manifest cannot express.
+fn arm(
+    proto: u32,
+    kind: &str,
+    settings: &Value,
+    owner: String,
+    state_dir: Option<PathBuf>,
+) -> Result<Armed, String> {
     if proto != PROTO {
         return Err(other_protocol(proto));
     }
@@ -164,6 +180,7 @@ fn arm(proto: u32, kind: &str, settings: &Value, owner: String) -> Result<Armed,
     let config = intake_config(settings).map_err(|e| format!("trigger {kind}: {e}"))?;
     Ok(Armed {
         intake: Intake::new(config, owner),
+        state_dir,
         live: HashMap::new(),
     })
 }
@@ -188,6 +205,12 @@ fn on_armed(
 
 fn idle() -> Answer {
     reply(json!({ "fire": false }))
+}
+
+/// Where the brief of the unit under `key` is written: `<state_dir>/task-files/` and the key
+/// as one file name, so that a child restarted since finds the folder by the key alone.
+fn task_files_dir(state_dir: &Path, key: &str) -> PathBuf {
+    state_dir.join("task-files").join(file_safe(key))
 }
 
 /// How a claim's deletion went.
@@ -216,12 +239,31 @@ impl Armed {
 
     /// The `poll` reply that hands `unit` over, cut to the line, keeping the unit live.
     fn hand_over(&mut self, unit: WireUnit, diag: &dyn Diag) -> Answer {
-        let Some(fitted) = fit_poll(&unit) else {
+        // A brief the line would cut is handed over whole as a file when that can be
+        // written; the cut is the fallback.
+        let fitted = match fit_poll(&unit) {
+            Some(cut) if cut.brief_cut => {
+                let spilled = self
+                    .spill_brief(&unit, diag)
+                    .and_then(|spilled| fit_poll(&spilled));
+                if spilled.is_some() {
+                    diag.err(&format_args!(
+                        "the brief for {} is over afkd's 64 KiB plugin line and is handed over \
+                         whole as task/README.md",
+                        unit.id
+                    ));
+                }
+                spilled.or(Some(cut))
+            }
+            other => other,
+        };
+        let Some(fitted) = fitted else {
             // Nothing can be handed over, so the claim is taken back before the service
             // ends.
             if let Some(key) = ClaimKey::parse(&unit.key) {
                 self.drop_claim(&key, diag);
             }
+            self.remove_task_files(&unit.key, diag);
             return Answer::Fatal(format!(
                 "{} cannot be handed to afkd: even with its description and brief cut away, \
                  the unit is over afkd's 64 KiB plugin line",
@@ -251,6 +293,47 @@ impl Armed {
         Answer::Reply(fitted.line)
     }
 
+    /// Write the brief of `unit`, whole, in its [`task_files_dir`], and return `unit` with
+    /// its `task/README.md` entry a `from` that file. `None`, with why said, when there is
+    /// no `state_dir` or the file cannot be written.
+    fn spill_brief(&self, unit: &WireUnit, diag: &dyn Diag) -> Option<WireUnit> {
+        let Some(state_dir) = &self.state_dir else {
+            diag.err(&format_args!(
+                "the brief for {} is not written whole: afkd sent no state_dir",
+                unit.id
+            ));
+            return None;
+        };
+        let brief = unit.files.iter().find(|f| f.path == TASK_FILE)?;
+        let FileSource::Text(text) = &brief.source else {
+            return None;
+        };
+        let path = task_files_dir(state_dir, &unit.key).join("README.md");
+        if let Err(e) = write_private(&path, text) {
+            diag.err(&format_args!(
+                "the brief for {} is not written whole: cannot write {}: {e}",
+                unit.id,
+                path.display()
+            ));
+            return None;
+        }
+        Some(with_brief_from(unit, &path.to_string_lossy()))
+    }
+
+    /// Delete the folder [`spill_brief`](Self::spill_brief) wrote for the unit under `key`,
+    /// if there is one. One that cannot be deleted is said and left.
+    fn remove_task_files(&self, key: &str, diag: &dyn Diag) {
+        let Some(state_dir) = &self.state_dir else {
+            return;
+        };
+        let dir = task_files_dir(state_dir, key);
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => diag.err(&format_args!("cannot delete {}: {e}", dir.display())),
+        }
+    }
+
     /// The claim `key` names, if it is one of this service's site.
     fn own_key(&self, key: &str) -> Option<ClaimKey> {
         ClaimKey::parse(key).filter(|key| key.site == self.intake.site())
@@ -275,6 +358,8 @@ impl Armed {
     /// The run is over: delete its claim, or hold the key for a later `release`.
     fn finish(&mut self, key: &str, diag: &dyn Diag) -> Answer {
         self.live.remove(key);
+        // afkd copies no more of its files in.
+        self.remove_task_files(key, diag);
         let Some(claim) = self.own_key(key) else {
             diag.err(&format_args!("finish for {key}, which names no claim here"));
             return reply(json!({ "ok": true }));
@@ -292,6 +377,7 @@ impl Armed {
         let Some(claim) = self.own_key(key) else {
             return reply(json!({ "released": null }));
         };
+        self.remove_task_files(key, diag);
         let released = match self.drop_claim(&claim, diag) {
             Dropped::Gone => {
                 let issue = live.map_or_else(|| format!("issue {}", claim.issue), |l| l.issue);
