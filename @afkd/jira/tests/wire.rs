@@ -78,6 +78,11 @@ fn a_claim_is_briefed_renewed_watched_and_finished() {
         comments(&jira, "OPS-1"),
         ["Since Tuesday.".to_string(), format!("{OURS} renewal=1")]
     );
+    assert_eq!(
+        jira.sent("PUT", "/comment/")[0].query,
+        [("notifyUsers".to_string(), "false".to_string())],
+        "no watcher is told of a renewal"
+    );
 
     let said = jira.seed_comment("OPS-1", ADA, "Any news?", Duration::ZERO);
     let news = plugin.call(keyed("comments", &unit));

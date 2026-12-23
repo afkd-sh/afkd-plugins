@@ -73,6 +73,25 @@ fn a_lost_race_drops_the_marker_and_takes_the_next_issue() {
     plugin.finish();
 }
 
+/// A claim's marker is sent once: a 429 ends the beat, though the wait it asks for fits the
+/// call, since it would leave too little of it to decide the claim.
+#[test]
+fn a_rate_limited_claim_is_an_idle_beat_that_leaves_no_marker() {
+    let jira = FakeJira::start();
+    jira.seed_issue("OPS-1", "To Do", "one");
+    jira.fail("POST", "/comment", Failure::Status(429, Some(38)), 1);
+    let mut plugin = Plugin::armed(settings(&jira.url()));
+    assert_eq!(
+        plugin.call(json!({ "call": "poll" })),
+        json!({ "fire": false })
+    );
+    assert_eq!(jira.sent("POST", "/comment").len(), 1);
+    assert_eq!(comments(&jira, "OPS-1"), Vec::<String>::new());
+    assert_eq!(plugin.claim()["id"], "OPS-1");
+    clean(&jira);
+    plugin.finish();
+}
+
 /// The search lags: an issue it still offers is read before a marker is posted, and one that
 /// moves beside the claim loses its marker.
 #[test]

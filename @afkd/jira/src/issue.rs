@@ -194,7 +194,7 @@ impl Intake {
             diag.err(&OUT_OF_TIME);
             return Ok(Considered::OutOfTime);
         }
-        let marker = self.client.add_comment(id, &claim_text(&self.owner))?;
+        let marker = self.client.add_marker(id, &claim_text(&self.owner))?;
         let won = self.settle(id, marker, clock);
         match won {
             Ok(Some((issue, comments))) => {

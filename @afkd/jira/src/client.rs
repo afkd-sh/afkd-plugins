@@ -2,8 +2,9 @@
 //! the call's deadline, and what of each reply it reads.
 //!
 //! A request Jira may safely see twice is sent again after a 429, a 5xx or no answer; a
-//! `POST` only after a 429, which says Jira did nothing with it. Every path is built from
-//! numeric ids, so no text of an issue's or a slot's reaches one.
+//! `POST` only after a 429, which says Jira did nothing with it, and a claim's marker not at
+//! all. Every path is built from numeric ids, so no text of an issue's or a slot's reaches
+//! one.
 
 use std::time::{Duration, Instant, SystemTime};
 
@@ -258,6 +259,29 @@ fn said(body: &str) -> Option<String> {
     (!said.is_empty()).then(|| said.chars().take(MESSAGE_CHARS).collect())
 }
 
+/// The stage a comment is posted under.
+const POST_COMMENT: &str = "post comment";
+
+/// The body of the success reply `body` of `stage`, read as a `T`.
+fn decode<T: DeserializeOwned>(stage: &'static str, body: &str) -> Result<T, JiraError> {
+    serde_json::from_str(body).map_err(|e| JiraError::Decode {
+        stage,
+        reason: e.to_string(),
+    })
+}
+
+/// The path of the issue's comments, and the body that posts `text` as one more.
+fn new_comment(issue: u64, text: &str) -> (String, String) {
+    let body = json!({ "body": adf::to_doc(text) }).to_string();
+    (format!("issue/{issue}/comment"), body)
+}
+
+/// The id of the comment the reply `body` says was posted.
+fn posted_id(body: &str) -> Result<u64, JiraError> {
+    let posted: RawFound = decode(POST_COMMENT, body)?;
+    id(POST_COMMENT, &posted.id)
+}
+
 /// A client of one site's REST API.
 pub(crate) struct Client {
     http: Http,
@@ -277,25 +301,38 @@ impl Client {
         self.http.set_deadline(deadline);
     }
 
-    /// Send `method` to the API path `path` and return the body of its success reply.
-    fn request(
+    /// Send `method` to the API path `path` once, and return the body of its success reply.
+    fn send_once(
         &self,
         stage: &'static str,
         method: Method<'_>,
         path: &str,
     ) -> Result<String, JiraError> {
         let path = format!("/rest/api/3/{path}");
+        let reply = self.http.send(stage, method, &path)?;
+        if (200..300).contains(&reply.status) {
+            return Ok(reply.body);
+        }
+        Err(JiraError::Status {
+            stage,
+            status: reply.status,
+            retry_after: reply.retry_after,
+            message: said(&reply.body),
+        })
+    }
+
+    /// [`Self::send_once`], sent again while that may help and the call has room.
+    fn request(
+        &self,
+        stage: &'static str,
+        method: Method<'_>,
+        path: &str,
+    ) -> Result<String, JiraError> {
         let repeatable = !matches!(method, Method::Post(_) | Method::Upload { .. });
         let mut wait = Duration::from_secs(1);
         loop {
-            let error = match self.http.send(stage, method, &path) {
-                Ok(reply) if (200..300).contains(&reply.status) => return Ok(reply.body),
-                Ok(reply) => JiraError::Status {
-                    stage,
-                    status: reply.status,
-                    retry_after: reply.retry_after,
-                    message: said(&reply.body),
-                },
+            let error = match self.send_once(stage, method, path) {
+                Ok(body) => return Ok(body),
                 Err(error) => error,
             };
             let again = error.status() == Some(429) || (repeatable && error.transient());
@@ -319,11 +356,7 @@ impl Client {
         method: Method<'_>,
         path: &str,
     ) -> Result<T, JiraError> {
-        let body = self.request(stage, method, path)?;
-        serde_json::from_str(&body).map_err(|e| JiraError::Decode {
-            stage,
-            reason: e.to_string(),
-        })
+        decode(stage, &self.request(stage, method, path)?)
     }
 
     /// The account the client reaches Jira as.
@@ -414,14 +447,20 @@ impl Client {
 
     /// Post `text` on the issue, and return the comment's id.
     pub(crate) fn add_comment(&self, issue: u64, text: &str) -> Result<u64, JiraError> {
-        const STAGE: &str = "post comment";
-        let body = json!({ "body": adf::to_doc(text) }).to_string();
-        let path = format!("issue/{issue}/comment");
-        let posted: RawFound = self.read(STAGE, Method::Post(body.as_bytes()), &path)?;
-        id(STAGE, &posted.id)
+        let (path, body) = new_comment(issue, text);
+        posted_id(&self.request(POST_COMMENT, Method::Post(body.as_bytes()), &path)?)
     }
 
-    /// Write `text` in place of the comment `comment` on the issue.
+    /// Post a claim's marker `text` on the issue, and return the comment's id. It is sent
+    /// once: a wait and another try would eat the time the call keeps to decide the claim,
+    /// and leave a live marker nothing could delete.
+    pub(crate) fn add_marker(&self, issue: u64, text: &str) -> Result<u64, JiraError> {
+        let (path, body) = new_comment(issue, text);
+        posted_id(&self.send_once(POST_COMMENT, Method::Post(body.as_bytes()), &path)?)
+    }
+
+    /// Write `text` in place of the comment `comment` on the issue, telling no watcher: only
+    /// a claim's marker is rewritten.
     pub(crate) fn edit_comment(
         &self,
         issue: u64,
@@ -429,7 +468,7 @@ impl Client {
         text: &str,
     ) -> Result<(), JiraError> {
         let body = json!({ "body": adf::to_doc(text) }).to_string();
-        let path = format!("issue/{issue}/comment/{comment}");
+        let path = format!("issue/{issue}/comment/{comment}?notifyUsers=false");
         self.request("edit comment", Method::Put(body.as_bytes()), &path)?;
         Ok(())
     }
