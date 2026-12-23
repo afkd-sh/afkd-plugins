@@ -89,11 +89,30 @@ fn an_undocumented_path_query_or_field_faults() {
 #[test]
 fn an_undocumented_status_faults() {
     let jira = FakeJira::start();
-    jira.misanswer("GET", "myself", 418);
+    jira.misanswer("GET", "myself", 418, Value::Null);
     assert_eq!(send(&jira, "GET", "/rest/api/3/myself", None), Some(400));
     assert_eq!(
         jira.faults(),
         ["GET /rest/api/3/myself was answered an unlisted 418"]
+    );
+}
+
+#[test]
+fn an_undocumented_reply_field_faults() {
+    let jira = FakeJira::start();
+    let myself = json!({ "accountId": "1", "nickname": "bot" });
+    jira.misanswer("GET", "myself", 200, myself);
+    let fields = json!([{ "schema": { "type": "any", "customID": 10019 } }]);
+    jira.misanswer("GET", "field", 200, fields);
+    for path in ["/rest/api/3/myself", "/rest/api/3/field"] {
+        assert_eq!(send(&jira, "GET", path, None), Some(400), "{path}");
+    }
+    assert_eq!(
+        jira.faults(),
+        [
+            "GET /rest/api/3/myself was answered the unlisted body field `nickname`",
+            "GET /rest/api/3/field was answered the unlisted body field `schema.customID`",
+        ]
     );
 }
 

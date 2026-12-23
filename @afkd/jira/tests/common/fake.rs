@@ -4,12 +4,18 @@
 //! `#[path]`-include it.
 //!
 //! **Every request and reply is held to Atlassian's OpenAPI document.** `tests/openapi.json`
-//! is that document trimmed to what the plugin calls (`tools/@afkd/jira/trim_openapi.py`). A
-//! request for a path or method it does not list, a query parameter it does not name, or a
-//! body field no schema of the operation holds is a fault, and so is a reply whose status the
-//! operation does not list. Each fault is answered 400 and recorded in
-//! [`FakeJira::faults`], which every leg holds empty. A failure a test injects, a 429, a
-//! 5xx or a dropped connection, is marked so and held to no status.
+//! is that document trimmed to what the plugin calls (`tools/@afkd/jira/trim_openapi.py`).
+//! What is checked of a request: its path and method, the names of its query parameters, its
+//! body's media type and the names of its JSON body's fields. Of a reply: its status, and the
+//! names of its JSON body's fields against the schema the operation gives that status. Names
+//! alone are checked, not the types of values, and where the document leaves an object
+//! free-form, as it does an issue's `fields`, nothing under it is; nor is the body of a status
+//! it gives no schema, as it gives no refusal one. Each fault is answered 400 and recorded in
+//! [`FakeJira::faults`], which every leg holds empty.
+//!
+//! Two replies are held to nothing: a failure a test injects, a 429, a 5xx or a dropped
+//! connection, which is marked so, and one a test replays from the document itself
+//! ([`FakeJira::replay_next`]).
 //!
 //! The rest is what Jira does that the plugin depends on: the account's email and API token
 //! as Basic auth, anything else a 401; numeric ids; times as `2026-12-23T10:00:00.000+0000`;
@@ -141,7 +147,8 @@ struct State {
     /// not named here leads to every other.
     workflow: HashMap<String, Vec<(String, String)>>,
     failures: Vec<(String, String, Failure, usize)>,
-    misanswers: Vec<(String, String, u16)>,
+    misanswers: Vec<(String, String, u16, Value)>,
+    replay: Option<(u16, String)>,
     beside: Vec<(String, Beside)>,
     down: bool,
     faults: Vec<String>,
@@ -229,6 +236,7 @@ impl FakeJira {
             workflow: HashMap::new(),
             failures: Vec::new(),
             misanswers: Vec::new(),
+            replay: None,
             beside: Vec::new(),
             down: false,
             faults: Vec::new(),
@@ -345,12 +353,19 @@ impl FakeJira {
             .push((method.to_string(), part.to_string(), failure, times));
     }
 
-    /// Answer `method` requests whose path contains `part` with `status` as if it were
-    /// Jira's own, which a status the document does not list makes a fault.
-    pub fn misanswer(&self, method: &str, part: &str, status: u16) {
+    /// Answer `method` requests whose path contains `part` with `status` and `body`, none
+    /// when it is `null`, as if they were Jira's own, so one the document does not hold is a
+    /// fault.
+    pub fn misanswer(&self, method: &str, part: &str, status: u16, body: Value) {
         lock(&self.state)
             .misanswers
-            .push((method.to_string(), part.to_string(), status));
+            .push((method.to_string(), part.to_string(), status, body));
+    }
+
+    /// Answer the next request with `status` and `body` as they are, held to nothing: for a
+    /// reply Atlassian records, which does not always keep to its own schema.
+    pub fn replay_next(&self, status: u16, body: &str) {
+        lock(&self.state).replay = Some((status, body.to_string()));
     }
 
     /// Do `what` beside the next comment posted on the issue `key`.
@@ -536,7 +551,13 @@ fn serve(mut stream: TcpStream, state: &Mutex<State>, document: &Value) {
             body: serde_json::from_slice(&request.body).unwrap_or(Value::Null),
             injected: injected.is_some(),
         });
-        if let Some(at) = injected {
+        if let Some((status, body)) = state.replay.take() {
+            Answer {
+                status,
+                body,
+                retry_after: None,
+            }
+        } else if let Some(at) = injected {
             state.failures[at].3 -= 1;
             match state.failures[at].2 {
                 Failure::Drop => return,
@@ -570,18 +591,16 @@ fn checked(state: &mut State, request: &Request, document: &Value) -> Answer {
         None => (Answer::empty(404), Some("is no operation".to_string())),
         Some((template, operation)) => {
             let problem = request_problem(document, operation, request);
-            let misanswer = state.misanswers.iter().find(|(method, part, _)| {
+            let misanswer = state.misanswers.iter().find(|(method, part, ..)| {
                 *method == request.method && request.path.contains(part.as_str())
             });
             let answer = match (&problem, misanswer) {
                 (Some(_), _) => Answer::empty(400),
-                (None, Some((_, _, status))) => Answer::empty(*status),
+                (None, Some((_, _, status, Value::Null))) => Answer::empty(*status),
+                (None, Some((_, _, status, body))) => Answer::json(*status, body.clone()),
                 (None, None) => respond(state, template, request),
             };
-            let status = answer.status.to_string();
-            let unlisted = operation["responses"].get(&status).is_none();
-            let problem =
-                problem.or_else(|| unlisted.then(|| format!("was answered an unlisted {status}")));
+            let problem = problem.or_else(|| reply_problem(document, operation, &answer));
             (answer, problem)
         }
     };
@@ -643,6 +662,21 @@ fn request_problem(document: &Value, operation: &Value, request: &Request) -> Op
     };
     unlisted_field(document, &media["schema"], &body)
         .map(|field| format!("sends the unlisted body field `{field}`"))
+}
+
+/// What of `answer` the document does not hold.
+fn reply_problem(document: &Value, operation: &Value, answer: &Answer) -> Option<String> {
+    let status = answer.status.to_string();
+    let Some(response) = operation["responses"].get(&status) else {
+        return Some(format!("was answered an unlisted {status}"));
+    };
+    if answer.body.is_empty() {
+        return None;
+    }
+    let body: Value = serde_json::from_str(&answer.body).expect("the fake's replies are JSON");
+    let schema = &response["content"]["application/json"]["schema"];
+    unlisted_field(document, schema, &body)
+        .map(|field| format!("was answered the unlisted body field `{field}`"))
 }
 
 /// The first field of `value` that `schema` does not list.

@@ -590,6 +590,82 @@ mod tests {
         assert_eq!(jira.faults(), Vec::<String>::new());
     }
 
+    /// The reply Atlassian's document records for `method` on `path` answered `status`.
+    fn recorded(method: &str, path: &str, status: &str) -> Value {
+        let document: Value = serde_json::from_str(include_str!("../tests/openapi.json")).unwrap();
+        let reply = &document["paths"][path][method]["responses"][status];
+        let example = reply["content"]["application/json"]["example"].as_str();
+        serde_json::from_str(example.expect("a recorded example")).unwrap()
+    }
+
+    /// The client's own decoding reads the replies Atlassian records.
+    #[test]
+    fn atlassians_recorded_replies_are_read() {
+        const ISSUE: &str = "/rest/api/3/issue/{issueIdOrKey}";
+        let comment = format!("{ISSUE}/comment");
+        let transitions = format!("{ISSUE}/transitions");
+        let jira = FakeJira::start();
+        let client = client(&jira);
+        let replay = |status: u16, body: Value| jira.replay_next(status, &body.to_string());
+        // 2021-01-17T12:34:00Z, and 2021-01-18T23:45:00Z.
+        let created = SystemTime::UNIX_EPOCH + Duration::from_secs(1_610_886_840);
+        let updated = SystemTime::UNIX_EPOCH + Duration::from_secs(1_611_013_500);
+        let lorem = "Lorem ipsum dolor sit amet";
+
+        replay(200, recorded("get", "/rest/api/3/myself", "200"));
+        let account = client.myself().unwrap();
+        assert_eq!(account.id, "5b10a2844c20165700ede21g");
+        assert_eq!(account.name, "Mia Krystof");
+
+        replay(200, recorded("get", "/rest/api/3/serverInfo", "200"));
+        assert_eq!(
+            client.base_url().unwrap(),
+            "https://your-domain.atlassian.net"
+        );
+
+        // Neither field Atlassian records is the rank field.
+        replay(200, recorded("get", "/rest/api/3/field", "200"));
+        assert_eq!(client.rank_field().unwrap(), None);
+
+        replay(200, recorded("get", "/rest/api/3/search/jql", "200"));
+        let found = client.search("project = EX", None).unwrap();
+        assert_eq!((found.ids, found.next), (vec![10002], None));
+
+        // Atlassian's recorded issue has no `status`, which every issue of a site has, so
+        // one is added here.
+        let mut recorded_issue = recorded("get", ISSUE, "200");
+        recorded_issue["fields"]["status"] = json!({ "name": "To Do" });
+        replay(200, recorded_issue);
+        let issue = client.issue(10002).unwrap();
+        assert_eq!((issue.id, issue.key.as_str()), (10002, "ED-1"));
+        assert_eq!(issue.project, "EX");
+        assert_eq!(issue.description, "Main order flow broken");
+        assert_eq!(issue.attachments, ["picture.jpg"]);
+
+        replay(200, recorded("get", &comment, "200"));
+        let comments = client.comments(10002).unwrap();
+        assert_eq!(comments.len(), 1);
+        assert_eq!(comments[0].id, 10000);
+        assert_eq!(comments[0].author, "5b10a2844c20165700ede21g");
+        assert_eq!(comments[0].author_name, "Mia Krystof");
+        assert!(comments[0].text.starts_with(lorem), "{}", comments[0].text);
+        assert_eq!(
+            (comments[0].created, comments[0].updated),
+            (created, updated)
+        );
+
+        replay(201, recorded("post", &comment, "201"));
+        assert_eq!(client.add_comment(10002, "posted").unwrap(), 10000);
+
+        replay(200, recorded("get", &transitions, "200"));
+        let found = client.transitions(10002).unwrap();
+        let found: Vec<(&str, &str)> = found
+            .iter()
+            .map(|t| (t.id.as_str(), t.to.as_str()))
+            .collect();
+        assert_eq!(found, [("2", "In Progress"), ("711", "Closed")]);
+    }
+
     /// Jira's own words are kept, both forms of them, and a body that is not Jira's is not.
     #[test]
     fn a_refusal_keeps_what_jira_said() {

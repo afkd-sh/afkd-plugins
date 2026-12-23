@@ -6,8 +6,9 @@
 //!
 //! The Jira the plugin talks to is [`fake`], the stateful loopback fake the plugin's own
 //! suites run against — included from the plugin's tree, never copied, so the two cannot
-//! come to disagree about what Jira does. It holds every request to Atlassian's OpenAPI
-//! document, so a leg here is a conformance check of what a real daemon made the plugin send.
+//! come to disagree about what Jira does. It holds every request and reply to Atlassian's
+//! OpenAPI document, so a leg here is a conformance check of what a real daemon made the plugin
+//! send.
 //!
 //! ## No hangs on failure
 //!
