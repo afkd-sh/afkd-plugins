@@ -22,6 +22,24 @@ use crate::settings::IntakeConfig;
 use crate::wire::{IssueFields, WireFile, WireUnit};
 use crate::TASK_FILE;
 
+/// Said when a scan stops short of its candidates for want of time.
+const OUT_OF_TIME: &str = "poll: out of time; the rest of the scan waits for the next poll";
+
+/// What considering one issue came to.
+enum Considered {
+    /// The claim is won. Boxed, as a unit is far larger than the other variants.
+    Claimed(Box<WireUnit>),
+    /// The issue is held, has moved on or went to a rival: the scan goes on.
+    Passed,
+    /// Too little of the call is left to post a claim: the scan ends.
+    OutOfTime,
+}
+
+/// Whether less of the call, which ends at `deadline`, is left than a claim needs.
+fn reserve_short(deadline: Instant, clock: &dyn Clock) -> bool {
+    deadline.saturating_duration_since(clock.now()) < CLAIM_RESERVE
+}
+
 /// What the first poll learns of the site, kept for the service's life.
 #[derive(Debug, Clone)]
 struct Session {
@@ -94,11 +112,10 @@ impl Intake {
         };
         let jql = jql(&self.config, &session.order);
         let spent = || {
-            let now = clock.now();
-            let spent = now.duration_since(started) >= POLL_BUDGET
-                || deadline.saturating_duration_since(now) < CLAIM_RESERVE;
+            let spent = clock.now().duration_since(started) >= POLL_BUDGET
+                || reserve_short(deadline, clock);
             if spent {
-                diag.err(&"poll: out of time; the rest of the scan waits for the next poll");
+                diag.err(&OUT_OF_TIME);
             }
             spent
         };
@@ -109,9 +126,10 @@ impl Intake {
                 if spent() {
                     return Ok(None);
                 }
-                match self.consider(issue, &session, clock, diag) {
-                    Ok(None) => {}
-                    Ok(unit) => return Ok(unit),
+                match self.consider(issue, &session, deadline, clock, diag) {
+                    Ok(Considered::Claimed(unit)) => return Ok(Some(*unit)),
+                    Ok(Considered::Passed) => {}
+                    Ok(Considered::OutOfTime) => return Ok(None),
                     // One issue Jira refuses must not stop the ones behind it.
                     Err(error) if error.transient() => return Err(error),
                     Err(error) => diag.err(&error),
@@ -156,18 +174,25 @@ impl Intake {
         Ok((in_project && waiting).then_some(issue))
     }
 
-    /// Claim the issue `id` unless someone holds it or it has moved on.
+    /// Claim the issue `id` unless someone holds it, it has moved on or too little of the
+    /// call, which ends at `deadline`, is left.
     fn consider(
         &self,
         id: u64,
         session: &Session,
+        deadline: Instant,
         clock: &dyn Clock,
         diag: &dyn Diag,
-    ) -> Result<Option<WireUnit>, JiraError> {
+    ) -> Result<Considered, JiraError> {
         let now = SystemTime::now();
         let comments = self.client.comments(id)?;
         if comments.iter().any(|c| is_live(&c.marker(), now)) || self.claimable(id)?.is_none() {
-            return Ok(None);
+            return Ok(Considered::Passed);
+        }
+        // The reads above may have spent the reserve: post nothing this late.
+        if reserve_short(deadline, clock) {
+            diag.err(&OUT_OF_TIME);
+            return Ok(Considered::OutOfTime);
         }
         let marker = self.client.add_comment(id, &claim_text(&self.owner))?;
         let won = self.settle(id, marker, clock);
@@ -177,13 +202,14 @@ impl Intake {
                     "[jira] claimed issue {} \"{}\"",
                     issue.key, issue.title
                 ));
-                Ok(Some(self.unit(&issue, marker, &comments, session)))
+                let unit = self.unit(&issue, marker, &comments, session);
+                Ok(Considered::Claimed(Box::new(unit)))
             }
             lost => {
                 if let Err(error) = self.client.delete_comment(id, marker) {
                     diag.err(&error);
                 }
-                lost.map(|_| None)
+                lost.map(|_| Considered::Passed)
             }
         }
     }
@@ -382,10 +408,7 @@ mod tests {
         let deadline = slow.now() + Duration::from_secs(600);
         assert_eq!(intake(&jira).claim_next(deadline, &slow, &diag), Ok(None));
         assert_eq!(jira.sent("POST", "comment").len(), 1, "OPS-2 is left");
-        assert_eq!(
-            diag.errs(),
-            ["poll: out of time; the rest of the scan waits for the next poll"; 2]
-        );
+        assert_eq!(diag.errs(), [OUT_OF_TIME; 2]);
     }
 
     /// A clock whose settle takes the whole poll budget.
@@ -398,6 +421,39 @@ mod tests {
 
         fn now(&self) -> Instant {
             self.0.now()
+        }
+    }
+
+    /// A candidate's own reads can spend what the scan's check found left: no marker is
+    /// posted then, and the scan ends.
+    #[test]
+    fn a_candidate_read_too_slowly_is_not_claimed() {
+        let jira = FakeJira::start();
+        jira.seed_issue("OPS-1", "To Do", "one");
+        jira.seed_issue("OPS-2", "To Do", "two");
+        let (clock, diag) = (
+            SlowRead(&jira, FakeClock::default()),
+            CaptureDiag::default(),
+        );
+        let deadline = clock.now() + CALL_BUDGET;
+        assert_eq!(intake(&jira).claim_next(deadline, &clock, &diag), Ok(None));
+        assert_eq!(jira.sent("POST", "comment"), []);
+        assert_eq!(jira.sent("GET", "comment").len(), 1, "OPS-2 is left");
+        assert_eq!(diag.errs(), [OUT_OF_TIME]);
+        assert_eq!(jira.faults(), Vec::<String>::new());
+    }
+
+    /// A clock on which the read of an issue's comments takes the whole call.
+    struct SlowRead<'a>(&'a FakeJira, FakeClock);
+
+    impl Clock for SlowRead<'_> {
+        fn sleep(&self, d: Duration) {
+            self.1.sleep(d);
+        }
+
+        fn now(&self) -> Instant {
+            let read = !self.0.sent("GET", "comment").is_empty();
+            self.1.now() + if read { CALL_BUDGET } else { Duration::ZERO }
         }
     }
 

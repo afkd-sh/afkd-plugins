@@ -138,11 +138,19 @@ fn act(jira: &FakeJira, unit: &Value, mut call: impl FnMut(&str, Value) -> Value
     assert_eq!(call("move_issue", args("status", "In Review")), ok);
     assert_eq!(jira.sent("POST", "/transitions").len(), writes);
 
-    jira.set_transitions("In Review", &[("Reopen", "To Do")]);
+    // Each status is named once, though two transitions apart from each other lead to it.
+    jira.set_transitions(
+        "In Review",
+        &[
+            ("Reopen", "To Do"),
+            ("Resume", "In Progress"),
+            ("Send back", "To Do"),
+        ],
+    );
     assert_eq!(
         call("move_issue", args("status", "Done")),
         json!({ "ok": false, "error": "move_issue: no transition leads from In Review to \
-                Done; OPS-1 can move to To Do" })
+                Done; OPS-1 can move to To Do, In Progress" })
     );
     assert_eq!(jira.issue("OPS-1").status, "In Review");
 }

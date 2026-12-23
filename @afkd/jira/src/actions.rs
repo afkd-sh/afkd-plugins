@@ -12,8 +12,9 @@ use std::time::Instant;
 use serde_json::{json, Map, Value};
 
 use crate::claim::ClaimKey;
-use crate::client::Client;
+use crate::client::{Client, Transition};
 use crate::common::Diag;
+use crate::error::JiraError;
 use crate::site::Site;
 
 /// The largest file an upload holds in memory.
@@ -37,11 +38,39 @@ pub(crate) const ACTIONS: &[(&str, &[(&str, &str)])] = &[
     ),
 ];
 
-/// What an action was asked to do.
-enum Call {
-    Comment(String),
-    Move(String),
-    Attach(String),
+/// An action the manifest declares.
+#[derive(Debug, Clone, Copy)]
+enum Action {
+    Comment,
+    Move,
+    Attach,
+}
+
+impl Action {
+    /// The action named `name`, if the manifest declares one.
+    fn named(name: &str) -> Option<Self> {
+        [Self::Comment, Self::Move, Self::Attach]
+            .into_iter()
+            .find(|action| action.name() == name)
+    }
+
+    /// The name a slot calls it by.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Comment => "create_comment",
+            Self::Move => "move_issue",
+            Self::Attach => "create_attachment",
+        }
+    }
+
+    /// The name of its own parameter, the one after `site` and `issue`.
+    fn param(self) -> &'static str {
+        match self {
+            Self::Comment => "body",
+            Self::Move => "status",
+            Self::Attach => "file",
+        }
+    }
 }
 
 /// The reply to the action `action` with `args`, every request done by `deadline`, or
@@ -53,13 +82,8 @@ pub(crate) fn answer(
     deadline: Instant,
     diag: &dyn Diag,
 ) -> Option<String> {
-    let param = match action {
-        "create_comment" => "body",
-        "move_issue" => "status",
-        "create_attachment" => "file",
-        _ => return None,
-    };
-    Some(match act(action, param, args, deadline) {
+    let action = Action::named(action)?;
+    Some(match act(action, args, deadline) {
         Ok(done) => {
             diag.narrate(&format!("[jira] {done}"));
             json!({ "ok": true }).to_string()
@@ -71,19 +95,15 @@ pub(crate) fn answer(
     })
 }
 
-/// Do `action`, whose own parameter is `param`, and say what was done.
-fn act(
-    action: &str,
-    param: &str,
-    args: &Map<String, Value>,
-    deadline: Instant,
-) -> Result<String, String> {
-    let site = Site::from_arg(action, args.get("site"))?;
+/// Do `action` and say what was done.
+fn act(action: Action, args: &Map<String, Value>, deadline: Instant) -> Result<String, String> {
+    let (call, param) = (action.name(), action.param());
+    let site = Site::from_arg(call, args.get("site"))?;
     let (id, key) = handle(args.get("issue"))
-        .ok_or_else(|| format!("{action}: parameter issue must be a jira.Issue"))?;
+        .ok_or_else(|| format!("{call}: parameter issue must be a jira.Issue"))?;
     if key.site != site.url() {
         return Err(format!(
-            "{action}: issue is {id} of {}, and the jira.Site reaches {}",
+            "{call}: issue is {id} of {}, and the jira.Site reaches {}",
             key.site,
             site.url()
         ));
@@ -92,50 +112,52 @@ fn act(
         .get(param)
         .and_then(Value::as_str)
         .filter(|text| !text.trim().is_empty())
-        .ok_or_else(|| format!("{action}: parameter {param} must be a non-empty str"))?
-        .to_string();
-    let call = match param {
-        "body" => Call::Comment(text),
-        "status" => Call::Move(text),
-        _ => Call::Attach(text),
-    };
+        .ok_or_else(|| format!("{call}: parameter {param} must be a non-empty str"))?;
     let client = Client::new(&site);
     client.set_deadline(Some(deadline));
-    let jira = |error: crate::error::JiraError| format!("{action}: {error}");
-    match call {
-        Call::Comment(body) => {
-            client.add_comment(key.issue, &body).map_err(jira)?;
+    let jira = |error: JiraError| format!("{call}: {error}");
+    match action {
+        Action::Comment => {
+            client.add_comment(key.issue, text).map_err(jira)?;
             Ok(format!("commented on {id}"))
         }
-        Call::Move(status) => {
-            let same = |other: &str| other.to_lowercase() == status.to_lowercase();
+        Action::Move => {
+            let same = |other: &str| other.to_lowercase() == text.to_lowercase();
             let issue = client.issue(key.issue).map_err(jira)?;
             if same(&issue.status) {
                 return Ok(format!("{id} is in {} already", issue.status));
             }
             let transitions = client.transitions(key.issue).map_err(jira)?;
             let Some(transition) = transitions.iter().find(|t| same(&t.to)) else {
-                let mut reachable: Vec<&str> = transitions.iter().map(|t| t.to.as_str()).collect();
-                reachable.dedup();
-                let reachable = if reachable.is_empty() {
-                    "nowhere".to_string()
-                } else {
-                    reachable.join(", ")
-                };
                 return Err(format!(
-                    "{action}: no transition leads from {} to {status}; {id} can move to \
-                     {reachable}",
-                    issue.status
+                    "{call}: no transition leads from {} to {text}; {id} can move to {}",
+                    issue.status,
+                    reachable(&transitions)
                 ));
             };
             client.transition(key.issue, &transition.id).map_err(jira)?;
             Ok(format!("moved {id} to {}", transition.to))
         }
-        Call::Attach(path) => {
-            let (name, bytes) = read_file(action, &path)?;
+        Action::Attach => {
+            let (name, bytes) = read_file(call, text)?;
             client.attach(key.issue, &name, &bytes).map_err(jira)?;
             Ok(format!("attached {name} to {id}"))
         }
+    }
+}
+
+/// The statuses `transitions` lead to, each once, in Jira's order, or `nowhere`.
+fn reachable(transitions: &[Transition]) -> String {
+    let mut statuses: Vec<&str> = Vec::new();
+    for transition in transitions {
+        if !statuses.contains(&transition.to.as_str()) {
+            statuses.push(&transition.to);
+        }
+    }
+    if statuses.is_empty() {
+        "nowhere".to_string()
+    } else {
+        statuses.join(", ")
     }
 }
 
