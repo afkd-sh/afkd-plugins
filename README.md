@@ -28,10 +28,10 @@ itself, holding that plugin's own `afkd-plugin.toml` at its root.
   triggers, claimed one per run by the `afkd/claimed` label, the reads and writes a config
   makes through an `afkd_board.Board`, and the skill an agent works the card through.
 
-Each plugin carries its own README, its own test suite and its own fixtures. A script a plugin is built with but does not ship lives under
-`tools/` at the plugin's own path. A plugin that has to be held to a real afkd
-also has a drift gate, under `drift/` at the plugin's own path. Every gate is a
-member of the Cargo workspace at the root, beside `checks/`, which holds the
+Each plugin carries its own README, its own test suite and its own fixtures. A
+script a plugin is built with but does not ship lives under `tools/` at the
+plugin's own path. A plugin that has to be held to a real afkd also has a drift
+gate, under `drift/` at the plugin's own path. Every gate is a member of the Cargo workspace at the root, beside `checks/`, which holds the
 whole tree to the rules every plugin shares, so one command runs them all:
 
 ```console
