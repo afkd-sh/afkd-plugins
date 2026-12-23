@@ -20,42 +20,25 @@ use crate::site::Site;
 /// The largest file an upload holds in memory.
 const MAX_FILE_BYTES: u64 = 100 * 1024 * 1024;
 
-/// Each action as the manifest declares it: its name and, in order, each parameter's name
-/// and type. What `manifest.rs`'s test holds `afkd-plugin.toml` to.
-#[cfg(test)]
-pub(crate) const ACTIONS: &[(&str, &[(&str, &str)])] = &[
-    (
-        "create_comment",
-        &[("site", "Site"), ("issue", "Issue"), ("body", "str")],
-    ),
-    (
-        "move_issue",
-        &[("site", "Site"), ("issue", "Issue"), ("status", "str")],
-    ),
-    (
-        "create_attachment",
-        &[("site", "Site"), ("issue", "Issue"), ("file", "str")],
-    ),
-];
-
 /// An action the manifest declares.
 #[derive(Debug, Clone, Copy)]
-enum Action {
+pub(crate) enum Action {
     Comment,
     Move,
     Attach,
 }
 
 impl Action {
+    /// Every action, in the order the manifest declares them.
+    pub(crate) const ALL: [Self; 3] = [Self::Comment, Self::Move, Self::Attach];
+
     /// The action named `name`, if the manifest declares one.
     fn named(name: &str) -> Option<Self> {
-        [Self::Comment, Self::Move, Self::Attach]
-            .into_iter()
-            .find(|action| action.name() == name)
+        Self::ALL.into_iter().find(|action| action.name() == name)
     }
 
     /// The name a slot calls it by.
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Comment => "create_comment",
             Self::Move => "move_issue",
@@ -64,7 +47,7 @@ impl Action {
     }
 
     /// The name of its own parameter, the one after `site` and `issue`.
-    fn param(self) -> &'static str {
+    pub(crate) fn param(self) -> &'static str {
         match self {
             Self::Comment => "body",
             Self::Move => "status",

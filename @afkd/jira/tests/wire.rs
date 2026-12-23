@@ -32,9 +32,12 @@ fn keyed(call: &str, unit: &Value) -> Value {
 fn a_claim_is_briefed_renewed_watched_and_finished() {
     let jira = FakeJira::start();
     let id = jira.seed_issue("OPS-1", "To Do", "Fix the pump");
+    jira.seed_issue("OPS-2", "In Progress", "Overhaul the boiler room");
     jira.edit("OPS-1", |issue| {
         issue.description = common::fake::adf("It leaks.");
         issue.labels = vec!["plumbing".into()];
+        issue.assignee = Some(ADA.into());
+        issue.parent = Some("OPS-2".into());
         issue.attachments = vec![("trace.log".into(), b"x".to_vec())];
     });
     jira.seed_comment("OPS-1", ADA, "Since Tuesday.", Duration::from_secs(60));
@@ -54,7 +57,7 @@ fn a_claim_is_briefed_renewed_watched_and_finished() {
             "project": "OPS", "title": "Fix the pump",
             "url": format!("{BASE_URL}/browse/OPS-1"), "description": "It leaks.",
             "status": "To Do", "type": "Task", "labels": ["plumbing"],
-            "priority": "Medium", "assignee": null, "parent": null,
+            "priority": "Medium", "assignee": "Ada Lovelace", "parent": "OPS-2",
         })
     );
     assert_eq!(unit["args"], json!({ "site": jira.site() }));
@@ -182,6 +185,8 @@ fn a_scoped_site_is_claimed_and_acted_on() {
     jira.seed_issue("OPS-1", "To Do", "one");
     let mut plugin = Plugin::armed(settings(&jira.gateway_url("cloud-1")));
     let unit = plugin.claim();
+    assert_eq!(unit["fields"]["assignee"], Value::Null);
+    assert_eq!(unit["fields"]["parent"], Value::Null);
     act(&jira, &unit, |action, args| once(action, args).0);
     assert_eq!(plugin.call(keyed("finish", &unit)), json!({ "ok": true }));
     assert_eq!(comments(&jira, "OPS-1"), ["Done."]);

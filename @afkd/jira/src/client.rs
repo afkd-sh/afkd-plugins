@@ -77,10 +77,8 @@ pub(crate) struct Issue {
     pub(crate) title: String,
     pub(crate) description: String,
     pub(crate) status: String,
-    /// Its project's id, key and name, any of which a setting may name it by.
-    pub(crate) project_id: String,
+    /// Its project's key.
     pub(crate) project: String,
-    pub(crate) project_name: String,
     pub(crate) kind: String,
     pub(crate) labels: Vec<String>,
     pub(crate) priority: Option<String>,
@@ -128,15 +126,7 @@ struct Named {
     name: String,
 }
 
-#[derive(Deserialize)]
-struct RawProject {
-    #[serde(default)]
-    id: String,
-    key: String,
-    #[serde(default)]
-    name: String,
-}
-
+/// What is read of an issue's project or parent.
 #[derive(Deserialize)]
 struct Keyed {
     key: String,
@@ -154,7 +144,7 @@ struct RawFields {
     #[serde(default)]
     description: Value,
     status: Named,
-    project: RawProject,
+    project: Keyed,
     issuetype: Option<Named>,
     #[serde(default)]
     labels: Vec<String>,
@@ -410,9 +400,7 @@ impl Client {
             title: fields.summary,
             description: adf::to_text(&fields.description),
             status: fields.status.name,
-            project_id: fields.project.id,
             project: fields.project.key,
-            project_name: fields.project.name,
             kind: fields.issuetype.map_or_else(String::new, |t| t.name),
             labels: fields.labels,
             priority: fields.priority.map(|p| p.name),

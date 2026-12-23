@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use crate::actions::ACTIONS;
+use crate::actions::Action;
 use crate::plugin::KIND;
 use crate::settings::SETTINGS;
 use crate::site::Site;
@@ -254,11 +254,16 @@ fn the_kind_is_the_main_claiming_trigger_with_every_setting_typed() {
 fn the_actions_are_the_ones_the_code_does() {
     let tables = tables(MANIFEST);
     let declared = grouped(&tables, "action", "action.param");
-    let want: Vec<Group> = ACTIONS
-        .iter()
-        .map(|(action, params)| {
+    let want: Vec<Group> = Action::ALL
+        .into_iter()
+        .map(|action| {
+            let params = [
+                ("site", "Site"),
+                ("issue", "Issue"),
+                (action.param(), "str"),
+            ];
             (
-                table(&[("name", &quoted(action))]),
+                table(&[("name", &quoted(action.name()))]),
                 params
                     .iter()
                     .map(|(name, ty)| typed(name, ty, &[("required", "true")]))

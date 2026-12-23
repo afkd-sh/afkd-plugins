@@ -161,11 +161,11 @@ impl Intake {
     fn claimable(&self, id: u64) -> Result<Option<Issue>, JiraError> {
         let issue = self.client.issue(id)?;
         let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
-        let in_project = self.config.projects.iter().any(|named| {
-            [&issue.project, &issue.project_name, &issue.project_id]
-                .iter()
-                .any(|own| same(named, own))
-        });
+        let in_project = self
+            .config
+            .projects
+            .iter()
+            .any(|key| same(key, &issue.project));
         let waiting = self
             .config
             .claim_from
@@ -481,9 +481,7 @@ mod tests {
             title: "修复 retry".into(),
             description: "It retries forever.".into(),
             status: "To Do".into(),
-            project_id: "1".into(),
             project: "OPS".into(),
-            project_name: "Ops".into(),
             kind: "Bug".into(),
             labels: vec![],
             priority: None,

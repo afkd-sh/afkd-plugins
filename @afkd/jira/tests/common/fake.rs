@@ -134,7 +134,6 @@ struct State {
     issues: Vec<Issue>,
     next_id: u64,
     jira_software: bool,
-    base_url: String,
     page_size: usize,
     /// Statuses the search still believes, by issue key.
     lagging: HashMap<String, String>,
@@ -216,12 +215,6 @@ fn plain(doc: &Value) -> String {
     }
 }
 
-impl Default for FakeJira {
-    fn default() -> Self {
-        Self::start()
-    }
-}
-
 impl FakeJira {
     /// An empty site with Jira Software, listening.
     pub fn start() -> Self {
@@ -231,7 +224,6 @@ impl FakeJira {
             issues: Vec::new(),
             next_id: 10_000,
             jira_software: true,
-            base_url: BASE_URL.to_string(),
             page_size: 50,
             lagging: HashMap::new(),
             workflow: HashMap::new(),
@@ -321,11 +313,6 @@ impl FakeJira {
     /// Whether the site has Jira Software, and so a rank field.
     pub fn set_jira_software(&self, has: bool) {
         lock(&self.state).jira_software = has;
-    }
-
-    /// The `baseUrl` `serverInfo` answers.
-    pub fn set_base_url(&self, url: &str) {
-        lock(&self.state).base_url = url.to_string();
     }
 
     /// How many comments or search results one page holds at most.
@@ -860,7 +847,7 @@ fn respond(state: &mut State, template: &str, request: &Request) -> Answer {
     match template {
         "/rest/api/3/myself" => return Answer::json(200, user(ACCOUNT)),
         "/rest/api/3/serverInfo" => {
-            return Answer::json(200, json!({ "baseUrl": state.base_url }));
+            return Answer::json(200, json!({ "baseUrl": BASE_URL }));
         }
         "/rest/api/3/field" => {
             let mut fields = vec![json!({
