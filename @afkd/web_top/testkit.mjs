@@ -39,6 +39,7 @@ export const NO_AFKD_SRC = AFKD_SRC === "" ? "AFKD_SRC names no afkd checkout to
 /// docs cite them. `sources.test.mjs` holds each one to the checkout by name, so a file that
 /// moves in afkd is a test naming it rather than a module-load ENOENT in whichever suite read it.
 export const AFKD_SOURCES = Object.freeze([
+  "crates/engine/src/trace.rs",
   "crates/lang/src/keymap.rs",
   "crates/tui/src/family.rs",
   "crates/tui/src/help.rs",
