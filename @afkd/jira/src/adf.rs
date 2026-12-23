@@ -152,7 +152,9 @@ fn render(node: &Value) -> String {
         "inlineCard" | "blockCard" | "embedCard" => attr(node, "url").to_string(),
         "date" => date(attr(node, "timestamp")),
         "taskList" => task_list(node),
-        "taskItem" => task_item(node),
+        "taskItem" => task_item(node, &inline(node)),
+        // The same task, holding blocks where a `taskItem` holds a line.
+        "blockTaskItem" => task_item(node, &joined(node, "\n")),
         "expand" | "nestedExpand" => expand(node),
         _ => unknown(node),
     }
@@ -193,14 +195,15 @@ fn task_list(node: &Value) -> String {
     items.collect::<Vec<_>>().join("\n")
 }
 
-/// The task `node` behind a box, ticked when it is done, the rest of its lines indented.
-fn task_item(node: &Value) -> String {
+/// The text `said` of the task `node` behind a box, ticked when the task is done, the rest
+/// of its lines indented.
+fn task_item(node: &Value, said: &str) -> String {
     let tick = if attr(node, "state") == "DONE" {
         'x'
     } else {
         ' '
     };
-    format!("- [{tick}] {}", inline(node).replace('\n', "\n  "))
+    format!("- [{tick}] {}", said.replace('\n', "\n  "))
 }
 
 /// The title of the expand `node`, when it has one, on a line before what is inside it.
@@ -252,16 +255,20 @@ fn list(node: &Value, marker: impl Fn(u64) -> String) -> String {
     items.collect::<Vec<_>>().join("\n")
 }
 
-/// A text node's text, a code mark as backticks and a link to elsewhere with its address.
+/// A text node's text, a code mark as backticks, a strike mark as `~~`, so what was taken
+/// back does not read as still said, and a link to elsewhere with its address.
 fn marked_text(node: &Value) -> String {
     let text = node["text"].as_str().unwrap_or_default();
     let marks = node["marks"].as_array().map_or(&[][..], Vec::as_slice);
+    let mark = |kind: &str| marks.iter().find(|mark| mark["type"] == kind);
     let mut said = text.to_string();
-    if marks.iter().any(|mark| mark["type"] == "code") {
+    if mark("code").is_some() {
         said = format!("`{said}`");
     }
-    let link = marks.iter().find(|mark| mark["type"] == "link");
-    match link.map(|mark| attr(mark, "href")) {
+    if mark("strike").is_some() {
+        said = format!("~~{said}~~");
+    }
+    match mark("link").map(|link| attr(link, "href")) {
         Some(href) if !href.is_empty() && href != text => format!("{said} ({href})"),
         _ => said,
     }
@@ -388,19 +395,48 @@ mod tests {
         }
     }
 
-    /// A checklist shows which items are done and which are open, a list nested in it
-    /// indented.
+    /// Struck text reads as struck, so what a person took back is not read as still asked
+    /// for.
+    #[test]
+    fn struck_text_reads_as_struck() {
+        let struck = |said: &str, other: Value| json!({ "type": "text", "text": said, "marks": [{ "type": "strike" }, other] });
+        let link = json!({ "type": "link", "attrs": { "href": "https://x.example/d" } });
+        let written = doc(json!([paragraph(json!([
+            { "type": "text", "text": "Delete the old table", "marks": [{ "type": "strike" }] },
+            text(" Keep it, not "),
+            struck("rm", json!({ "type": "code" })),
+            text(" or "),
+            struck("this", link),
+        ]))]));
+        assert_eq!(
+            to_text(&written),
+            "~~Delete the old table~~ Keep it, not ~~`rm`~~ or ~~this~~ (https://x.example/d)"
+        );
+    }
+
+    /// A checklist shows which items are done and which are open, whether an item holds a
+    /// line or blocks, a list nested in it indented.
     #[test]
     fn a_task_list_shows_what_is_done() {
         let item = |state: &str, said: &str| json!({ "type": "taskItem", "attrs": { "state": state }, "content": [text(said)] });
+        let block_item = |state: &str, said: &[&str]| {
+            let blocks: Vec<Value> = said
+                .iter()
+                .map(|said| paragraph(json!([text(said)])))
+                .collect();
+            json!({ "type": "blockTaskItem", "attrs": { "state": state }, "content": blocks })
+        };
         let written = doc(json!([{ "type": "taskList", "content": [
             item("DONE", "write"),
             { "type": "taskList", "content": [item("TODO", "test"), item("DONE", "read")] },
             item("TODO", "ship"),
+            block_item("DONE", &["tag", "and push"]),
+            block_item("TODO", &["announce"]),
         ] }]));
         assert_eq!(
             to_text(&written),
-            "- [x] write\n  - [ ] test\n  - [x] read\n- [ ] ship"
+            "- [x] write\n  - [ ] test\n  - [x] read\n- [ ] ship\n\
+             - [x] tag\n  and push\n- [ ] announce"
         );
     }
 
