@@ -147,17 +147,17 @@ widgets :: service(jira) {{
   on_claim proc(site: jira.Site, issue: jira.Issue) {{
     $ echo claimed #{{issue.status}} >> {CLAIMED}
     match jira.move_issue(site, issue, "In Progress") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(e) => fail("jira.move_issue: #{{e.message}}")
     }}
   }}
   on_done proc(run: afkd.Run, site: jira.Site, issue: jira.Issue, outcome: afkd.Outcome) {{
     match jira.create_comment(site, issue, "landed #{{issue.title}} ✅") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(e) => fail("jira.create_comment: #{{e.message}}")
     }}
     match jira.move_issue(site, issue, "Done") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(e) => fail("jira.move_issue: #{{e.message}}")
     }}
     $ echo done #{{issue.id}} >> {DONE}
@@ -180,7 +180,7 @@ widgets :: service(jira) {{
     $ printf %s #{{issue.description}} > {DESCRIPTION}
     $ echo report > {REPORT}
     match jira.create_attachment(site, issue, "{home}/{REPORT}") {{
-      Ok(_) => {{ }}
+      Ok() => {{ }}
       Err(e) => fail("jira.create_attachment: #{{e.message}}")
     }}
   }}

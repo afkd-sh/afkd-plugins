@@ -64,31 +64,31 @@ develop :: service(jira) {
 
   on_claim proc(site, issue) {
     match jira.move_issue(site, issue, "In Progress") {
-      Ok(_) => { }
+      Ok() => { }
       Err(e) => fail("jira.move_issue: #{e.message}")
     }
   }
   on_done proc(run, site, issue, outcome) {
     match jira.create_attachment(site, issue, "#{run.scratch_dir}/report.md") {
-      Ok(_) => { }
+      Ok() => { }
       Err(e) => fail("jira.create_attachment: #{e.message}")
     }
     match jira.create_comment(site, issue, "afkd finished this issue in #{duration.to_str(outcome.duration)}.") {
-      Ok(_) => { }
+      Ok() => { }
       Err(e) => fail("jira.create_comment: #{e.message}")
     }
     match jira.move_issue(site, issue, "Done") {
-      Ok(_) => { }
+      Ok() => { }
       Err(e) => fail("jira.move_issue: #{e.message}")
     }
   }
   on_fail proc(run, site, issue, outcome) {
     match jira.create_comment(site, issue, "afkd could not finish this issue.") {
-      Ok(_) => { }
+      Ok() => { }
       Err(e) => fail("jira.create_comment: #{e.message}")
     }
     match jira.move_issue(site, issue, "In Review") {
-      Ok(_) => { }
+      Ok() => { }
       Err(e) => fail("jira.move_issue: #{e.message}")
     }
   }
