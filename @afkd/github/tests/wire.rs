@@ -241,7 +241,6 @@ fn a_won_race_hands_over_the_built_ins_unit() {
                 "labels": ["afkd/ready", "優先/high"],
             },
             "thread": "acme/widgets#7",
-            "seen": [],
             "self": ME,
             "env": {
                 "GITHUB_HOST": fake.host(),

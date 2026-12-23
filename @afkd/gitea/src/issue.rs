@@ -63,9 +63,9 @@ pub(crate) struct Unit {
     /// regenerated brief shows the answer to the question the run parked on.
     pub(crate) feedback: Vec<FeedbackItem>,
     /// The ids of every comment on the issue at claim time — the `seen` afkd's watch
-    /// starts from, and the "before" half of the `discuss_with` backstop's diff. Empty
+    /// starts from, and the "before" half of the `discuss_with` backstop's diff. `None`
     /// when the claim read no comments.
-    pub(crate) before_comments: Vec<u64>,
+    pub(crate) before_comments: Option<Vec<u64>>,
     /// The login this issue was claimed as — the unit's `self`.
     pub(crate) claimed_as: String,
 }
@@ -250,7 +250,7 @@ impl IssueUnits {
                 // The unparking replies are retained for the regenerated brief.
                 let parked = issue.has_label(AWAITING_LABEL);
                 let mut feedback = Vec::new();
-                let mut before_comments = Vec::new();
+                let mut before_comments = None;
                 if gate.is_some() || parked {
                     let comments = self.client.list_issue_comments(&repo, issue.number)?;
                     let (fires, replies) = tail_decision(&comments, me, gate.as_ref());
@@ -258,7 +258,7 @@ impl IssueUnits {
                         continue;
                     }
                     feedback = replies;
-                    before_comments = comments.iter().map(|c| c.id).collect();
+                    before_comments = Some(comments.iter().map(|c| c.id).collect());
                 }
                 if budget.spent() {
                     return Ok(None);
@@ -417,7 +417,7 @@ impl IssueUnits {
         let me = unit.claimed_as.as_str();
         let spoke = match self.client.list_issue_comments(&unit.repo, unit.number) {
             Ok(after) => {
-                let before: HashSet<u64> = unit.before_comments.iter().copied().collect();
+                let before: HashSet<u64> = unit.before_comments.iter().flatten().copied().collect();
                 after
                     .iter()
                     .any(|c| c.user.login == me && !is_claim(&c.body) && !before.contains(&c.id))
@@ -456,7 +456,10 @@ impl IssueUnits {
                 labels: unit.labels.clone(),
             }),
             thread: unit.thread(),
-            seen: unit.before_comments.iter().map(u64::to_string).collect(),
+            seen: unit
+                .before_comments
+                .as_ref()
+                .map(|ids| ids.iter().map(u64::to_string).collect()),
             me: unit.claimed_as.clone(),
             env,
             files: [
@@ -861,7 +864,7 @@ mod tests {
             labels: Vec::new(),
             body: "B".into(),
             feedback: Vec::new(),
-            before_comments: Vec::new(),
+            before_comments: None,
             claimed_as: me(),
         }
     }
@@ -2304,7 +2307,7 @@ mod tests {
         let h = Harness::new(cfg("acme/widgets"), "me");
         let mut unit = unit(4);
         unit.claim_id = 1_000_001;
-        unit.before_comments = vec![41, 42];
+        unit.before_comments = Some(vec![41, 42]);
         let wire = h.units.wire_unit(&unit, &[]);
 
         // The claim-journal key the built-in wrote, and the session thread it resumes
@@ -2312,7 +2315,7 @@ mod tests {
         assert_eq!(wire.id, "4");
         assert_eq!(wire.key, "acme/widgets#4#1000001");
         assert_eq!(wire.thread, "acme/widgets#4");
-        assert_eq!(wire.seen, ["41", "42"]);
+        assert_eq!(wire.seen.as_deref().unwrap_or_default(), ["41", "42"]);
         assert_eq!(wire.me, "me");
         // `unit_env` ∪ `creds_env`: exactly the four names the skill's scripts read.
         assert_eq!(

@@ -241,7 +241,7 @@ impl MrUnits {
                 branch: unit.source_branch.clone(),
             }),
             thread: unit.thread(),
-            seen: unit.before_notes.iter().map(u64::to_string).collect(),
+            seen: Some(unit.before_notes.iter().map(u64::to_string).collect()),
             me: unit.claimed_as.username.clone(),
             env,
             files: [
@@ -885,7 +885,7 @@ mod tests {
         );
         assert_eq!(wire.thread, "group/widgets#7");
         assert_eq!(
-            wire.seen,
+            wire.seen.as_deref().unwrap_or_default(),
             ["41", "42"],
             "the claim-time thread, not the marker"
         );
