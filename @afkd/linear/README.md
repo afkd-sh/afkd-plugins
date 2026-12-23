@@ -500,6 +500,30 @@ The `fail` aborts the run; the plugin reads the marker and parks the issue inste
 scratch dir is **outside** any `with git.worktree(…)` copy, so the marker survives the copy
 being torn down, and agent, gate and plugin all name the same file.
 
+**Pull request automations.** A Linear team's pull request automations move issues on their
+own when a pull request on an issue's branch changes. afkd moves the issues it drives itself,
+so such a rule only races it: with PR open set to `In Progress`, an issue sent back to `Todo`
+is moved away again, and a service that claims only from `Todo` never takes it. The service's
+log warns of each draft, PR open, review or ready for merge rule of a team it claims from that
+moves issues into a state the service claims from or moves an issue to:
+
+```
+team ENG: the "PR open" pull request automation moves issues to "In Progress", which races afkd; set it to no action in Linear under Team settings > Issues > Rules > Pull request and commit automations
+```
+
+A rule for some target branches only has ``for pull requests into "<branch>"`` after the
+state. The `claim_from` states are checked at the service's first poll after it arms, and each
+other state when a slot first moves an issue there; a rule is logged once for each time the
+service arms. A read of the rules that fails is logged, stops no claim and no move, and is
+not tried again for the same states until the service arms anew. To clear a warning, set the
+rule it names to no action in Linear, under **Team settings > Issues > Rules > Pull request
+and commit automations**.
+
+A merge rule into a completed state, such as `Done`, can stay. A merge rule into a state the
+service claims from or moves issues to races afkd like the other rules, so set it to no action
+too, on the same settings page. **The log never shows a merge rule**, so check the team's
+merge rules in Linear yourself.
+
 ## Reading Linear through a `linear.Workspace`
 
 Beside the issue a service claims, a config reads a whole workspace: one issue by its

@@ -293,6 +293,20 @@ struct Cycle {
     active: bool,
 }
 
+/// One pull request automation of a team.
+#[derive(Debug, Clone)]
+struct Automation {
+    id: String,
+    /// Its team's id.
+    team: String,
+    /// Linear's `GitAutomationStates` value.
+    event: String,
+    /// The id of the state it moves issues to; `None` for one that takes no action.
+    state: Option<String>,
+    /// The pattern of the target branch it is for, when it is not for every branch.
+    branch: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 struct Token {
     value: String,
@@ -370,6 +384,7 @@ struct Store {
     app_user: String,
     users: Vec<User>,
     states: Vec<State>,
+    automations: Vec<Automation>,
     labels: Vec<Label>,
     issues: Vec<Issue>,
     /// The number the next issue filed, in any team, takes.
@@ -1736,6 +1751,23 @@ impl FakeLinear {
         id
     }
 
+    /// Add a pull request automation to `ENG`: on `event`, a `GitAutomationStates` value,
+    /// move issues to the state named `state`, or take no action with none, for pull
+    /// requests into `branch` alone when one is given.
+    pub fn automation(&self, event: &str, state: Option<&str>, branch: Option<&str>) {
+        let mut s = lock(&self.store);
+        let team = s.team_id_of(TEAM).expect("the ENG team");
+        let state = state.map(|name| s.state_named(&team, name).expect("a seeded state"));
+        let id = s.mint();
+        s.automations.push(Automation {
+            id,
+            team,
+            event: event.to_string(),
+            state,
+            branch: branch.map(str::to_string),
+        });
+    }
+
     /// Put a state at `position` in its team's workflow.
     pub fn set_position(&self, state: &str, position: f64) {
         let mut s = lock(&self.store);
@@ -2968,6 +3000,31 @@ fn dispatch(s: &mut Store, name: &str, vars: &Value, viewer: &str) -> Result<Val
                 .map(|st| s.state_json(&st.id))
                 .collect();
             Ok(json!({"team": {"states": {"nodes": nodes}}}))
+        }
+        "TeamAutomations" => {
+            let team = var("teamId");
+            if s.team(&team).is_none() {
+                return Err(Refusal::NotFound("Team"));
+            }
+            let automations: Vec<&Automation> =
+                s.automations.iter().filter(|a| a.team == team).collect();
+            let (kept, info) = page(automations, |a| a.id.clone(), after, 50);
+            let nodes: Vec<Value> = kept
+                .iter()
+                .map(|a| {
+                    let state = a
+                        .state
+                        .as_deref()
+                        .and_then(|id| s.state(id))
+                        .map(|st| json!({"name": st.name}));
+                    let branch = a
+                        .branch
+                        .as_ref()
+                        .map(|pattern| json!({"branchPattern": pattern}));
+                    json!({"id": a.id, "event": a.event, "state": state, "targetBranch": branch})
+                })
+                .collect();
+            Ok(json!({"team": {"gitAutomationStates": {"nodes": nodes, "pageInfo": info}}}))
         }
         "Issues" => {
             let descending = vars["sort"][0]["manual"]["order"] == "Descending";

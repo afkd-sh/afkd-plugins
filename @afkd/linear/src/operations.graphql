@@ -32,6 +32,27 @@ query States($teamId: String!) {
   }
 }
 
+query TeamAutomations($teamId: String!, $after: String) {
+  team(id: $teamId) {
+    gitAutomationStates(first: 50, after: $after) {
+      nodes {
+        id
+        event
+        state {
+          name
+        }
+        targetBranch {
+          branchPattern
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+}
+
 query Issues($filter: IssueFilter!, $sort: [IssueSortInput!]!, $first: Int!, $after: String) {
   issues(filter: $filter, sort: $sort, first: $first, after: $after) {
     nodes {

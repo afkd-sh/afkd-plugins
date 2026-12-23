@@ -245,6 +245,22 @@ type ExternalUser {
   name: String!
 }
 
+type GitAutomationState {
+  event: GitAutomationStates!
+  id: ID!
+  state: WorkflowState
+  targetBranch: GitAutomationTargetBranch
+}
+
+type GitAutomationStateConnection {
+  nodes: [GitAutomationState!]!
+  pageInfo: PageInfo!
+}
+
+type GitAutomationTargetBranch {
+  branchPattern: String!
+}
+
 type Issue {
   archivedAt: DateTime
   assignee: User
@@ -435,6 +451,14 @@ type ProjectMilestoneConnection {
 
 type Team {
   defaultIssueState: WorkflowState
+  gitAutomationStates(
+    after: String
+    before: String
+    first: Int
+    includeArchived: Boolean
+    last: Int
+    orderBy: PaginationOrderBy
+  ): GitAutomationStateConnection!
   id: ID!
   key: String!
   name: String!
@@ -784,6 +808,14 @@ input WorkflowStateFilter {
 input WorkflowStateSort {
   nulls: PaginationNulls = last
   order: PaginationSortOrder
+}
+
+enum GitAutomationStates {
+  draft
+  merge
+  mergeable
+  review
+  start
 }
 
 enum IssueRelationType {
