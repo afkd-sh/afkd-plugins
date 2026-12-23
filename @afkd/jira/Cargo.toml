@@ -19,8 +19,8 @@ serde_json = "1"
 # Basic auth is base64 of the email and the token, and std has no encoder. ureq compiles this
 # crate already, so it adds nothing to the build.
 base64 = "0.23"
-# std has no HTTP client. Its default TLS is rustls on aws-lc-rs, which builds for the static
-# musl binaries with a C compiler alone.
+# std has no HTTP client. ureq's default TLS is rustls on aws-lc-rs, which builds for the
+# static musl binaries with a C compiler alone.
 ureq = "3.6"
 
 # Its own workspace, so the repository's root workspace (the drift gates) never captures it.
