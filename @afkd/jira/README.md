@@ -123,7 +123,9 @@ while the run goes on, and the plugin deletes it when the run is over. A claim w
 and was never released keeps others out for an hour.
 
 **A slot must move the issue** out of its `claim_from` statuses, on success and on failure:
-an issue still there when its run is over is claimed again on a later poll.
+an issue still there when its run is over is claimed again on a later poll. The plugin moves no
+issue on its own, so one whose run died after a slot moved it, as `on_claim` does above, stays
+where it was moved: move it back to have it claimed again.
 
 **The brief**, `task/README.md` in the run's scratch directory, holds the title, the
 description, the comments and the names of the attachments. Attachments are not downloaded.
