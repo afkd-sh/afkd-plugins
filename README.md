@@ -15,6 +15,8 @@ itself, holding that plugin's own `afkd-plugin.toml` at its root.
   triggers, with the skill an agent answers them through.
 - [`@afkd/linear`](@afkd/linear) — Linear issues as afkd triggers, the reads and writes a
   config makes through a `linear.Workspace`, and the skill an agent works the issue through.
+- [`@afkd/jira`](@afkd/jira) — Jira Cloud issues as afkd triggers, and the comment, move and
+  attach calls a config makes on them through a `jira.Site`.
 - [`@afkd/telegram`](@afkd/telegram) — every kind of Bot API 10.5 `Update` a Telegram bot
   receives (a message, a callback query, a reaction, a poll answer, an inline query and the
   rest) as an afkd trigger, every Bot API type as a struct of Telegram's own name, the whole
@@ -50,7 +52,7 @@ suites on every push, and a red suite does not publish.
 Plugins here are published as per-plugin release tarballs and listed in afkd's
 plugin index, so a name is enough. A release is finished and holds only what the
 plugin runs, and each archive also carries the two licence texts, `LICENSE-MIT`
-and `LICENSE-APACHE`: the seven compiled plugins publish one archive per platform
+and `LICENSE-APACHE`: the eight compiled plugins publish one archive per platform
 (x86_64 and aarch64 Linux, a static binary each) beside their manifest and any
 skill, and web_top the relay, the page and its modules. afkd never builds a
 plugin, so no operator's host needs a toolchain. `tools/pack-release` is the one
