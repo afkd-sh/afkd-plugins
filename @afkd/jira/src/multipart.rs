@@ -1,6 +1,6 @@
 //! A `multipart/form-data` body (RFC 7578) holding one file, built by hand: the shape Jira
-//! takes an attachment in. ureq sends bytes, not forms, so a dependency would be more than
-//! the code. The boundary and the quoting are `@afkd/telegram`'s.
+//! takes an attachment in. ureq's own forms, its `multipart` feature, do not follow semver
+//! yet and pull in more crates. The boundary and the quoting are `@afkd/telegram`'s.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
