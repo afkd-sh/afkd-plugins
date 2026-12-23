@@ -1503,30 +1503,26 @@ fn a_429_on_a_write_is_retried_to_ok() {
     );
 }
 
-/// A 429 whose wait would end past the call's deadline is not waited for: the write is refused
-/// at once with Trello's last words, after the one request, and nothing is made.
+/// A 429 that names ten minutes, longer than the call lasts, is tried again after ten seconds
+/// and the card is made once.
 #[test]
-fn a_429_lasting_past_the_deadline_is_refused_at_once() {
+fn a_429_that_names_ten_minutes_is_tried_again_after_ten_seconds() {
     let b = board();
-    b.fake.throttle("create card", 1_000, Some(600_000));
+    b.fake.throttle("create card", 1, Some(600_000));
     let mut plugin = Plugin::spawn();
     let started = Instant::now();
     let reply = b.call(
         &mut plugin,
         "create_card",
-        json!({"board": BOARD, "list": "Backlog", "name": "never"}),
-    );
-    assert_eq!(
-        refusal(&reply),
-        "trello create card: board returned status 429: API_TOKEN_LIMIT_EXCEEDED"
+        json!({"board": BOARD, "list": "Backlog", "name": "late"}),
     );
     assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "no wait was taken: {:?}",
+        started.elapsed() >= Duration::from_secs(10),
+        "one wait of ten seconds: {:?}, {reply}",
         started.elapsed()
     );
-    assert_eq!(b.fake.requests_to("/1/cards"), 1);
-    assert_eq!(b.fake.cards_in("Backlog").len(), 2, "nothing was made");
+    assert_eq!(b.fake.requests_to("/1/cards"), 2);
+    assert_eq!(b.fake.cards_in("Backlog").len(), 3, "the card is made once");
     plugin.finish();
 }
 

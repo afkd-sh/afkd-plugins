@@ -853,8 +853,8 @@ sentence, which names the call.
 with a 429 is tried again, on every verb, and one answered with a 5xx on every verb but
 `POST`, which Trello may already have carried out. Each wait is the largest of the
 `x-rate-limit-*-interval-ms` headers the answer carries, or, when it carries none, one
-second, then two, doubling up to ten. A 429 is tried again until Trello lets the request
-through. A wait that would end past the call's deadline, 585 seconds, is not taken: the call
+second, then two, doubling, and never more than ten seconds. A 429 is tried again until
+Trello lets the request through. A wait that would end past the call's deadline, 585 seconds, is not taken: the call
 is refused with the last answer it got. The
 [writes](#writing-trello-through-a-trelloaccount) are retried as a read is, bar the `POST`.
 
@@ -1037,9 +1037,9 @@ it.
 **Retries.** A write is done now or refused; nothing is queued, so a write the plugin cannot
 finish is the config's to see and decide on. A request Trello answers with a 429 is tried
 again, on every verb, after the wait Trello's `x-rate-limit-*-interval-ms` headers name or, when
-they name none, one second, then two, doubling up to ten, for as long as the wait ends before
-the call's deadline, 585 seconds; past it the write is refused with the last answer Trello gave. A 5xx is
-tried again on a `PUT`, a `DELETE` and the reads that check what was written, and **never on a
+they name none, one second, then two, doubling, and never more than ten seconds, for as long as
+the wait ends before the call's deadline, 585 seconds; past it the write is refused with the
+last answer Trello gave. A 5xx is tried again on a `PUT`, a `DELETE` and the reads that check what was written, and **never on a
 `POST`**, which Trello may already have carried out: a 5xx on `create_card`, `create_comment`,
 `create_checklist`, `create_check_item`, `create_attachment`, `add_label` or `add_member` is
 refused at once, and none of them is ever sent twice.

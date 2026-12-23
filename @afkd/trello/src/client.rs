@@ -187,8 +187,8 @@ impl TrelloClient {
 
     /// This client, retrying: a 429 is tried again, and a 5xx on a read, a `PUT` and a
     /// `DELETE` but never a `POST`, each after the wait Trello's rate-limit headers name or
-    /// else one second doubling up to ten, while the wait ends before the call's deadline. Every
-    /// `trello.Account` client is made so.
+    /// else one second doubling, at most ten, while the wait ends before the call's deadline.
+    /// Every `trello.Account` client is made so.
     pub(crate) fn retrying(mut self) -> Self {
         self.http = self.http.retrying();
         self
@@ -3208,7 +3208,7 @@ mod tests {
     }
 
     /// A 429 that carries rate-limit headers is waited out as long as the largest of them
-    /// says, and then the read is sent again and answers.
+    /// says, up to ten seconds, and then the read is sent again and answers.
     #[test]
     fn a_429_with_rate_headers_waits_that_long_and_then_answers() {
         let stub = Stub::serve_seq(vec![
@@ -3236,6 +3236,35 @@ mod tests {
             );
             assert!(req.has_query("limit", "1000") && req.has_query("key", "KEY"));
         }
+    }
+
+    /// A 429 that names Trello's ten-minute database limit, longer than the call has left, is
+    /// tried again every ten seconds until it lets the request through.
+    #[test]
+    fn a_429_that_names_ten_minutes_is_tried_again_every_ten_seconds() {
+        let refusal = || {
+            status_reply(
+                429,
+                &[
+                    ("X-Rate-Limit-Db-Query-Time-Interval-Ms", "600000"),
+                    ("X-Rate-Limit-Db-Query-Time-Remaining", "2699980"),
+                    ("X-Rate-Limit-Api-Token-Interval-Ms", "10000"),
+                    ("X-Rate-Limit-Api-Token-Remaining", "0"),
+                ],
+            )
+        };
+        let stub = Stub::serve_seq(vec![
+            refusal(),
+            refusal(),
+            ok_json_close(r#"[{"id":"l1","name":"Bug"}]"#),
+        ]);
+        let (client, waits) = retrying_client(&stub);
+        client.set_call_deadline(Some(Instant::now() + crate::common::CALL_BUDGET));
+        let labels = client
+            .get_json("read labels", "/boards/BID/labels", &[])
+            .unwrap();
+        assert_eq!(labels[0]["name"], "Bug");
+        assert_eq!(*waits.lock().unwrap(), [Duration::from_secs(10); 2]);
     }
 
     /// A 429 with no rate-limit header waits one second, then two, and answers once it lets
