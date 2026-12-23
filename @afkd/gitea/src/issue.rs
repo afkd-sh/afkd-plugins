@@ -437,7 +437,8 @@ impl IssueUnits {
 
     /// The unit as it crosses the wire: the built-in's `unit_key` / `unit_thread` /
     /// `unit_env` ∪ `creds_env` / `scratch_layout`, with the claim-time comment ids as
-    /// `seen`, the claim identity as `self` and the issue's handle fields. The brief is
+    /// `seen`, left out when the claim read no comments, the claim identity as `self` and
+    /// the issue's handle fields. The brief is
     /// unframed — afkd frames `task/README.md` itself (ADR-0081) — with each link to a file in
     /// `fetched` written as its name, and the files linked only from a comment outside the
     /// brief listed at its end ([`brief_with_files`]); then each of those files, which afkd
