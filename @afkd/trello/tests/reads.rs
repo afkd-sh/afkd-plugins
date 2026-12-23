@@ -1295,26 +1295,23 @@ fn a_429_is_retried_to_ok_with_and_without_rate_headers() {
     );
 }
 
-/// A 429 whose wait would end past the call's deadline is not waited for: the read is refused
-/// at once, with the 429 it last got, after the one request.
+/// A 429 that names ten minutes, longer than the call lasts, is tried again after ten seconds
+/// and the read answers.
 #[test]
-fn a_429_lasting_past_the_deadline_is_refused_at_once() {
+fn a_429_that_names_ten_minutes_is_tried_again_after_ten_seconds() {
     let b = rich();
-    b.fake.throttle("lists", 1_000, Some(600_000));
+    b.fake.throttle("lists", 1, Some(600_000));
     let mut plugin = Plugin::spawn();
     let started = Instant::now();
     let reply = plugin.read("lists", b.args(json!({})));
-    assert_eq!(
-        refusal(&reply),
-        "trello read lists: board returned status 429"
-    );
+    assert!(!handles(&reply).is_empty(), "{}", plugin.stderr());
     assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "no wait was taken: {:?}",
+        started.elapsed() >= Duration::from_secs(10),
+        "one wait of ten seconds: {:?}",
         started.elapsed()
     );
     let board = b.fake.board_id(BOARD);
-    assert_eq!(b.fake.requests_to(&format!("/1/boards/{board}/lists")), 1);
+    assert_eq!(b.fake.requests_to(&format!("/1/boards/{board}/lists")), 2);
     plugin.finish();
 }
 

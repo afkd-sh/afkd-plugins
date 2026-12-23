@@ -22,9 +22,10 @@
 //! A client is **retrying** when the caller asks ([`HttpClient::retrying`]): a read or a write
 //! through a `trello.Account` is done or refused, so a 429 is tried again — on every verb — and a 5xx
 //! on every verb but `POST`, which Trello may already have carried out. Each wait is what
-//! Trello's `x-rate-limit-*-interval-ms` headers say, or else one second doubling up to ten,
-//! a 429 is tried again until it lets the request through, and a wait that would pass the
-//! call's deadline is not taken: the call is refused with the answer it last got. A request is therefore a *description* ([`BoardRequest`]) built anew for every
+//! Trello's `x-rate-limit-*-interval-ms` headers say, or else one second doubling, and never
+//! over ten seconds. A 429 is tried again until it lets the request through, and a wait that
+//! would pass the call's deadline is not taken: the call is refused with the answer it last
+//! got. A request is therefore a *description* ([`BoardRequest`]) built anew for every
 //! attempt, and every status is read here, never turned into an error by `ureq`.
 
 use std::marker::PhantomData;
@@ -46,8 +47,8 @@ pub(crate) const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// The wait before the first retry of an answer that names none, doubling after each one.
 pub(crate) const RETRY_FIRST: Duration = Duration::from_secs(1);
 
-/// The longest a doubling wait grows: Trello's rate-limit window, so a 429 that names no wait
-/// is tried again once a window has passed rather than ever later.
+/// The longest one wait is, whether the answer names it or it is doubled: the window of
+/// Trello's key and token limits, so a 429 is tried again once a window has passed.
 pub(crate) const RETRY_CAP: Duration = Duration::from_secs(10);
 
 /// The most times one request is tried again on a 5xx. A 429 is not counted: it is tried
@@ -242,7 +243,9 @@ fn retryable(verb: Verb, status: u16) -> bool {
 }
 
 /// What Trello's rate-limit headers ask a client to wait: the largest of its
-/// `x-rate-limit-*-interval-ms` values, or `None` when it names none.
+/// `x-rate-limit-*-interval-ms` values, or `None` when it names none. Never more than
+/// [`RETRY_CAP`]: a 429 names limits that are not used up too, such as the database's ten
+/// minutes, which is longer than a call lasts.
 fn rate_wait(headers: &ureq::http::HeaderMap) -> Option<Duration> {
     headers
         .iter()
@@ -252,7 +255,7 @@ fn rate_wait(headers: &ureq::http::HeaderMap) -> Option<Duration> {
         })
         .filter_map(|(_, value)| value.to_str().ok()?.trim().parse::<u64>().ok())
         .max()
-        .map(Duration::from_millis)
+        .map(|ms| Duration::from_millis(ms).min(RETRY_CAP))
 }
 
 /// Whether `status` is one `ureq` would have made an error of.
@@ -341,7 +344,7 @@ impl<E: HttpError> HttpClient<E> {
 
     /// This client, retrying: a 429 is tried again on every verb, and a 5xx on every verb
     /// but `POST`, each after the wait Trello's rate-limit headers name or else one second
-    /// doubling up to [`RETRY_CAP`], for as long as the wait ends before the call's deadline.
+    /// doubling, at most [`RETRY_CAP`], while the wait ends before the call's deadline.
     pub(crate) fn retrying(mut self) -> Self {
         self.retrying = true;
         self.retrying_server_errors = true;
@@ -457,7 +460,7 @@ impl<E: HttpError> HttpClient<E> {
     /// status, with its headers and its body unread — or a transport failure.
     ///
     /// A retrying client ([`Self::retrying`]) sends it again when the answer says to, after
-    /// the wait the answer names or else [`RETRY_FIRST`] doubling up to [`RETRY_CAP`], until
+    /// the wait the answer names or else [`RETRY_FIRST`] doubling, at most [`RETRY_CAP`], until
     /// the answer is one that stands, the wait would end past the call's deadline, or, on a
     /// 5xx, [`RETRY_MAX`] retries are spent: then the answer last got is returned, for the
     /// caller to refuse the call with. A 429 is tried again until it lets the request
@@ -707,10 +710,10 @@ mod tests {
     }
 
     /// The wait a 429 asks is the largest of its `x-rate-limit-*-interval-ms` headers,
-    /// whatever their case; other rate-limit headers and values that are no number name
-    /// none.
+    /// whatever their case, and never over [`RETRY_CAP`]; other rate-limit headers and
+    /// values that are no number name none.
     #[test]
-    fn the_wait_is_the_largest_rate_limit_interval() {
+    fn the_wait_is_the_largest_rate_limit_interval_up_to_the_cap() {
         let headers = |pairs: &[(&str, &str)]| {
             let mut map = ureq::http::HeaderMap::new();
             for (name, value) in pairs {
@@ -733,6 +736,13 @@ mod tests {
         assert_eq!(
             rate_wait(&headers(&[("x-rate-limit-api-token-interval-ms", " 250 ")])),
             Some(Duration::from_millis(250))
+        );
+        assert_eq!(
+            rate_wait(&headers(&[
+                ("x-rate-limit-db-query-time-interval-ms", "600000"),
+                ("x-rate-limit-api-token-interval-ms", "10000"),
+            ])),
+            Some(RETRY_CAP)
         );
         assert_eq!(
             rate_wait(&headers(&[

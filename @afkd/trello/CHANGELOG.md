@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.24.1
+
+- A 429 is tried again after ten seconds at most, whatever wait Trello's headers name. Some
+  429s name the database's ten-minute limit beside the token's ten seconds, even with nearly
+  all of the first left. The plugin took the longest, which is more than a call's 585 seconds,
+  and refused the call at once. A claim refused so could leave its comment on the card, which
+  kept every service off the card for an hour.
+
 ## 0.24.0
 
 - `trello.create_card` and `trello.update_card` take a named `after`, a card's id or short

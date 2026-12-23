@@ -1,5 +1,5 @@
 name = "@afkd/trello"
-version = "0.24.0"
+version = "0.24.1"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -476,8 +476,8 @@ claims = true
 # The reads. Each takes a `trello.Account` first and reaches Trello only through it, so a read
 # answers alike from any service's slots, and reads no service's settings. A read is done now
 # or refused, never queued: a 429 is tried again within the call's deadline, after the wait
-# Trello's rate-limit headers name or else one second doubling, and a 5xx too, since a read
-# repeats harmlessly. A reply is at most 8 MiB; a larger one is refused, naming the `limit`
+# Trello's rate-limit headers name or else one second doubling, at most ten, and a 5xx too,
+# since a read repeats harmlessly. A reply is at most 8 MiB; a larger one is refused, naming the `limit`
 # to lower where there is one.
 
 # One card, by its short link or its Trello id: the same handle `cards` hands back for it, `==`
@@ -750,7 +750,7 @@ returns = "list[Member]"
 # what it made or changed, read back the way the reads read it, so its handle is `==` to the one
 # a read hands back; the four deletes give nothing. A write is done now or refused, never queued:
 # a 429 is tried again within the call's deadline, after the wait Trello's rate-limit headers
-# name or else one second doubling, and a 5xx too, except on a POST, which Trello may already
+# name or else one second doubling, at most ten, and a 5xx too, except on a POST, which Trello may already
 # have carried out, so nothing is made twice. A name is matched exactly: a list, label or member
 # the board has none of is refused naming the ones there are, and a name several share is
 # refused listing their ids. A description or a body past Trello's 16 384 characters is refused
