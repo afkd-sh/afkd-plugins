@@ -1065,7 +1065,7 @@ fn the_verbs_accept_the_shipped_manifest() {
     assert!(
         report.contains(&manifest.display().to_string())
             && report.contains("declares plugin protocol 99")
-            && report.contains("requires manifest v2 (proto = 2)"),
+            && report.contains("this afkd speaks plugin protocol 2"),
         "…naming the manifest and both versions: {report}"
     );
 }

@@ -262,7 +262,6 @@ fn a_won_race_hands_over_the_built_ins_unit() {
                 "labels": ["afkd::ready", "優先::high"],
             },
             "thread": "acme/sub.group/widgets#7",
-            "seen": [],
             "self": ME,
             "env": {
                 "GITLAB_BASE_URL": fake.base_url(),
