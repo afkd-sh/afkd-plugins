@@ -477,7 +477,7 @@ impl<K: Units> Service for Armed<K> {
                 unit.thread()
             ));
         };
-        let reported = wire.seen.iter().cloned().collect();
+        let reported = wire.seen.into_iter().flatten().collect();
         self.live.insert(wire.key, LiveUnit { unit, reported });
         Answer::Reply(line)
     }
@@ -1008,8 +1008,9 @@ mod tests {
         assert_eq!(reply["comments"][0]["id"], "45");
     }
 
-    /// The issue claim reads no comments, so `seen` is empty and the first read hands
-    /// afkd the whole thread — the baseline its watch records rather than delivers.
+    /// The issue claim reads no comments, so `seen` is left out — `[]` would tell afkd the
+    /// thread was read and empty — and the first read hands afkd the whole thread, the
+    /// baseline its watch records rather than delivers.
     #[test]
     fn an_unseeded_first_read_returns_the_whole_baseline() {
         let mut f = Fixture::armed(settings());
@@ -1017,7 +1018,7 @@ mod tests {
         f.mock
             .add_comment_body(7, 41, "álvaro", "the original ask", 100);
         let unit = f.poll()["unit"].clone();
-        assert_eq!(unit["seen"], json!([]));
+        assert_eq!(unit.get("seen"), None);
         let reply = f.call(json!({"call": "comments", "key": unit["key"]}));
         assert_eq!(reply["comments"][0]["id"], "41");
     }

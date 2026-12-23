@@ -198,7 +198,7 @@ impl IssueUnits {
 
     /// The unit as it crosses the wire: the built-in's `unit_key` / `unit_thread` /
     /// `unit_env` ∪ `creds_env` / `scratch_layout`, with the claim identity's login as
-    /// `self` and the issue's handle fields. `seen` is empty: the issue claim reads no
+    /// `self` and the issue's handle fields. `seen` is left out: the issue claim reads no
     /// comments, so afkd's watch takes its own baseline on its first read. The brief is
     /// unframed — afkd frames `task/README.md` itself — with each link to a file in
     /// `fetched` written as its name, and the files linked only from the comments, which the
@@ -219,7 +219,7 @@ impl IssueUnits {
                 labels: unit.labels.clone(),
             }),
             thread: unit.thread(),
-            seen: Vec::new(),
+            seen: None,
             me: unit.claimed_as.clone(),
             env,
             files: [
@@ -818,7 +818,7 @@ mod tests {
         assert_eq!(wire.id, "4");
         assert_eq!(wire.key, "acme/widgets#4#1000001");
         assert_eq!(wire.thread, "acme/widgets#4");
-        assert!(wire.seen.is_empty());
+        assert_eq!(wire.seen, None);
         assert_eq!(wire.me, "björn-öst[bot]");
         // `unit_env` ∪ `creds_env`: exactly the four names the skill's scripts read, the
         // host as written.

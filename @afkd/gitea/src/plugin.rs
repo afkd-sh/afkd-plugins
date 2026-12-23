@@ -490,10 +490,10 @@ impl<K: Units> Service for Armed<K> {
                 "{} cannot be handed to afkd: even with its brief cut away, the unit is over \
                  afkd's 64 KiB plugin line ({} comment ids in `seen`)",
                 unit.thread(),
-                wire.seen.len()
+                wire.seen.as_ref().map_or(0, Vec::len)
             ));
         };
-        let reported = wire.seen.iter().cloned().collect();
+        let reported = wire.seen.into_iter().flatten().collect();
         self.live.insert(wire.key, LiveUnit { unit, reported });
         Answer::Reply(line)
     }
@@ -1039,7 +1039,8 @@ mod tests {
         assert_eq!(ids, ["45"]);
     }
 
-    /// With nothing seeded — the claim read no comments — the first read hands afkd the
+    /// With nothing seeded — the claim read no comments, so `seen` is left out, since `[]`
+    /// would tell afkd the thread was read and empty — the first read hands afkd the
     /// whole thread, the baseline its watch records rather than delivers. With
     /// `discuss_with`, the claim-time ids are the unit's `seen` and never come back.
     #[test]
@@ -1050,7 +1051,7 @@ mod tests {
         f.mock
             .add_comment_body(7, 41, "álvaro", "the original ask", 100);
         let unit = f.poll()["unit"].clone();
-        assert_eq!(unit["seen"], json!([]));
+        assert_eq!(unit.get("seen"), None);
         let reply = f.call(json!({"call": "comments", "key": unit["key"]}));
         assert_eq!(reply["comments"][0]["id"], "41");
 

@@ -196,9 +196,9 @@ fn hello_refuses_what_it_cannot_arm_with() {
 // --- poll ---
 
 /// The won race hands over exactly the unit the built-in would have run: its journal key
-/// and session thread, the claim-time comment ids, its identity, the four env names the
-/// skill reads, and the scratch layout with the brief unframed — with every field the
-/// manifest's `Issue` declares, its labels by name as the poll read them. The forge then
+/// and session thread, no `seen`, its identity, the four env names the skill reads, and
+/// the scratch layout with the brief unframed — with every field the manifest's `Issue`
+/// declares, its labels by name as the poll read them. The forge then
 /// holds the claim — the marker and the gate, and nothing a hook does — until
 /// `on_claim`'s calls land.
 #[test]
@@ -222,7 +222,6 @@ fn a_won_race_hands_over_the_built_ins_unit() {
                 "labels": ["afkd/ready", "優先/high"],
             },
             "thread": "acme/widgets#7",
-            "seen": [],
             "self": ME,
             "env": {
                 "GITEA_BASE_URL": fake.base_url(),

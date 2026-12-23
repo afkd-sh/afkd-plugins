@@ -39,8 +39,8 @@ use crate::http::{Http, Reply, DEFAULT_CONNECT_TIMEOUT, DEFAULT_READ_TIMEOUT};
 use crate::rfc3339::parse_rfc3339_millis;
 use crate::settings::MemberRef;
 use crate::tracker::{
-    Blocker, Child, Comment, Issue, IssueDetail, LinearError, Organization, Page, Priority,
-    Related, State, StateType, Team, Tracker,
+    Automation, AutomationEvent, Blocker, Child, Comment, Issue, IssueDetail, LinearError,
+    Organization, Page, Priority, Related, State, StateType, Team, Tracker,
 };
 use crate::wire::{CommentFields, CycleFields, LabelFields, ProjectFields, TeamFields, UserFields};
 
@@ -145,6 +145,11 @@ pub(crate) fn team_by_key_vars(key: &str) -> Value {
 /// `States`: the team's workflow states.
 pub(crate) fn states_vars(team_id: &str) -> Value {
     json!({ "teamId": team_id })
+}
+
+/// `TeamAutomations`: one page of the team's pull request automations, from `after`.
+pub(crate) fn team_automations_vars(team_id: &str, after: Option<&str>) -> Value {
+    json!({ "teamId": team_id, "after": after })
 }
 
 /// `Issues`: one page of a state's issues the `IssueFilter` `gate` keeps, in the team's
@@ -1099,6 +1104,22 @@ impl Tracker for LinearClient {
         )
     }
 
+    fn automations(&self, team_id: &str) -> Result<Vec<Automation>, LinearError> {
+        let stage = "read automations";
+        let mut automations = Vec::new();
+        let mut after: Option<String> = None;
+        loop {
+            let vars = team_automations_vars(team_id, after.as_deref());
+            let data = self.post_graphql(stage, "TeamAutomations", vars)?;
+            let page = parse_automations(stage, &data)?;
+            automations.extend(page.items);
+            match page.next {
+                Some(next) => after = Some(next),
+                None => return Ok(automations),
+            }
+        }
+    }
+
     fn issues_in_state(
         &self,
         team_id: &str,
@@ -1501,6 +1522,38 @@ fn parse_state(stage: &'static str, s: &Value) -> Result<State, LinearError> {
             reason: format!("a workflow state of a type Linear does not document: {kind:?}"),
         })?,
         position: s.get("position").and_then(Value::as_f64).unwrap_or(0.0),
+    })
+}
+
+/// One page of a `TeamAutomations` reply: the draft, PR open, review and ready-for-merge
+/// rules that move issues to a state. A rule with no state moves nothing and is dropped.
+///
+/// Every `merge` rule is dropped too, so the log names no merge rule, by decision. That does
+/// not make merge rules harmless: one into a state the service picks from or moves issues to
+/// races afkd like the others, and the README tells the operator to check those in Linear.
+pub(crate) fn parse_automations(
+    stage: &'static str,
+    data: &Value,
+) -> Result<Page<Automation>, LinearError> {
+    let connection = &data["team"]["gitAutomationStates"];
+    let mut items = Vec::new();
+    for rule in nodes(stage, connection)? {
+        let Some(event) = AutomationEvent::from_linear(&str_at(stage, rule, "event")?) else {
+            continue;
+        };
+        if rule["state"].is_null() {
+            continue;
+        }
+        items.push(Automation {
+            id: str_at(stage, rule, "id")?,
+            event,
+            state: str_at(stage, &rule["state"], "name")?,
+            branch: opt_str_at(&rule["targetBranch"], "branchPattern"),
+        });
+    }
+    Ok(Page {
+        items,
+        next: next_cursor(connection),
     })
 }
 
@@ -1989,6 +2042,7 @@ mod tests {
         "Viewer",
         "TeamByKey",
         "States",
+        "TeamAutomations",
         "Issues",
         "IssueRelations",
         "IssueDescription",
@@ -2107,6 +2161,8 @@ mod tests {
             ("TeamByKey", team_by_key_vars("ENG")),
             ("TeamByKey", team_by_key_vars("ÅÄÖ")),
             ("States", states_vars(team)),
+            ("TeamAutomations", team_automations_vars(team, None)),
+            ("TeamAutomations", team_automations_vars(team, cursor)),
             (
                 "Issues",
                 issues_in_state_vars(team, state, &json!({}), None),
@@ -2516,6 +2572,95 @@ mod tests {
         let last =
             json!({"issues": {"nodes": [], "pageInfo": {"hasNextPage": false, "endCursor": null}}});
         assert_eq!(parse_issue_page("read issues", &last).unwrap().next, None);
+    }
+
+    /// A `TeamAutomations` reply of the rules `nodes`, its next page after `next`.
+    fn automations_reply(nodes: Value, next: Option<&str>) -> Value {
+        json!({"team": {"gitAutomationStates": {
+            "nodes": nodes,
+            "pageInfo": {"hasNextPage": next.is_some(), "endCursor": next},
+        }}})
+    }
+
+    /// The rule node `id` firing on `event` into the state named `state`, on every branch.
+    fn rule(id: &str, event: &str, state: Option<&str>) -> Value {
+        json!({"id": id, "event": event, "state": state.map(|name| json!({"name": name})),
+               "targetBranch": null})
+    }
+
+    /// Each pull request event reads as its own, with its state's name and its branch when it
+    /// is for some only; a rule with no state and every merge rule, into a done state or not,
+    /// are dropped.
+    #[test]
+    fn automations_read_each_event_but_merge_and_only_rules_that_move() {
+        let mut branched = rule("r5", "start", Some("In Review 👀"));
+        branched["targetBranch"] = json!({"branchPattern": "release/.*"});
+        let data = automations_reply(
+            json!([
+                rule("r1", "draft", Some("In Progress")),
+                rule("r2", "start", Some("In Progress")),
+                rule("r3", "review", Some("In Review")),
+                rule("r4", "mergeable", Some("Ready")),
+                branched,
+                rule("r6", "start", None),
+                rule("r7", "merge", Some("Done")),
+                rule("r8", "merge", Some("Todo")),
+            ]),
+            None,
+        );
+        let page = parse_automations("read automations", &data).unwrap();
+        let read = |id: &str, event, state: &str, branch: Option<&str>| Automation {
+            id: id.into(),
+            event,
+            state: state.into(),
+            branch: branch.map(str::to_string),
+        };
+        assert_eq!(
+            page.items,
+            [
+                read("r1", AutomationEvent::Draft, "In Progress", None),
+                read("r2", AutomationEvent::PrOpen, "In Progress", None),
+                read("r3", AutomationEvent::Review, "In Review", None),
+                read("r4", AutomationEvent::ReadyForMerge, "Ready", None),
+                read(
+                    "r5",
+                    AutomationEvent::PrOpen,
+                    "In Review 👀",
+                    Some("release/.*")
+                ),
+            ]
+        );
+        assert_eq!(page.next, None);
+    }
+
+    /// The rules are read to their last page, each page asked for by the cursor before it.
+    #[test]
+    fn automations_are_read_to_the_last_page() {
+        let page = |id: &str, next| {
+            let data = automations_reply(json!([rule(id, "start", Some("In Progress"))]), next);
+            http(200, "", &json!({ "data": data }).to_string())
+        };
+        let stub = Stub::serve(vec![page("r1", Some("c1")), page("r2", None)]);
+        let client = stub.client(AuthConfig::ApiKey("lin_api_7f3a".into()));
+        let ids: Vec<String> = client
+            .automations("team-eng")
+            .unwrap()
+            .into_iter()
+            .map(|rule| rule.id)
+            .collect();
+        assert_eq!(ids, ["r1", "r2"]);
+        let asked: Vec<Value> = stub
+            .captured(2)
+            .iter()
+            .map(|seen| seen.json()["variables"].clone())
+            .collect();
+        assert_eq!(
+            asked,
+            [
+                json!({"teamId": "team-eng", "after": null}),
+                json!({"teamId": "team-eng", "after": "c1"}),
+            ]
+        );
     }
 
     /// A comment's author is its user, else its bot actor, else its external user, else

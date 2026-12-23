@@ -54,7 +54,7 @@ use crate::file::{files_linked_by, relink, task_file_name};
 use crate::reads::issue_filter;
 use crate::settings::{DiscussWith, IntakeConfig};
 use crate::tracker::{
-    state_named, Child, Comment, Issue, LinearError, Organization, State, Team, Tracker,
+    state_named, Automation, Child, Comment, Issue, LinearError, Organization, State, Team, Tracker,
 };
 use crate::wire::{Facts, IssueFields, UnitOutcome, WireFile, WireUnit};
 use crate::{PARK_FILE, TASK_DIR, TASK_FILE};
@@ -331,6 +331,16 @@ pub(crate) struct Identity {
     pub(crate) roster: Vec<String>,
 }
 
+/// What the check of the teams' pull request automations remembers for as long as the
+/// service is armed.
+#[derive(Default)]
+struct AutomationCheck {
+    /// Each state the service has been seen to drive, as its team's key and its name.
+    driven: HashSet<(String, String)>,
+    /// The ids of the rules already logged.
+    logged: HashSet<String>,
+}
+
 /// The `issue` kind's vendor half: the tracker seam, the intake gates, the comment-lock
 /// claim and the brief.
 pub(crate) struct LinearUnits {
@@ -369,6 +379,8 @@ pub(crate) struct LinearUnits {
     /// Finishes this process could not deliver, drained by
     /// [`release_stale`](Self::release_stale).
     pending: Mutex<Vec<PendingFinish>>,
+    /// The states whose pull request automations have been checked, and the rules logged.
+    automations: Mutex<AutomationCheck>,
     /// The current call's deadline, `None` between calls: the poll's scan reads it for its
     /// claim reserve.
     call_deadline: Mutex<Option<Instant>>,
@@ -395,6 +407,7 @@ impl LinearUnits {
             roster: id.roster,
             park_cursor: Mutex::new(0),
             pending: Mutex::new(Vec::new()),
+            automations: Mutex::new(AutomationCheck::default()),
             call_deadline: Mutex::new(None),
         }
     }
@@ -441,6 +454,82 @@ impl LinearUnits {
         let organization = self.tracker.organization()?;
         *slot = Some(organization.clone());
         Ok(organization)
+    }
+
+    /// Log the pull request automations that move issues into a `claim_from` state of a
+    /// configured team ([`Self::check_automations`]). It asks for no team: until a poll has
+    /// resolved them all, it says nothing and is still to be done.
+    pub(crate) fn check_claim_from(&self, diag: &dyn Diag) {
+        let teams: Option<Vec<Team>> = {
+            let ids = lock(&self.team_ids);
+            self.team_keys
+                .iter()
+                .map(|key| {
+                    Some(Team {
+                        id: ids.get(key)?.clone(),
+                        key: key.clone(),
+                    })
+                })
+                .collect()
+        };
+        for team in teams.iter().flatten() {
+            self.check_automations(team, &self.claim_from, diag);
+        }
+    }
+
+    /// Log the pull request automations that move issues into the state named `state`, which
+    /// a slot just moved an issue of the team keyed `team_key` to, in the workspace whose
+    /// uuid is `organization_id`. A team the service does not claim from, or one of another
+    /// workspace, is none of its own, and is not checked.
+    pub(crate) fn check_moved_to(
+        &self,
+        organization_id: &str,
+        team_key: &str,
+        state: &str,
+        diag: &dyn Diag,
+    ) {
+        if !self.team_keys.iter().any(|key| key == team_key) {
+            return;
+        }
+        let team = self.resolve_organization().and_then(|organization| {
+            if organization.id != organization_id {
+                return Ok(None);
+            }
+            Ok(self.teams()?.into_iter().find(|team| team.key == team_key))
+        });
+        match team {
+            Ok(Some(team)) => self.check_automations(&team, &[state.to_string()], diag),
+            Ok(None) => {}
+            Err(e) => diag.err(&unread_automations_line(team_key, &e)),
+        }
+    }
+
+    /// Count `states` of `team` among those the service drives and, when one of them is new,
+    /// read the team's pull request automations and log each one into a driven state that
+    /// has not been logged yet. A read that fails is logged, and is not tried again for
+    /// these states.
+    fn check_automations(&self, team: &Team, states: &[String], diag: &dyn Diag) {
+        let mut check = lock(&self.automations);
+        let mut new = false;
+        for state in states {
+            new |= check.driven.insert((team.key.clone(), state.clone()));
+        }
+        if !new {
+            return;
+        }
+        let automations = match self.tracker.automations(&team.id) {
+            Ok(automations) => automations,
+            Err(e) => {
+                diag.err(&unread_automations_line(&team.key, &e));
+                return;
+            }
+        };
+        for automation in automations {
+            let into = (team.key.clone(), automation.state.clone());
+            if check.driven.contains(&into) && check.logged.insert(automation.id.clone()) {
+                diag.err(&automation_line(&team.key, &automation));
+            }
+        }
     }
 
     /// The configured teams, in the order written, each id resolved from its key once and
@@ -1499,6 +1588,28 @@ fn lost_line(issue: &Issue, what: &str, e: &LinearError) -> String {
     }
 }
 
+/// The warning for `automation`, a rule of the team keyed `team_key` that moves issues into
+/// a state the service drives.
+fn automation_line(team_key: &str, automation: &Automation) -> String {
+    let branch = automation
+        .branch
+        .as_ref()
+        .map(|pattern| format!(" for pull requests into \"{pattern}\""))
+        .unwrap_or_default();
+    format!(
+        "team {team_key}: the \"{}\" pull request automation moves issues to \"{}\"{branch}, \
+         which races afkd; set it to no action in Linear under Team settings > Issues > Rules \
+         > Pull request and commit automations",
+        automation.event.name(),
+        automation.state
+    )
+}
+
+/// The line for a team whose pull request automations could not be read, failing with `e`.
+fn unread_automations_line(team_key: &str, e: &LinearError) -> String {
+    format!("cannot check the pull request automations of team {team_key} — {e}")
+}
+
 /// The success line for a won claim.
 fn claimed_line(issue: &Issue) -> String {
     format!("{ACTION_TAG} claimed {}", issue_words(issue))
@@ -1808,8 +1919,8 @@ mod tests {
     use crate::common::{CaptureDiag, FakeClock, TempDir};
     use crate::settings::intake_config;
     use crate::tracker::{
-        Action, Blocker, Child, MockTracker, Priority, Related, StateType, FILED_AT, MOCK_UPLOADS,
-        SELF_ID, TEAM_ID,
+        Action, AutomationEvent, Blocker, Child, MockTracker, Priority, Related, StateType,
+        FILED_AT, MOCK_UPLOADS, SELF_ID, TEAM_ID,
     };
     use crate::wire::FileSource;
     use serde_json::json;
@@ -2248,6 +2359,116 @@ mod tests {
             assert!(with(&["completed", open]), "{open} beside a done one");
         }
         assert!(!with(&["completed", "canceled", "duplicate"]));
+    }
+
+    // --- the pull request automations ---
+
+    /// The warning for the `event` rule into `state`, with `branch` as the line words it.
+    fn warning(event: &str, state: &str, branch: &str) -> String {
+        format!(
+            "team ENG: the \"{event}\" pull request automation moves issues to \
+             \"{state}\"{branch}, which races afkd; set it to no action in Linear under Team \
+             settings > Issues > Rules > Pull request and commit automations"
+        )
+    }
+
+    /// How often the rules were read.
+    fn rule_reads(f: &Fx) -> usize {
+        f.tracker
+            .calls()
+            .iter()
+            .filter(|c| **c == "read automations")
+            .count()
+    }
+
+    /// A rule into a state the service drives is one line, however often it polls and moves:
+    /// a `claim_from` one at the first check, another at the first move to its state, its
+    /// branch named. A rule into a state it does not drive says nothing.
+    #[test]
+    fn a_rule_into_a_driven_state_is_logged_once() {
+        let f = fx(json!({}));
+        f.tracker
+            .seed_automation("r1", AutomationEvent::Draft, "Todo", None);
+        f.tracker
+            .seed_automation("r2", AutomationEvent::PrOpen, "In Progress", None);
+        f.tracker.seed_automation(
+            "r3",
+            AutomationEvent::Review,
+            "In Review",
+            Some("release/.*"),
+        );
+        f.tracker
+            .seed_automation("r4", AutomationEvent::ReadyForMerge, "Done", None);
+        for _ in 0..2 {
+            f.poll();
+            f.units.check_claim_from(&f.diag);
+        }
+        let mut expected = vec![warning("draft", "Todo", "")];
+        assert_eq!(f.diag.errs(), expected);
+        assert_eq!(rule_reads(&f), 1);
+
+        for state in ["In Progress", "In Review", "In Progress", "Todo"] {
+            f.units.check_moved_to("mock-org", "ENG", state, &f.diag);
+        }
+        expected.push(warning("PR open", "In Progress", ""));
+        expected.push(warning(
+            "review",
+            "In Review",
+            " for pull requests into \"release/.*\"",
+        ));
+        assert_eq!(f.diag.errs(), expected);
+        assert_eq!(rule_reads(&f), 3, "once for each state new to it");
+    }
+
+    /// Until a poll has resolved the teams, the `claim_from` check asks nothing and says
+    /// nothing, and is done at the next one that can.
+    #[test]
+    fn claim_from_is_checked_once_the_teams_are_resolved() {
+        let f = fx(json!({}));
+        f.tracker
+            .seed_automation("r1", AutomationEvent::PrOpen, "Todo", None);
+        f.units.check_claim_from(&f.diag);
+        assert!(f.tracker.calls().is_empty(), "{:?}", f.tracker.calls());
+        assert!(f.diag.errs().is_empty(), "{:?}", f.diag.errs());
+        f.poll();
+        f.units.check_claim_from(&f.diag);
+        assert_eq!(f.diag.errs(), [warning("PR open", "Todo", "")]);
+    }
+
+    /// A move in a team the service does not claim from, or in another workspace, is not
+    /// checked.
+    #[test]
+    fn a_move_elsewhere_is_not_checked() {
+        let f = fx(json!({}));
+        f.tracker
+            .seed_automation("r1", AutomationEvent::PrOpen, "In Progress", None);
+        f.units
+            .check_moved_to("mock-org", "OPS", "In Progress", &f.diag);
+        f.units
+            .check_moved_to("other-org", "ENG", "In Progress", &f.diag);
+        assert_eq!(rule_reads(&f), 0);
+        assert!(f.diag.errs().is_empty(), "{:?}", f.diag.errs());
+    }
+
+    /// A read of the rules that fails is one line naming the team, at a poll and at a move.
+    #[test]
+    fn a_failed_read_of_the_rules_is_logged() {
+        let f = fx(json!({}));
+        f.tracker.fail(
+            "read automations",
+            LinearError::Status {
+                stage: "read automations",
+                status: 500,
+                retry_after: None,
+            },
+        );
+        f.poll();
+        f.units.check_claim_from(&f.diag);
+        f.units
+            .check_moved_to("mock-org", "ENG", "In Progress", &f.diag);
+        let line = "cannot check the pull request automations of team ENG — linear read \
+                    automations: Linear returned status 500";
+        assert_eq!(f.diag.errs(), [line, line]);
     }
 
     // --- the scan and the claim ---

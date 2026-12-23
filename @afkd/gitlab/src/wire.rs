@@ -83,7 +83,10 @@ pub(crate) struct WireUnit {
     /// The claimed item's handle fields, every one the manifest declares for its kind.
     pub(crate) fields: Fields,
     pub(crate) thread: String,
-    pub(crate) seen: Vec<String>,
+    /// The claim-time note ids, left out when the claim read none, so afkd's watch takes
+    /// its own baseline on its first read; `[]` says it read the thread and found it empty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) seen: Option<Vec<String>>,
     #[serde(rename = "self")]
     pub(crate) me: String,
     pub(crate) env: BTreeMap<String, String>,
@@ -280,7 +283,7 @@ mod tests {
                 labels: vec!["afkd::ready".into(), "優先::high".into()],
             }),
             thread: "acme/sub.group/widgets#7".into(),
-            seen: vec!["41".into(), "42".into()],
+            seen: Some(vec!["41".into(), "42".into()]),
             me: "björn-öst[bot]".into(),
             env: BTreeMap::from([("GITLAB_ISSUE_NUMBER".to_string(), "7".to_string())]),
             files: vec![

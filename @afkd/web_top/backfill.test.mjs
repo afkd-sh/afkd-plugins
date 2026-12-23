@@ -665,37 +665,38 @@ test("a busy service's served tail arms the seam on the whole tail", { skip: SKI
 // --- every node kind afkd reads, read off disk ----------------------------------------
 
 /**
- * `tracefile::kind_from_str` read out of the Rust: its `"wire" => NodeKind::Arm` pairs in the
- * order the match spells them, and the arm its `_` fallback degrades an unknown kind to.
+ * How afkd reads a recorded kind, out of the Rust: the `"wire" => Ok(Self::Arm)` pairs of the
+ * engine's `FromStr for NodeKind`, and the kind `tracefile.rs` degrades an unknown name to.
  */
-function kindFromStr() {
-  const rust = afkdSource("crates", "wire", "src", "tracefile.rs");
-  const from = rust.indexOf("fn kind_from_str");
-  const body = rust.slice(rust.indexOf("{", from), rust.indexOf("\n}", from));
-  const pairs = [...body.matchAll(/"(\w+)" => NodeKind::(\w+)/g)].map(([, wire, arm]) => [wire, arm]);
-  const fallback = body.match(/_ => NodeKind::(\w+)/)?.[1];
+function recordedKinds() {
+  const engine = afkdSource("crates", "engine", "src", "trace.rs");
+  const from = engine.indexOf("impl std::str::FromStr for NodeKind");
+  const body = engine.slice(engine.indexOf("{", from), engine.indexOf("\n}", from));
+  const pairs = [...body.matchAll(/"(\w+)" => Ok\(Self::(\w+)\)/g)].map(([, wire, arm]) => [wire, arm]);
+  const tracefile = afkdSource("crates", "wire", "src", "tracefile.rs");
+  const fallback = tracefile.match(/kind\.parse\(\)\.unwrap_or\(NodeKind::(\w+)\)/)?.[1];
   return { pairs, fallback };
 }
 
-test("the relay reads every node kind afkd's kind_from_str reads", { skip: NO_AFKD_SRC || SKIP_PYTHON }, () => {
+test("the relay reads every node kind afkd reads off disk", { skip: NO_AFKD_SRC || SKIP_PYTHON }, () => {
   // The relay maps a recorded `kind` through `NODE_KINDS` and degrades any other to
   // `UNKNOWN_KIND`, as the Rust degrades it to `Cmd`. A kind the Rust reads and the relay does
   // not would replay off disk as `cmd` and draw the gear, while the live wire, which passes the
   // kind through, draws its own glyph: so the relay's list is held to the Rust's by name.
-  const { pairs, fallback } = kindFromStr();
+  const { pairs, fallback } = recordedKinds();
   // A regex that rots reads no pair, and an empty list must not pass for an empty tuple.
-  assert.ok(pairs.length >= 13, `kind_from_str reads as only ${pairs.length} pairs: the arm regex no longer matches`);
-  assert.ok(fallback !== undefined, "kind_from_str still degrades an unknown kind by a `_` arm");
-  // The fallback's wire name is derived, not read, so the rule that derives it is held to every
-  // pair the Rust does spell.
+  assert.ok(pairs.length >= 13, `NodeKind's FromStr reads as only ${pairs.length} pairs: the arm regex no longer matches`);
+  assert.ok(fallback !== undefined, "tracefile.rs still degrades an unknown kind by `unwrap_or`");
+  // The live wire spells a kind by serde's snake_case of its arm, so the name read off disk is
+  // held to that rule for every pair the Rust spells.
   for (const [wire, arm] of pairs) {
     assert.equal(nodeKindWireName(arm), wire, `${arm} is spelled \`${wire}\` on the wire, by the snake_case rule`);
   }
   const relay = relayEval("[sorted(relay.NODE_KINDS), relay.UNKNOWN_KIND]");
   assert.deepEqual(
     relay[0],
-    [...pairs.map(([wire]) => wire), nodeKindWireName(fallback)].sort(),
-    "the relay's NODE_KINDS are the kinds kind_from_str reads, its fallback's included",
+    pairs.map(([wire]) => wire).sort(),
+    "the relay's NODE_KINDS are the kinds NodeKind's FromStr reads",
   );
   assert.equal(relay[1], nodeKindWireName(fallback), "…and an unknown kind degrades to the Rust's fallback");
 });

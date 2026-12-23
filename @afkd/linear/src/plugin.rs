@@ -46,6 +46,7 @@ use crate::wire::{
     fit_comments, fit_poll, with_brief_from, Facts, FileSource, Fitted, Request, UnitOutcome,
     WireComment, WireUnit, PROTO,
 };
+use crate::workspace::parse_read_key;
 use crate::writes::{self, WRITES};
 use crate::TASK_FILE;
 
@@ -159,7 +160,12 @@ impl Plugin {
                     .to_string(),
                 )
             }
-            Request::Poll => on_armed(armed, clock, |a| a.poll(clock, diag)),
+            Request::Poll => on_armed(armed, clock, |a| {
+                let answer = a.poll(clock, diag);
+                // After the answer is built, so that nothing this reads stops a claim.
+                a.units.check_claim_from(diag);
+                answer
+            }),
             Request::Release { key, handed_back } => on_armed(armed, clock, |a| {
                 a.release(&key, handed_back, clock.now(), diag)
             }),
@@ -640,11 +646,36 @@ impl Armed {
                 .unwrap_or_else(|| clock.now() + CALL_BUDGET),
             claimed: &|key| self.claimed(key),
         };
-        answer_action(action, args, &ctx, diag).unwrap_or_else(|| {
+        let answer = answer_action(action, args, &ctx, diag).unwrap_or_else(|| {
             let error = no_action(action);
             diag.err(&error);
             Answer::Reply(json!({"ok": false, "error": error}).to_string())
-        })
+        });
+        // Only `update_issue` moves an issue: `create_issue` files one.
+        if action == "update_issue" && args.get("state").is_some_and(|state| !state.is_null()) {
+            self.check_move(&answer, diag);
+        }
+        answer
+    }
+
+    /// Check the pull request automations into the state the issue of `answer`, the reply to
+    /// a move, now sits in. A refusal carries no handle, and nothing is checked for one.
+    fn check_move(&self, answer: &Answer, diag: &dyn Diag) {
+        let Answer::Reply(line) = answer else {
+            return;
+        };
+        let Ok(reply) = serde_json::from_str::<Value>(line) else {
+            return;
+        };
+        let handle = &reply["handle"];
+        let fields = &handle["fields"];
+        if let (Some((organization, _)), Some(team), Some(state)) = (
+            handle["key"].as_str().and_then(parse_read_key),
+            fields["team"].as_str(),
+            fields["state"].as_str(),
+        ) {
+            self.units.check_moved_to(organization, team, state, diag);
+        }
     }
 }
 
@@ -658,7 +689,9 @@ mod tests {
     use crate::claim::{claim_text, is_claim};
     use crate::common::{CaptureDiag, FakeClock, TempDir};
     use crate::issue::RETRY_FOR;
-    use crate::tracker::{Action, LinearError, MockTracker, MOCK_UPLOADS, SELF_ID};
+    use crate::tracker::{
+        Action, AutomationEvent, LinearError, MockTracker, MOCK_UPLOADS, SELF_ID,
+    };
     use crate::wire::MAX_REPLY;
     use serde_json::Value;
     use std::time::{Duration, SystemTime};
@@ -1253,6 +1286,47 @@ mod tests {
         );
         f.tracker.clear_failure();
         assert_eq!(f.poll()["fire"], true);
+    }
+
+    /// A read of the pull request automations that fails is logged and stops no claim: the
+    /// poll hands its unit over.
+    #[test]
+    fn a_poll_still_claims_when_the_automations_cannot_be_read() {
+        let mut f = Fixture::armed(settings());
+        f.tracker.fail(
+            "read automations",
+            LinearError::Status {
+                stage: "read automations",
+                status: 500,
+                retry_after: None,
+            },
+        );
+        assert_eq!(f.poll()["fire"], true);
+        assert_eq!(
+            f.diag.errs(),
+            [
+                "cannot check the pull request automations of team ENG — linear read \
+              automations: Linear returned status 500"
+            ]
+        );
+    }
+
+    /// A rule is logged once for each time the service arms: not at the next poll, and again
+    /// once a `hello` has armed it anew.
+    #[test]
+    fn a_newly_armed_service_logs_the_same_rule_again() {
+        let mut f = Fixture::armed(settings());
+        f.tracker
+            .seed_automation("r1", AutomationEvent::PrOpen, "Todo", None);
+        f.poll();
+        f.poll();
+        assert_eq!(f.diag.errs().len(), 1, "{:?}", f.diag.errs());
+        assert_eq!(f.call(hello(settings()))["ok"], true);
+        f.poll();
+        let errs = f.diag.errs();
+        assert_eq!(errs.len(), 2, "{errs:?}");
+        assert_eq!(errs[0], errs[1]);
+        assert!(errs[0].contains("\"PR open\""), "{}", errs[0]);
     }
 
     /// The won unit is handed over, and its success line goes to the narration channel.

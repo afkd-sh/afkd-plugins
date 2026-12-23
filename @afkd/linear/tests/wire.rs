@@ -801,6 +801,157 @@ fn a_slots_write_reaches_linear_with_the_services_credential() {
     }
 }
 
+// --- pull request automations ---
+
+/// The stderr line warning of `ENG`'s `event` rule into `state`, with `branch` as it words
+/// one.
+fn warning(event: &str, state: &str, branch: &str) -> String {
+    format!(
+        "afkd-linear: team ENG: the \"{event}\" pull request automation moves issues to \
+         \"{state}\"{branch}, which races afkd; set it to no action in Linear under Team \
+         settings > Issues > Rules > Pull request and commit automations"
+    )
+}
+
+/// The warnings and failed checks of the rules in `stderr`, in order.
+fn automation_lines(stderr: &str) -> Vec<&str> {
+    stderr
+        .lines()
+        .filter(|line| line.contains("pull request automation"))
+        .collect()
+}
+
+/// How many reads of the rules the fake saw.
+fn rule_reads(fake: &FakeLinear) -> usize {
+    operations(fake)
+        .iter()
+        .filter(|o| *o == "TeamAutomations")
+        .count()
+}
+
+/// Move the claimed issue of `unit` to `state`, as a slot does.
+fn move_to(plugin: &mut Plugin, unit: &Value, state: &str) -> Value {
+    let issue = json!({"id": unit["id"], "key": unit["key"]});
+    plugin.read_call(
+        "update_issue",
+        json!({"ws": unit["args"]["workspace"], "issue": issue, "state": state}),
+    )
+}
+
+/// A rule into a `claim_from` state is logged at the first poll, which still hands its unit
+/// over, and not at the next; one for some branches names the branch.
+#[test]
+fn a_rule_into_a_claim_from_state_is_logged_at_the_first_poll_only() {
+    let t = team();
+    t.fake.automation("draft", Some("Todo"), None);
+    t.fake
+        .automation("review", Some("Todo"), Some("release/.*"));
+    let mut plugin = Plugin::armed(settings(&t.fake));
+    assert_eq!(plugin.poll()["fire"], true, "{}", plugin.stderr());
+    assert_eq!(plugin.poll(), json!({"fire": false}));
+    assert_eq!(rule_reads(&t.fake), 1);
+    let stderr = end(plugin, &t.fake);
+    assert_eq!(
+        automation_lines(&stderr),
+        [
+            warning("draft", "Todo", ""),
+            warning("review", "Todo", " for pull requests into \"release/.*\""),
+        ]
+    );
+}
+
+/// A rule into a state the service only moves issues to is logged at a slot's first move
+/// there, and at no later one.
+#[test]
+fn a_rule_into_a_state_moved_to_is_logged_at_the_first_move_only() {
+    let t = team();
+    t.fake.automation("start", Some("In Progress"), None);
+    let mut plugin = Plugin::armed(settings(&t.fake));
+    let unit = plugin.poll()["unit"].clone();
+    assert_eq!(automation_lines(&plugin.stderr()), Vec::<&str>::new());
+    for state in ["In Progress", "Todo", "In Progress"] {
+        let moved = move_to(&mut plugin, &unit, state);
+        assert_eq!(moved["ok"], true, "{moved}");
+    }
+    assert_eq!(rule_reads(&t.fake), 2, "at the poll and the first move");
+    let stderr = end(plugin, &t.fake);
+    assert_eq!(
+        automation_lines(&stderr),
+        [warning("PR open", "In Progress", "")]
+    );
+}
+
+/// No merge rule is logged, into a done state or into one the service drives, and neither is
+/// a rule that takes no action.
+#[test]
+fn merge_rules_and_rules_with_no_state_are_never_logged() {
+    let t = team();
+    t.fake.automation("merge", Some("Done"), None);
+    t.fake.automation("merge", Some("Todo"), None);
+    t.fake.automation("merge", Some("In Progress"), None);
+    t.fake.automation("start", None, Some("main"));
+    let mut plugin = Plugin::armed(settings(&t.fake));
+    let unit = plugin.poll()["unit"].clone();
+    for state in ["In Progress", "Done"] {
+        let moved = move_to(&mut plugin, &unit, state);
+        assert_eq!(moved["ok"], true, "{moved}");
+    }
+    assert_eq!(
+        rule_reads(&t.fake),
+        3,
+        "the rules were read, and said nothing"
+    );
+    let stderr = end(plugin, &t.fake);
+    assert_eq!(automation_lines(&stderr), Vec::<&str>::new());
+}
+
+/// A read of the rules that fails is logged, and the claim and the move still land.
+#[test]
+fn a_failed_read_of_the_rules_stops_no_claim_and_no_move() {
+    let t = team();
+    t.fake.fail("TeamAutomations", 500);
+    let mut plugin = Plugin::armed(settings(&t.fake));
+    let reply = plugin.poll();
+    assert_eq!(reply["fire"], true, "{}", plugin.stderr());
+    let moved = move_to(&mut plugin, &reply["unit"], "In Progress");
+    assert_eq!(moved["ok"], true, "{moved}");
+    assert_eq!(t.fake.state_of(&t.issue), "In Progress");
+    let stderr = end(plugin, &t.fake);
+    let failed = automation_lines(&stderr);
+    assert_eq!(failed.len(), 2, "{stderr}");
+    for line in failed {
+        assert!(
+            line.starts_with("afkd-linear: cannot check the pull request automations of team ENG")
+                && line.contains("500"),
+            "{line}"
+        );
+    }
+}
+
+/// A child afkd starts for one call remembers nothing from one to the next, so it moves the
+/// issue and reads no rule.
+#[test]
+fn a_child_for_one_call_checks_no_automation() {
+    let t = team();
+    t.fake.automation("start", Some("In Progress"), None);
+    let state = TempDir::new("wire-once-automations");
+    let (read, _) = common::once(
+        "fetch_issue",
+        json!({"ws": ws(&t.fake), "id": "ENG-101"}),
+        state.path(),
+    );
+    let (moved, stderr) = common::once(
+        "update_issue",
+        json!({"ws": ws(&t.fake), "issue": read["handle"], "state": "In Progress"}),
+        state.path(),
+    );
+    assert_eq!(moved["ok"], true, "{moved}");
+    assert_eq!(t.fake.state_of(&t.issue), "In Progress");
+    assert_eq!(rule_reads(&t.fake), 0);
+    assert_eq!(automation_lines(&stderr), Vec::<&str>::new());
+    assert_eq!(t.fake.invalid_requests(), Vec::<String>::new());
+}
+
 /// `discuss_with anyone`: an issue fires on first sight; a turn that spoke leaves afkd the
 /// last speaker, so it waits; a human's reply re-arms it.
 #[test]

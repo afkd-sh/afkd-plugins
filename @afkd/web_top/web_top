@@ -231,9 +231,9 @@ TRACE_TREE_CAPACITY = 2000
 WRAPPER_KINDS = ("sandbox", "worktree")
 
 # The node kinds and terminal statuses the wire spells, and what an unrecognised one
-# degrades to — `tracefile::kind_from_str` / `status_from_str`, whose degradations exist
-# because the engine's enums have no unknown variant. Mirrored rather than passed through so
-# a browser and a terminal reading the same corpus render the same node.
+# degrades to — the engine's `FromStr` for `NodeKind` / `NodeStatus` and `tracefile.rs`'s
+# fallbacks, which exist because those enums have no unknown variant. Mirrored rather than
+# passed through so a browser and a terminal reading the same corpus render the same node.
 NODE_KINDS = ("workflow", "agent", "cmd", "tool", "sandbox", "worktree", "queue",
               "queue_wait", "unqueue", "guard", "parallel", "repeat", "sleep", "fs", "lifecycle", "http", "call")
 NODE_STATUSES = ("ok", "failed", "skipped", "killed", "running")

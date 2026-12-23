@@ -86,6 +86,53 @@ impl StateType {
     }
 }
 
+/// The pull request event a team's [`Automation`] fires on. A merge is none of them: no
+/// merge rule is read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AutomationEvent {
+    Draft,
+    PrOpen,
+    Review,
+    ReadyForMerge,
+}
+
+impl AutomationEvent {
+    /// The event Linear's `GitAutomationStates` value names, or `None` for `merge` and for
+    /// any other. Linear's `start` is a pull request opening and `mergeable` one ready for
+    /// merge.
+    pub(crate) fn from_linear(event: &str) -> Option<Self> {
+        Some(match event {
+            "draft" => AutomationEvent::Draft,
+            "start" => AutomationEvent::PrOpen,
+            "review" => AutomationEvent::Review,
+            "mergeable" => AutomationEvent::ReadyForMerge,
+            _ => return None,
+        })
+    }
+
+    /// What a person calls it, as a log line names the rule.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            AutomationEvent::Draft => "draft",
+            AutomationEvent::PrOpen => "PR open",
+            AutomationEvent::Review => "review",
+            AutomationEvent::ReadyForMerge => "ready for merge",
+        }
+    }
+}
+
+/// One pull request automation of a team: a rule by which Linear moves an issue on its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Automation {
+    /// The rule's uuid.
+    pub(crate) id: String,
+    pub(crate) event: AutomationEvent,
+    /// The name of the state it moves issues to.
+    pub(crate) state: String,
+    /// The target branch it is for, when it is not for every branch.
+    pub(crate) branch: Option<String>,
+}
+
 /// An issue's priority, as `linear.Priority` names it: Linear's 0 to 4.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
@@ -418,6 +465,9 @@ pub(crate) trait Tracker {
     /// The team's workflow states.
     fn states(&self, team_id: &str) -> Result<Vec<State>, LinearError>;
 
+    /// The team's pull request automations that move issues to a state, merge rules aside.
+    fn automations(&self, team_id: &str) -> Result<Vec<Automation>, LinearError>;
+
     /// One page of the issues in state `state_id` that the `IssueFilter` `gate` keeps, `{}`
     /// keeping every one, in the team's manual order, from the cursor `after`.
     fn issues_in_state(
@@ -513,6 +563,9 @@ impl<T: Tracker + ?Sized> Tracker for std::sync::Arc<T> {
     }
     fn states(&self, team_id: &str) -> Result<Vec<State>, LinearError> {
         (**self).states(team_id)
+    }
+    fn automations(&self, team_id: &str) -> Result<Vec<Automation>, LinearError> {
+        (**self).automations(team_id)
     }
     fn issues_in_state(
         &self,
@@ -646,6 +699,8 @@ mod mock {
     #[derive(Default)]
     pub(crate) struct MockTracker {
         states: Mutex<Vec<State>>,
+        /// The one team's pull request automations.
+        automations: Mutex<Vec<Automation>>,
         /// In manual order, every state's issues together.
         issues: Mutex<Vec<Stored>>,
         /// Display name or email → user id, as `resolve_user` reads them.
@@ -688,6 +743,23 @@ mod mock {
                 name: name.to_string(),
                 kind: StateType::from_linear(kind).expect("a Linear state type"),
                 position,
+            });
+        }
+
+        /// Add the pull request automation `id`, moving issues to the state named `state`
+        /// on `event`, for the target branch `branch` alone when there is one.
+        pub(crate) fn seed_automation(
+            &self,
+            id: &str,
+            event: AutomationEvent,
+            state: &str,
+            branch: Option<&str>,
+        ) {
+            lock(&self.automations).push(Automation {
+                id: id.to_string(),
+                event,
+                state: state.to_string(),
+                branch: branch.map(str::to_string),
             });
         }
 
@@ -992,6 +1064,11 @@ mod mock {
         fn states(&self, _team_id: &str) -> Result<Vec<State>, LinearError> {
             self.guard("read states")?;
             Ok(lock(&self.states).clone())
+        }
+
+        fn automations(&self, _team_id: &str) -> Result<Vec<Automation>, LinearError> {
+            self.guard("read automations")?;
+            Ok(lock(&self.automations).clone())
         }
 
         fn issues_in_state(

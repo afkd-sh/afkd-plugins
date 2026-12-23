@@ -244,7 +244,7 @@ impl Units for PrUnits {
                 branch: unit.head_branch.clone(),
             }),
             thread: unit.thread(),
-            seen: unit.before_comments.iter().map(u64::to_string).collect(),
+            seen: Some(unit.before_comments.iter().map(u64::to_string).collect()),
             me: unit.claimed_as.clone(),
             env,
             files: [
@@ -945,7 +945,7 @@ mod tests {
                     branch: "feature/重试-backoff".into(),
                 }),
                 thread: "acme/widgets#7".into(),
-                seen: vec!["41".into(), "42".into()],
+                seen: Some(vec!["41".into(), "42".into()]),
                 me: "me".into(),
                 env: env(&[
                     ("GITHUB_HOST", "github.com"),
