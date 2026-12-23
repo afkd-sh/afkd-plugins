@@ -123,10 +123,11 @@ fn act(jira: &FakeJira, unit: &Value, mut call: impl FnMut(&str, Value) -> Value
     assert_eq!(call("create_comment", args("body", "Done.")), ok);
     assert_eq!(comments(jira, "OPS-1"), [OURS, "Done."]);
 
+    // Tests run side by side: the key holds the fake's port, so each has a file of its own.
+    let key = unit["key"].as_str().unwrap();
     let file = std::env::temp_dir().join(format!(
-        "afkd-jira-{}-{}.log",
-        std::process::id(),
-        unit["key"].as_str().unwrap().len()
+        "afkd-{}.log",
+        key.replace(|c: char| !c.is_ascii_alphanumeric(), "-")
     ));
     std::fs::write(&file, b"all \x00 bytes\r\n").unwrap();
     assert_eq!(
@@ -280,7 +281,27 @@ fn a_finish_that_cannot_reach_jira_is_held_for_a_release() {
         clean(&jira);
         let stderr = plugin.finish();
         assert!(stderr.contains(&format!("answered {status}")), "{stderr}");
+        assert!(
+            stderr.contains("[jira] released claim on issue "),
+            "{stderr}"
+        );
     }
+}
+
+/// afkd stops asking, and the log does not say a marker still there was released.
+#[test]
+fn a_release_jira_refuses_is_reported_and_not_narrated() {
+    let (jira, mut plugin, unit) = claimed();
+    jira.fail("DELETE", "/comment/", Failure::Status(403, None), 1);
+    assert_eq!(
+        plugin.call(keyed("release", &unit)),
+        json!({ "released": true })
+    );
+    assert_eq!(comments(&jira, "OPS-1"), [OURS]);
+    clean(&jira);
+    let stderr = plugin.finish();
+    assert!(stderr.contains("answered 403"), "{stderr}");
+    assert!(!stderr.contains("released claim on"), "{stderr}");
 }
 
 #[test]

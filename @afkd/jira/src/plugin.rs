@@ -192,8 +192,10 @@ fn idle() -> Answer {
 
 /// How a claim's deletion went.
 enum Dropped {
-    /// Deleted, or refused for good: nothing is left to try.
-    Done,
+    /// The marker is gone, deleted now or before.
+    Gone,
+    /// Jira refused for good, so the marker stays until it expires: nothing is left to try.
+    Refused,
     /// Jira could not be asked: try again later.
     Owed,
 }
@@ -257,14 +259,14 @@ impl Armed {
     /// Delete the claim `key` names, diagnosing a failure.
     fn drop_claim(&self, key: &ClaimKey, diag: &dyn Diag) -> Dropped {
         match self.intake.drop_claim(key) {
-            Ok(()) => Dropped::Done,
+            Ok(()) => Dropped::Gone,
             Err(e) => {
                 let owed = e.transient();
                 diag.err(&e);
                 if owed {
                     Dropped::Owed
                 } else {
-                    Dropped::Done
+                    Dropped::Refused
                 }
             }
         }
@@ -278,7 +280,7 @@ impl Armed {
             return reply(json!({ "ok": true }));
         };
         match self.drop_claim(&claim, diag) {
-            Dropped::Done => reply(json!({ "ok": true })),
+            Dropped::Gone | Dropped::Refused => reply(json!({ "ok": true })),
             Dropped::Owed => reply(json!({ "ok": true, "held": true })),
         }
     }
@@ -290,11 +292,16 @@ impl Armed {
         let Some(claim) = self.own_key(key) else {
             return reply(json!({ "released": null }));
         };
-        let released = matches!(self.drop_claim(&claim, diag), Dropped::Done);
-        if released {
-            let issue = live.map_or_else(|| format!("issue {}", claim.issue), |l| l.issue);
-            diag.narrate(&format!("[jira] released claim on {issue}"));
-        }
+        let released = match self.drop_claim(&claim, diag) {
+            Dropped::Gone => {
+                let issue = live.map_or_else(|| format!("issue {}", claim.issue), |l| l.issue);
+                diag.narrate(&format!("[jira] released claim on {issue}"));
+                true
+            }
+            // Answered as released, so that afkd stops asking for what Jira will not do.
+            Dropped::Refused => true,
+            Dropped::Owed => false,
+        };
         reply(json!({ "released": released }))
     }
 
