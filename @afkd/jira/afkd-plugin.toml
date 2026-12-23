@@ -1,0 +1,265 @@
+name = "@afkd/jira"
+version = "0.1.0"
+proto = 2
+shape = "provider"
+source = "https://github.com/afkd-sh/afkd-plugins"
+exec = "afkd-jira"
+
+# A Jira Cloud site and the account that reaches it, by its email address and an API token.
+# `url` is `https://<site>` for a token without scopes, and
+# `https://api.atlassian.com/ex/jira/<cloudId>` for a scoped one. A site and account reach
+# every project the account may see, so two sites are two values.
+[[struct]]
+name = "Site"
+
+  [[struct.field]]
+  name = "url"
+  type = "str"
+
+  [[struct.field]]
+  name = "email"
+  type = "str"
+
+  [[struct.field]]
+  name = "token"
+  type = "str"
+  secret = true
+
+# An issue: the item a `service(jira)` run claims. afkd carries `id` (the issue's key,
+# `OPS-7`) and `key` (its claim's) for every handle. The fields below are the rest of what
+# the plugin read of it. Every one is always sent, since a field left out is not delivered
+# and a slot reading it would fail its run: one that holds nothing as `null`, and a list
+# with nothing in it empty.
+[[handle]]
+name = "Issue"
+
+  [[handle.field]]
+  name = "project"
+  doc = "The key of the project it is in"
+  type = "str"
+
+  [[handle.field]]
+  name = "title"
+  doc = "Its summary"
+  type = "str"
+
+  [[handle.field]]
+  name = "url"
+  doc = "The address a person opens it at"
+  type = "str"
+
+  [[handle.field]]
+  name = "description"
+  doc = "Its description as text, empty when it has none"
+  type = "str"
+
+  [[handle.field]]
+  name = "status"
+  doc = "The name of the status it was claimed in"
+  type = "str"
+
+  [[handle.field]]
+  name = "type"
+  doc = "The name of its issue type"
+  type = "str"
+
+  [[handle.field]]
+  name = "labels"
+  doc = "Its labels"
+  type = "list[str]"
+
+  [[handle.field]]
+  name = "priority"
+  doc = "The name of its priority"
+  type = "str?"
+
+  [[handle.field]]
+  name = "assignee"
+  doc = "Its assignee's display name"
+  type = "str?"
+
+  [[handle.field]]
+  name = "parent"
+  doc = "The key of its parent issue"
+  type = "str?"
+
+# Jira Cloud projects whose issues are claimed one per run. afkd's own claim keys, `every`
+# and `max_attempts`, are afkd's and not declared here.
+[[kind]]
+name = "issue"
+doc = "Jira Cloud projects whose issues are claimed one per run"
+role = "trigger"
+main = true
+claims = true
+
+  [[kind.setting]]
+  name = "url"
+  doc = "The site's url, or for a scoped token Atlassian's gateway url of it"
+  type = "str"
+  required = true
+
+  [[kind.setting]]
+  name = "email"
+  doc = "The email address of the account the token is for"
+  type = "str"
+  required = true
+
+  [[kind.setting]]
+  name = "token"
+  doc = "An API token of the account"
+  type = "str"
+  required = true
+
+  [[kind.setting]]
+  name = "project"
+  doc = "The keys of the projects issues are claimed from"
+  type = "list[str]"
+  required = true
+
+  [[kind.setting]]
+  name = "claim_from"
+  doc = "The statuses new issues are claimed from, by name"
+  type = "list[str]"
+  required = true
+
+  # The slots afkd runs, each passed the run, the site the settings build and the issue, and
+  # after the run its outcome.
+  [[kind.slot]]
+  name = "on_run"
+  doc = "Runs for a claimed issue, and does the work on it"
+
+    [[kind.slot.param]]
+    name = "run"
+    type = "afkd.Run"
+
+    [[kind.slot.param]]
+    name = "site"
+    type = "Site"
+
+    [[kind.slot.param]]
+    name = "issue"
+    type = "Issue"
+
+  [[kind.slot]]
+  name = "on_claim"
+  doc = "Runs once an issue is claimed, before the run starts"
+  when = "pre"
+
+    [[kind.slot.param]]
+    name = "site"
+    type = "Site"
+
+    [[kind.slot.param]]
+    name = "issue"
+    type = "Issue"
+
+  [[kind.slot]]
+  name = "on_done"
+  doc = "Runs after the run finished the issue"
+  when = "post"
+
+    [[kind.slot.param]]
+    name = "run"
+    type = "afkd.Run"
+
+    [[kind.slot.param]]
+    name = "site"
+    type = "Site"
+
+    [[kind.slot.param]]
+    name = "issue"
+    type = "Issue"
+
+    [[kind.slot.param]]
+    name = "outcome"
+    type = "afkd.Outcome"
+
+  [[kind.slot]]
+  name = "on_fail"
+  doc = "Runs after every attempt at the issue failed"
+  when = "post"
+
+    [[kind.slot.param]]
+    name = "run"
+    type = "afkd.Run"
+
+    [[kind.slot.param]]
+    name = "site"
+    type = "Site"
+
+    [[kind.slot.param]]
+    name = "issue"
+    type = "Issue"
+
+    [[kind.slot.param]]
+    name = "outcome"
+    type = "afkd.Outcome"
+
+# Post a comment on the issue. The text is kept as written, fenced code as code.
+[[action]]
+name = "create_comment"
+doc = "Posts a comment on the issue"
+
+  [[action.param]]
+  name = "site"
+  doc = "The site to reach Jira through"
+  type = "Site"
+  required = true
+
+  [[action.param]]
+  name = "issue"
+  doc = "The issue to comment on"
+  type = "Issue"
+  required = true
+
+  [[action.param]]
+  name = "body"
+  doc = "The comment's text"
+  type = "str"
+  required = true
+
+# Take the issue through the first transition of its workflow that leads to the status. An
+# issue already there is left as it is.
+[[action]]
+name = "move_issue"
+doc = "Moves the issue to a status its workflow leads to from where it is"
+
+  [[action.param]]
+  name = "site"
+  doc = "The site to reach Jira through"
+  type = "Site"
+  required = true
+
+  [[action.param]]
+  name = "issue"
+  doc = "The issue to move"
+  type = "Issue"
+  required = true
+
+  [[action.param]]
+  name = "status"
+  doc = "The name of the status to move it to"
+  type = "str"
+  required = true
+
+[[action]]
+name = "create_attachment"
+doc = "Attaches a file to the issue"
+
+  [[action.param]]
+  name = "site"
+  doc = "The site to reach Jira through"
+  type = "Site"
+  required = true
+
+  [[action.param]]
+  name = "issue"
+  doc = "The issue to attach to"
+  type = "Issue"
+  required = true
+
+  [[action.param]]
+  name = "file"
+  doc = "The absolute path of the file"
+  type = "str"
+  required = true
