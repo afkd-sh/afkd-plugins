@@ -7,6 +7,13 @@
 
 use serde_json::{json, Value};
 
+use crate::rfc3339;
+
+/// A date node's timestamp of this size or more counts milliseconds, and a smaller one
+/// seconds: Jira's editor writes the first and Atlassian's example is the second. So far
+/// from 1970 as this, seconds are past the year 5000; nearer, milliseconds are before 1974.
+const MILLISECONDS_FROM: u64 = 100_000_000_000;
+
 /// The nodes that sit inside a line, so their parent's text is theirs run together.
 const INLINE: &[&str] = &[
     "text",
@@ -143,17 +150,64 @@ fn render(node: &Value) -> String {
             emoji => emoji.to_string(),
         },
         "inlineCard" | "blockCard" | "embedCard" => attr(node, "url").to_string(),
+        "date" => date(attr(node, "timestamp")),
+        "taskList" => task_list(node),
+        "taskItem" => task_item(node),
+        "expand" | "nestedExpand" => expand(node),
         _ => unknown(node),
     }
 }
 
 /// `code` in a backtick fence naming `language`, the two fences alone when there is no code.
+/// The fence is longer than any run of backticks in the code, so none of them closes it.
 fn fenced(language: &str, code: &str) -> String {
+    let longest = code.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat((longest + 1).max(3));
     if code.is_empty() {
-        format!("```{language}\n```")
+        format!("{fence}{language}\n{fence}")
     } else {
-        format!("```{language}\n{code}\n```")
+        format!("{fence}{language}\n{code}\n{fence}")
     }
+}
+
+/// The day a date node's `timestamp` falls on, or the timestamp as written when it is not a
+/// number.
+fn date(timestamp: &str) -> String {
+    match timestamp.parse::<i64>() {
+        Ok(at) if at.unsigned_abs() >= MILLISECONDS_FROM => rfc3339::date(at.div_euclid(1000)),
+        Ok(seconds) => rfc3339::date(seconds),
+        Err(_) => timestamp.to_string(),
+    }
+}
+
+/// The items of the task list `node`, a list nested among them indented.
+fn task_list(node: &Value) -> String {
+    let items = children(node).iter().map(|item| {
+        let said = render(item);
+        if item["type"] == "taskList" {
+            format!("  {}", said.replace('\n', "\n  "))
+        } else {
+            said
+        }
+    });
+    items.collect::<Vec<_>>().join("\n")
+}
+
+/// The task `node` behind a box, ticked when it is done, the rest of its lines indented.
+fn task_item(node: &Value) -> String {
+    let tick = if attr(node, "state") == "DONE" {
+        'x'
+    } else {
+        ' '
+    };
+    format!("- [{tick}] {}", inline(node).replace('\n', "\n  "))
+}
+
+/// The title of the expand `node`, when it has one, on a line before what is inside it.
+fn expand(node: &Value) -> String {
+    let lines = [attr(node, "title").to_string(), unknown(node)];
+    let said: Vec<String> = lines.into_iter().filter(|line| !line.is_empty()).collect();
+    said.join("\n")
 }
 
 /// The inline nodes of `node`, run together.
@@ -249,6 +303,7 @@ mod tests {
             "first\nsecond\n\nthird",
             "before\n\n```rust\nfn main() {}\n\n// two\n```\n\nafter",
             "```\n```",
+            "````md\n```\ncode\n```\n````",
             "  indented",
         ] {
             assert_eq!(to_text(&to_doc(written)), written, "{written:?}");
@@ -311,6 +366,56 @@ mod tests {
              @Ada see the doc (https://x.example/d) and `ls`\n\
              https://x.example/c😄@5b11\n\n\
              ```sh\nls -l\n```\n\n> quoted\n\n---\n\n| k | v |\n| a | 1 |"
+        );
+    }
+
+    /// A picked date reads as its day in UTC, whether its timestamp counts milliseconds or
+    /// seconds, and one that is no number reads as written.
+    #[test]
+    fn a_date_reads_as_its_day() {
+        for (timestamp, day) in [
+            ("1582152559000", "2020-02-19"),
+            ("1582152559", "2020-02-19"),
+            ("-315619200000", "1960-01-01"),
+            ("soon", "soon"),
+        ] {
+            let written = doc(json!([paragraph(json!([
+                text("Ship by "),
+                { "type": "date", "attrs": { "timestamp": timestamp } },
+                text("."),
+            ]))]));
+            assert_eq!(to_text(&written), format!("Ship by {day}."), "{timestamp}");
+        }
+    }
+
+    /// A checklist shows which items are done and which are open, a list nested in it
+    /// indented.
+    #[test]
+    fn a_task_list_shows_what_is_done() {
+        let item = |state: &str, said: &str| json!({ "type": "taskItem", "attrs": { "state": state }, "content": [text(said)] });
+        let written = doc(json!([{ "type": "taskList", "content": [
+            item("DONE", "write"),
+            { "type": "taskList", "content": [item("TODO", "test"), item("DONE", "read")] },
+            item("TODO", "ship"),
+        ] }]));
+        assert_eq!(
+            to_text(&written),
+            "- [x] write\n  - [ ] test\n  - [x] read\n- [ ] ship"
+        );
+    }
+
+    /// An expand's title, when it has one, comes before what is inside it.
+    #[test]
+    fn an_expand_keeps_its_title() {
+        let expand = |kind: &str, title: &str, said: &str| json!({ "type": kind, "attrs": { "title": title }, "content": [paragraph(json!([text(said)]))] });
+        let written = doc(json!([
+            expand("expand", "Logs", "it failed"),
+            expand("nestedExpand", "Trace", "line 3"),
+            expand("expand", "", "untitled"),
+        ]));
+        assert_eq!(
+            to_text(&written),
+            "Logs\nit failed\n\nTrace\nline 3\n\nuntitled"
         );
     }
 

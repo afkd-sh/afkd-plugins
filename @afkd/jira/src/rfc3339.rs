@@ -16,7 +16,11 @@ pub(crate) fn parse(text: &str) -> Option<SystemTime> {
     let clock = clock.split_once('.').map_or(clock, |(whole, _)| whole);
     let mut clock = clock.splitn(3, ':').map(|part| part.parse::<i64>().ok());
     let (hour, minute, second) = (clock.next()??, clock.next()??, clock.next()??);
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) || hour > 23 || minute > 59 {
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    // A second of 60 is a leap second.
+    if hour > 23 || minute > 59 || !(0..=60).contains(&second) {
         return None;
     }
     let seconds = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second
@@ -43,14 +47,20 @@ pub(crate) fn format(at: SystemTime) -> String {
     let seconds = at
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs());
-    let (days, of_day) = ((seconds / 86_400) as i64, seconds % 86_400);
-    let (year, month, day) = civil_from_days(days);
+    let of_day = seconds % 86_400;
     format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        "{}T{:02}:{:02}:{:02}Z",
+        date(seconds as i64),
         of_day / 3600,
         of_day / 60 % 60,
         of_day % 60
     )
+}
+
+/// The day in UTC that is `seconds` after 1970, or before it when negative, as `YYYY-MM-DD`.
+pub(crate) fn date(seconds: i64) -> String {
+    let (year, month, day) = civil_from_days(seconds.div_euclid(86_400));
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// Days since 1970-01-01 of a date of the proleptic Gregorian calendar (Howard Hinnant's
@@ -82,34 +92,23 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 mod tests {
     use super::*;
 
-    /// Jira's offset with no `:` is read and sent as RFC 3339 in UTC, as are the other
-    /// spellings of the same moment.
+    /// Each spelling of a time, Jira's offset with no `:` among them, is read and sent as
+    /// that moment in RFC 3339 in UTC.
     #[test]
     fn a_jira_time_is_read_and_sent_as_rfc_3339() {
-        for written in [
-            "2026-12-23T10:30:05.123+0000",
-            "2026-12-23T11:30:05.000+0100",
-            "2026-12-23T05:00:05+0000",
+        for (written, expected) in [
+            ("2026-12-23T10:30:05.123+0000", "2026-12-23T10:30:05Z"),
+            ("2026-12-23T11:30:05.000+0100", "2026-12-23T10:30:05Z"),
+            ("2026-12-23T05:00:05+0000", "2026-12-23T05:00:05Z"),
+            ("2026-12-23T10:30:05Z", "2026-12-23T10:30:05Z"),
+            ("2026-12-23T03:00:05-0730", "2026-12-23T10:30:05Z"),
+            ("2026-12-23T12:30:05+02:00", "2026-12-23T10:30:05Z"),
+            ("1970-01-01T00:00:00+0000", "1970-01-01T00:00:00Z"),
+            ("2028-02-29T23:59:59+0000", "2028-02-29T23:59:59Z"),
         ] {
             let at = parse(written).unwrap_or_else(|| panic!("{written}"));
-            let expected = if written.contains("05:00:05") {
-                "2026-12-23T05:00:05Z"
-            } else {
-                "2026-12-23T10:30:05Z"
-            };
             assert_eq!(format(at), expected, "{written}");
         }
-        for same in [
-            "2026-12-23T10:30:05Z",
-            "2026-12-23T03:00:05-0730",
-            "2026-12-23T12:30:05+02:00",
-        ] {
-            assert_eq!(parse(same), parse("2026-12-23T10:30:05+0000"), "{same}");
-        }
-        assert_eq!(parse("1970-01-01T00:00:00+0000"), Some(UNIX_EPOCH));
-        assert_eq!(format(UNIX_EPOCH), "1970-01-01T00:00:00Z");
-        let leap = parse("2028-02-29T23:59:59+0000").unwrap();
-        assert_eq!(format(leap), "2028-02-29T23:59:59Z");
     }
 
     #[test]
@@ -120,6 +119,7 @@ mod tests {
             "2026-12-23T10:30:05",
             "2026-13-01T00:00:00Z",
             "2026-12-23T24:00:00Z",
+            "2026-12-23T10:30:99Z",
             "2026-12-23T10:30:05+00",
             "2026-12-23T10:30Z",
             "1969-12-31T23:59:59Z",
