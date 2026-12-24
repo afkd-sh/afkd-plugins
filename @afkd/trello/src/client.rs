@@ -3227,8 +3227,21 @@ mod tests {
     /// The stub a test's sleeper starts, once it has.
     type LateStub = std::sync::Arc<std::sync::Mutex<Option<Stub>>>;
 
+    /// The one request `stub` got. Its stub has a reply to spare, so a second request would
+    /// be captured too, and fail this.
+    fn only_request(stub: &LateStub) -> Captured {
+        let stub = stub.lock().unwrap().take().expect("the stub was started");
+        let first = stub.rx.recv().expect("stub captured a request");
+        let second = stub.rx.recv_timeout(Duration::from_millis(100));
+        assert!(
+            matches!(second, Err(mpsc::RecvTimeoutError::Timeout)),
+            "a second request was sent"
+        );
+        first
+    }
+
     /// A retrying client of an address on which nothing listens until the second wait, when a
-    /// stub serving `reply` once takes it.
+    /// stub takes it that answers `reply` twice, one more than a call sent once asks for.
     fn client_of_a_late_stub(reply: String) -> (TrelloClient, Waits, LateStub) {
         let address = dead_address();
         let waits = Waits::default();
@@ -3241,7 +3254,7 @@ mod tests {
                 seen.push(d);
                 if seen.len() == 2 {
                     let listener = TcpListener::bind(address).expect("bind the dead address");
-                    *up.lock().unwrap() = Some(Stub::serve_on(listener, vec![reply.clone()]));
+                    *up.lock().unwrap() = Some(Stub::serve_on(listener, vec![reply.clone(); 2]));
                 }
             });
         client.set_call_deadline(Some(Instant::now() + crate::common::CALL_BUDGET));
@@ -3260,8 +3273,7 @@ mod tests {
             .unwrap();
         assert_eq!(labels[0]["id"], "l1");
         assert_eq!(*waits.lock().unwrap(), waited);
-        let req = stub.lock().unwrap().take().unwrap().captured();
-        assert_eq!(req.method, "GET");
+        assert_eq!(only_request(&stub).method, "GET");
 
         let (client, waits, stub) = client_of_a_late_stub(ok_json_close(r#"{"id":"c1"}"#));
         let card = client
@@ -3269,10 +3281,8 @@ mod tests {
             .unwrap();
         assert_eq!(card["id"], "c1");
         assert_eq!(*waits.lock().unwrap(), waited);
-        let stub = stub.lock().unwrap().take().unwrap();
-        let req = stub.rx.recv().expect("stub captured the request");
+        let req = only_request(&stub);
         assert_eq!((req.method.as_str(), req.path()), ("POST", "/cards"));
-        assert!(stub.rx.recv().is_err(), "the card is made once");
     }
 
     /// A `POST` whose connection closes with no reply is not sent again: Trello may have
