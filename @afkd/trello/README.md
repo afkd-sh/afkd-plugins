@@ -852,8 +852,9 @@ sentence, which names the call.
 
 **Retries.** A read is done now or refused; nothing is queued. A request Trello answers
 with a 429 is tried again, and so is one that could not be sent, since the name lookup or
-the connection failed. One Trello answers with a 5xx, or whose connection breaks or times
-out once made, is tried again at most eight times. Each wait is the largest of the
+the connection failed. One Trello answers with a 5xx, or whose connection, once made, breaks
+or times out before Trello answers, is tried again at most eight times; an answer cut off
+partway is refused at once. Each wait is the largest of the
 `x-rate-limit-*-interval-ms` headers the answer carries, or, when there is none, one
 second, then two, doubling, and never more than ten seconds. A 429 and a request that
 could not be sent are tried again until one goes through. A wait that would end past the
@@ -1044,8 +1045,8 @@ verb, `POST` too, since Trello did nothing with it. The wait is what Trello's
 `x-rate-limit-*-interval-ms` headers name or, when there is none, one second, then two,
 doubling, and never more than ten seconds, for as long as the wait ends before the call's
 deadline, 585 seconds; past it the write is refused with the last answer or failure it got.
-A 5xx, or a connection that breaks or times out once made, is tried again at most eight
-times on a `PUT`, a `DELETE` and the reads that check what was written, and **never on a
+A 5xx, or a connection that, once made, breaks or times out before Trello answers, is tried
+again at most eight times on a `PUT`, a `DELETE` and the reads that check what was written, and **never on a
 `POST`**, which Trello may already have carried out: either one on `create_card`,
 `create_comment`, `create_checklist`, `create_check_item`, `create_attachment`, `add_label`
 or `add_member` is refused at once, and Trello carries none of them out twice. A TLS
