@@ -308,14 +308,13 @@ default it to `"me"`, so `trello.add_member(account, card)` adds that member.
 **When Trello cannot be reached.** A slot's call that Trello could not be reached for, or
 answered with a 429 or a 5xx, is tried again within the call's deadline, bar a `POST` Trello
 may have carried out, as [**Retries**](#writing-trello-through-a-trelloaccount) says. A call
-that still fails is refused:
-the slot sees an `.err` and decides, and nothing is queued or retried in the background. The
-plugin's own notes, the `[afkd-attempt]` notes of a failed attempt, the `[afkd-ran]`
-watermark and a discuss service's backstop comment, are posted once (a 429 is waited out);
-one Trello does not take is said in one line in the service log, naming the card and the
-quoted comment, and **lost**. A watermark that is lost prunes none of the earlier ones, since the
-newest of them is the boundary the next run reads. A finish whose release does not land is
-not lost: it is held, and afkd releases it on a later beat, as
+that still fails is refused: the slot sees an `.err` and decides, and nothing is queued or
+retried in the background. The plugin's own notes, the `[afkd-attempt]` notes of a failed
+attempt, the `[afkd-ran]` watermark and a discuss service's backstop comment, are posted once
+(a 429 is waited out); one Trello does not take is said in one line in the service log, naming
+the card and the quoted comment, and **lost**. A watermark that is lost prunes none of the
+earlier ones, since the newest of them is the boundary the next run reads. A finish whose
+release does not land is not lost: it is held, and afkd releases it on a later beat, as
 [below](#where-it-differs-from-the-built-in).
 
 **Files on the card.** A comment holds at most 16 384 characters, so a plan, a review or a
