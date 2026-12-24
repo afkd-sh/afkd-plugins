@@ -3298,6 +3298,28 @@ mod tests {
         assert_eq!(stub.captured().method, "POST");
     }
 
+    /// A `POST` whose TLS handshake fails was never sent: it is tried again until the call's
+    /// deadline, as for any connection that failed.
+    #[test]
+    fn a_post_whose_tls_handshake_fails_is_tried_again() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let address = listener.local_addr().unwrap();
+        // Hangs up on each of the two handshakes the deadline leaves room for.
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                drop(listener.accept().expect("accept"));
+            }
+        });
+        let (client, waits) = recording(
+            TrelloClient::with_base(format!("https://{address}"), "KEY", "TOK").retrying(),
+        );
+        client.set_call_deadline(Some(Instant::now() + Duration::from_secs(2)));
+        let err = client.post_comment("c1", "hello").unwrap_err();
+        assert!(matches!(err, BoardError::Transport { .. }), "{err}");
+        assert_eq!(*waits.lock().unwrap(), [Duration::from_secs(1)]);
+        server.join().unwrap();
+    }
+
     /// A GET, a PUT and a DELETE whose connection closes with no reply are sent again, at
     /// most eight times.
     #[test]

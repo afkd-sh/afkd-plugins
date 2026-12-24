@@ -51,8 +51,8 @@ jobs:
     strategy:
       matrix:
         include:
-          # Native runners for both CPUs, so `ring`'s C builds with the runner's own musl-gcc
-          # and no cross toolchain.
+          # Native runners for both CPUs, so the TLS library's C (`aws-lc-rs`) builds with the
+          # runner's own musl-gcc and no cross toolchain.
           - arch: x86_64
             runner: ubuntu-latest
           - arch: aarch64

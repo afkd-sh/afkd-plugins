@@ -124,10 +124,9 @@ fn build_agent(connect: Duration, read: Duration) -> ureq::Agent {
 
 /// A failure of the name lookup or the connection: Trello never got the request.
 ///
-/// ureq makes the TLS handshake while it sends the first bytes, so a handshake that fails is
-/// not marked, and counts as a connection that broke: the safe side for a `POST`. A redirect's
-/// host that cannot be reached is marked, though the request before it was answered. A proxy's
-/// refusal of the tunnel is not marked, and is final.
+/// The TLS handshake is part of the connection, so one that fails or times out is marked too.
+/// A redirect's host that cannot be reached is marked, though the request before it was
+/// answered. A proxy's refusal of the tunnel is not marked, and is final.
 #[derive(Debug)]
 struct Unsent(ureq::Error);
 
@@ -576,8 +575,8 @@ impl<E: HttpError> HttpClient<E> {
     /// stands, the wait would end past the call's deadline, or, on a 5xx or a broken
     /// connection, [`RETRY_MAX`] retries are spent: then the outcome last got is returned, an
     /// answer for the caller to refuse the call with or the transport failure. A 429 and a
-    /// request never sent are tried again until one goes through or the call's deadline comes.
-    /// The TLS handshake counts as sent ([`Unsent`]).
+    /// request never sent ([`Unsent`]) are tried again until one goes through or the call's
+    /// deadline comes.
     fn exchange(
         &self,
         stage: &'static str,
