@@ -24,10 +24,10 @@
 //! Trello never got it, since the name lookup or the connection failed, or answered it 429. It is
 //! tried again on every verb but `POST`, which Trello may already have carried out, when Trello
 //! answered a 5xx, or the connection, once made, broke or timed out before an answer came. Its
-//! `POST` follows no redirect, which is the call's refusal. An answer whose body is cut off is
-//! a decode fault, and is not tried again. Each wait is what
-//! Trello's `x-rate-limit-*-interval-ms` headers say, or else one second doubling, and never
-//! over ten seconds. A 429 and a request Trello never got are tried again until one goes
+//! `POST` follows no redirect: one answered to it is the call's refusal. An answer whose body
+//! is cut off is a decode fault, and is not tried again. Each wait is what Trello's
+//! `x-rate-limit-*-interval-ms` headers say, or else one second doubling, and never over ten
+//! seconds. A 429 and a request Trello never got are tried again until one goes
 //! through, and a wait that would pass the call's deadline is not taken: the call fails with
 //! what it last got, an answer or a transport failure. A request is therefore a *description*
 //! ([`BoardRequest`]) built anew for every attempt, and every status is read here, never turned
