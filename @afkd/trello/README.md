@@ -306,8 +306,8 @@ Trello username is at least three characters long. `add_member` and `remove_memb
 default it to `"me"`, so `trello.add_member(account, card)` adds that member.
 
 **When Trello cannot be reached.** A slot's call that Trello could not be reached for, or
-answered with a 429 or a 5xx, is tried again within the call's deadline, as a
-[write's **Retries**](#writing-trello-through-a-trelloaccount) say. Only then is it refused:
+answered with a 429 or a 5xx, is tried again within the call's deadline, as
+[**Retries**](#writing-trello-through-a-trelloaccount) says. Only then is it refused:
 the slot sees an `.err` and decides, and nothing is queued or retried in the background. The
 plugin's own notes, the `[afkd-attempt]` notes of a failed attempt, the `[afkd-ran]`
 watermark and a discuss service's backstop comment, are posted once (a 429 is waited out);

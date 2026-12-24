@@ -33,7 +33,7 @@
 //!
 //! A note of the plugin's own that Trello does not take — an attempt note, the discuss
 //! backstop, the `[afkd-ran]` watermark — is said in one line and lost: the plugin keeps no
-//! queue, and its only retry is the owed finish a `held` reply leaves for `release`.
+//! queue, and all it leaves for a later beat is the finish a `held` reply owes `release`.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
