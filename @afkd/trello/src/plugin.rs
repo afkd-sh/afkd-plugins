@@ -501,7 +501,7 @@ impl Armed {
 
     /// Answer one call a slot made: a write ([`WRITES`]) or a read ([`READS`]) reaches the
     /// `trello.Account` it is passed through this child's client for it, and no card of this
-    /// service, whoever claimed what. A write is done now or refused, never retried. Any
+    /// service, whoever claimed what. A write is done now or refused, never queued. Any
     /// other action is refused: `{"ok":false,"error":"no action `…`"}`, diagnosed too.
     fn call(
         &mut self,

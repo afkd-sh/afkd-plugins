@@ -24,8 +24,8 @@ pub(crate) const ENV_CARD_ID: &str = "TRELLO_CARD_ID";
 /// A claim already under way is always finished.
 pub(crate) const POLL_BUDGET: Duration = Duration::from_secs(20);
 
-/// The longest any one call afkd sends may take, request after request, waits on a 429
-/// included. afkd's reply deadline is 600 seconds and a missed reply ends the service; the
+/// The longest any one call afkd sends may take, request after request, the waits between
+/// retries included. afkd's reply deadline is 600 seconds and a missed reply ends the service; the
 /// 15 seconds between the two cover the claim's three-second settle, building the reply and
 /// the pipe. Every
 /// request of the call is clipped to what is left of it, and past it none is sent, so a
