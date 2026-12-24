@@ -23,8 +23,9 @@
 //! through a `trello.Account` is done or refused, so a request is tried again on every verb when
 //! Trello never got it, since the name lookup or the connection failed, or answered it 429. It is
 //! tried again on every verb but `POST`, which Trello may already have carried out, when Trello
-//! answered a 5xx, or the connection, once made, broke or timed out before an answer came. An
-//! answer whose body is cut off is a decode fault, and is not tried again. Each wait is what
+//! answered a 5xx, or the connection, once made, broke or timed out before an answer came. Its
+//! `POST` follows no redirect, which is the call's refusal. An answer whose body is cut off is
+//! a decode fault, and is not tried again. Each wait is what
 //! Trello's `x-rate-limit-*-interval-ms` headers say, or else one second doubling, and never
 //! over ten seconds. A 429 and a request Trello never got are tried again until one goes
 //! through, and a wait that would pass the call's deadline is not taken: the call fails with
@@ -125,8 +126,9 @@ fn build_agent(connect: Duration, read: Duration) -> ureq::Agent {
 /// A failure of the name lookup or the connection: Trello never got the request.
 ///
 /// The TLS handshake is part of the connection, so one that fails or times out is marked too.
-/// A redirect's host that cannot be reached is marked, though the request before it was
-/// answered. A proxy's refusal of the tunnel is not marked, and is final.
+/// A redirect's host that cannot be reached is marked as well, so a retrying client's `POST`,
+/// which must not be sent twice, follows no redirect. A proxy's refusal of the tunnel is not
+/// marked, and is final.
 #[derive(Debug)]
 struct Unsent(ureq::Error);
 
@@ -263,26 +265,11 @@ impl Built {
         }
     }
 
-    /// Read every status here rather than have `ureq` turn a 4xx or 5xx into an error —
-    /// so such a response arrives as an `Ok` whose headers and body are still readable —
-    /// and clip the request's global timeout to `global`, when the call has a deadline. The
-    /// agent's per-op timeouts still apply underneath.
-    fn configure(self, global: Option<Duration>) -> Self {
+    /// Configure the attempt as [`configured`] does, whichever builder it is over.
+    fn configure(self, global: Option<Duration>, follows_redirects: bool) -> Self {
         match self {
-            Built::NoBody(r) => {
-                let mut config = r.config().http_status_as_error(false);
-                if let Some(d) = global {
-                    config = config.timeout_global(Some(d));
-                }
-                Built::NoBody(config.build())
-            }
-            Built::WithBody(r) => {
-                let mut config = r.config().http_status_as_error(false);
-                if let Some(d) = global {
-                    config = config.timeout_global(Some(d));
-                }
-                Built::WithBody(config.build())
-            }
+            Built::NoBody(r) => Built::NoBody(configured(r, global, follows_redirects)),
+            Built::WithBody(r) => Built::WithBody(configured(r, global, follows_redirects)),
         }
     }
 
@@ -313,6 +300,26 @@ impl Built {
             }
         }
     }
+}
+
+/// Read every status here rather than have `ureq` turn a 4xx or 5xx into an error — so such
+/// a response arrives as an `Ok` whose headers and body are still readable — and clip the
+/// request's global timeout to `global`, when the call has a deadline. The agent's per-op
+/// timeouts still apply underneath. Unless it `follows_redirects`, a redirect arrives as an
+/// `Ok` too, as the request's own answer.
+fn configured<B>(
+    request: ureq::RequestBuilder<B>,
+    global: Option<Duration>,
+    follows_redirects: bool,
+) -> ureq::RequestBuilder<B> {
+    let mut config = request.config().http_status_as_error(false);
+    if let Some(d) = global {
+        config = config.timeout_global(Some(d));
+    }
+    if !follows_redirects {
+        config = config.max_redirects(0);
+    }
+    config.build()
 }
 
 /// Whether an answer of `status` to a request of `verb` is tried again: a 429 whatever the
@@ -454,7 +461,8 @@ impl<E: HttpError> HttpClient<E> {
     /// This client, retrying: a 429 and a request that could not be sent are tried again on
     /// every verb, and a 5xx and a connection that broke on every verb but `POST`, each after
     /// the wait Trello's rate-limit headers name or else one second doubling, at most
-    /// [`RETRY_CAP`], while the wait ends before the call's deadline.
+    /// [`RETRY_CAP`], while the wait ends before the call's deadline. Its `POST` follows no
+    /// redirect.
     pub(crate) fn retrying(mut self) -> Self {
         self.retrying = true;
         self.retrying_failures = true;
@@ -577,17 +585,24 @@ impl<E: HttpError> HttpClient<E> {
     /// answer for the caller to refuse the call with or the transport failure. A 429 and a
     /// request never sent ([`Unsent`]) are tried again until one goes through or the call's
     /// deadline comes.
+    ///
+    /// A retrying client's `POST` follows no redirect, since a failure past one would read as
+    /// a request never sent: the redirect is returned as the refusal of its status.
     fn exchange(
         &self,
         stage: &'static str,
         req: &BoardRequest,
         payload: Payload<'_>,
     ) -> Result<ureq::http::Response<ureq::Body>, E> {
+        let follows_redirects = !(self.retrying_failures && req.verb == Verb::Post);
         let mut backoff = RETRY_FIRST;
         let mut retries = 0;
         loop {
             let budget = self.request_budget(stage)?;
-            let outcome = self.build(req).configure(budget).send(payload);
+            let outcome = self
+                .build(req)
+                .configure(budget, follows_redirects)
+                .send(payload);
             let retry = match &outcome {
                 Ok(resp) if self.retrying && is_failure(resp.status()) => {
                     status_retry(req.verb, resp.status().as_u16())
@@ -611,7 +626,12 @@ impl<E: HttpError> HttpClient<E> {
                 })
                 .filter(|&wait| self.ends_in_time(wait));
             let Some(wait) = wait else {
-                return outcome.map_err(|e| E::transport(stage, transport_reason(&e)));
+                return match outcome {
+                    Ok(resp) if !follows_redirects && resp.status().is_redirection() => {
+                        Err(E::status(stage, resp.status().as_u16()))
+                    }
+                    outcome => outcome.map_err(|e| E::transport(stage, transport_reason(&e))),
+                };
             };
             (self.sleep)(wait);
             if retry == Retry::Counted {

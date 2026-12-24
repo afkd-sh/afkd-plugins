@@ -3298,6 +3298,23 @@ mod tests {
         assert_eq!(stub.captured().method, "POST");
     }
 
+    /// A `POST` answered with a redirect to where nothing listens is not sent again: Trello
+    /// got it. The redirect is not followed, and is the call's refusal.
+    #[test]
+    fn a_post_answered_with_a_redirect_is_sent_once() {
+        let location = format!("http://{}/", dead_address());
+        let stub = Stub::serve(status_reply(303, &[("Location", &location)]));
+        let (client, waits) = retrying_client(&stub);
+        client.set_call_deadline(Some(Instant::now() + crate::common::CALL_BUDGET));
+        let err = client.post_comment("c1", "hello").unwrap_err();
+        assert!(
+            matches!(err, BoardError::Status { status: 303, .. }),
+            "{err}"
+        );
+        assert!(waits.lock().unwrap().is_empty());
+        assert_eq!(stub.captured().method, "POST");
+    }
+
     /// A `POST` whose TLS handshake fails was never sent: it is tried again until the call's
     /// deadline, as for any connection that failed.
     #[test]

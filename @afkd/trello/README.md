@@ -1049,7 +1049,8 @@ A 5xx, or a connection that, once made, breaks or times out before Trello answer
 again at most eight times on a `PUT`, a `DELETE` and the reads that check what was written, and **never on a
 `POST`**, which Trello may already have carried out: either one on `create_card`,
 `create_comment`, `create_checklist`, `create_check_item`, `create_attachment`, `add_label`
-or `add_member` is refused at once, and Trello carries none of them out twice. The TLS
+or `add_member` is refused at once, and Trello carries none of them out twice. For the same
+reason a `POST` follows no redirect: one answered to it refuses the write. The TLS
 handshake is part of the connection, so one that fails is tried again on every verb.
 
 ```conf
