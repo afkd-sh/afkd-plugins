@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.24.2
+
+- A request that could not be sent is tried again. One failed name lookup or refused
+  connection failed a `trello.Account` call, and the run with it. A request Trello never got,
+  since the lookup or the connection failed, is now sent again on every verb, `POST` too,
+  until the call's deadline. One whose connection breaks or times out once made is sent
+  again at most eight times, on every verb but `POST`, which Trello may already have carried
+  out. The waits are one second, doubling, ten at most. The service's own requests are not
+  tried again for either. So that none is sent twice, a `trello.Account`'s `POST` no longer
+  follows a redirect: the call is refused with it.
+- The HTTP library, ureq, moves from 3.4 to 3.6, which changes three things:
+  - TLS uses aws-lc-rs in place of ring, and offers a post-quantum key exchange.
+  - The TLS handshake is part of the connection, so it has the five seconds a connection has,
+    and one that fails is a connection that failed.
+  - A user name or password in `HTTPS_PROXY` and its like is percent-decoded, so a literal
+    `%` in one is written `%25`.
+
 ## 0.24.1
 
 - A 429 is tried again after ten seconds at most, whatever wait Trello's headers name. Some

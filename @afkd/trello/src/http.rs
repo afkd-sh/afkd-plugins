@@ -20,19 +20,33 @@
 //! and token into whatever the caller logs.
 //!
 //! A client is **retrying** when the caller asks ([`HttpClient::retrying`]): a read or a write
-//! through a `trello.Account` is done or refused, so a 429 is tried again — on every verb — and a 5xx
-//! on every verb but `POST`, which Trello may already have carried out. Each wait is what
-//! Trello's `x-rate-limit-*-interval-ms` headers say, or else one second doubling, and never
-//! over ten seconds. A 429 is tried again until it lets the request through, and a wait that
-//! would pass the call's deadline is not taken: the call is refused with the answer it last
-//! got. A request is therefore a *description* ([`BoardRequest`]) built anew for every
-//! attempt, and every status is read here, never turned into an error by `ureq`.
+//! through a `trello.Account` is done or refused, so a request is tried again on every verb when
+//! Trello never got it, since the name lookup or the connection failed, or answered it 429. It is
+//! tried again on every verb but `POST`, which Trello may already have carried out, when Trello
+//! answered a 5xx, or the connection, once made, broke or timed out before an answer came. Its
+//! `POST` follows no redirect: one answered to it is the call's refusal. An answer whose body
+//! is cut off is a decode fault, and is not tried again. Each wait is what Trello's
+//! `x-rate-limit-*-interval-ms` headers say, or else one second doubling, and never over ten
+//! seconds. A 429 and a request Trello never got are tried again until one goes
+//! through, and a wait that would pass the call's deadline is not taken: the call fails with
+//! what it last got, an answer or a transport failure. A request is therefore a *description*
+//! ([`BoardRequest`]) built anew for every attempt, and every status is read here, never turned
+//! into an error by `ureq`.
+//!
+//! A `ureq::Error` does not say where it happened, so the agent is built over its own resolver
+//! and connector wrapped to mark what fails in them as [`Unsent`]. Their traits are in ureq's
+//! `unversioned` module, outside its semver promise.
 
+use std::fmt;
 use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{
+    ConnectionDetails, Connector, DefaultConnector, NextTimeout, Transport,
+};
 
 use crate::common::{lock, CALL_BUDGET};
 
@@ -44,15 +58,16 @@ pub(crate) const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a board call waits for the response (read/write) before giving up.
 pub(crate) const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The wait before the first retry of an answer that names none, doubling after each one.
+/// The wait before the first retry that no answer names one for, doubling after each one.
 pub(crate) const RETRY_FIRST: Duration = Duration::from_secs(1);
 
 /// The longest one wait is, whether the answer names it or it is doubled: the window of
 /// Trello's key and token limits, so a 429 is tried again once a window has passed.
 pub(crate) const RETRY_CAP: Duration = Duration::from_secs(10);
 
-/// The most times one request is tried again on a 5xx. A 429 is not counted: it is tried
-/// again for as long as the call's deadline allows, since it only says to wait.
+/// The most times one request is tried again on a 5xx or a connection that broke. A 429 and a
+/// request Trello never got are not counted: they are tried again for as long as the call's
+/// deadline allows, since nothing was done with them.
 const RETRY_MAX: u32 = 8;
 
 /// The most a response body may hold, past which it is a decode fault: far over what one
@@ -90,16 +105,82 @@ fn agent_expired(created: Instant, last_used: Instant, now: Instant) -> bool {
 /// silent trips at `connect + read` instead of parking the call forever. The four per-op
 /// budgets under it bound each leg of the exchange separately.
 fn build_agent(connect: Duration, read: Duration) -> ureq::Agent {
-    ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .timeout_connect(Some(connect))
         .timeout_send_request(Some(read))
         .timeout_send_body(Some(read))
         .timeout_recv_response(Some(read))
         .timeout_recv_body(Some(read))
         .timeout_global(Some(connect + read))
-        .max_idle_age(AGENT_MAX_IDLE)
-        .build()
-        .new_agent()
+        .max_idle_age(AGENT_MAX_IDLE);
+    // A test talks to its own loopback stubs, so no proxy the environment names comes between.
+    #[cfg(test)]
+    let config = config.proxy(None);
+    ureq::Agent::with_parts(
+        config.build(),
+        MarkingConnector::default(),
+        MarkingResolver::default(),
+    )
+}
+
+/// A failure of the name lookup or the connection: Trello never got the request.
+///
+/// The TLS handshake is part of the connection, so one that fails or times out is marked too.
+/// A redirect's host that cannot be reached is marked as well, so a retrying client's `POST`,
+/// which must not be sent twice, follows no redirect. A proxy's refusal of the tunnel is not
+/// marked, and is final.
+#[derive(Debug)]
+struct Unsent(ureq::Error);
+
+impl fmt::Display for Unsent {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl std::error::Error for Unsent {}
+
+/// Mark `e`, a lookup's or a connection's failure, as [`Unsent`] when it is one that may pass:
+/// any other is final, and stays as it is.
+fn unsent(e: ureq::Error) -> ureq::Error {
+    match e {
+        ureq::Error::Io(_)
+        | ureq::Error::Timeout(_)
+        | ureq::Error::HostNotFound
+        | ureq::Error::ConnectionFailed => ureq::Error::Other(Box::new(Unsent(e))),
+        other => other,
+    }
+}
+
+/// ureq's resolver, marking its failures ([`unsent`]).
+#[derive(Debug, Default)]
+struct MarkingResolver(DefaultResolver);
+
+impl Resolver for MarkingResolver {
+    fn resolve(
+        &self,
+        uri: &ureq::http::Uri,
+        config: &ureq::config::Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        self.0.resolve(uri, config, timeout).map_err(unsent)
+    }
+}
+
+/// ureq's connector, marking its failures ([`unsent`]).
+#[derive(Debug, Default)]
+struct MarkingConnector(DefaultConnector);
+
+impl Connector for MarkingConnector {
+    type Out = Box<dyn Transport>;
+
+    fn connect(
+        &self,
+        details: &ConnectionDetails,
+        chained: Option<()>,
+    ) -> Result<Option<Self::Out>, ureq::Error> {
+        self.0.connect(details, chained).map_err(unsent)
+    }
 }
 
 /// The HTTP verbs the client sends.
@@ -184,26 +265,11 @@ impl Built {
         }
     }
 
-    /// Read every status here rather than have `ureq` turn a 4xx or 5xx into an error —
-    /// so such a response arrives as an `Ok` whose headers and body are still readable —
-    /// and clip the request's global timeout to `global`, when the call has a deadline. The
-    /// agent's per-op timeouts still apply underneath.
-    fn configure(self, global: Option<Duration>) -> Self {
+    /// Configure the attempt as [`configured`] does, whichever builder it is over.
+    fn configure(self, global: Option<Duration>, follows_redirects: bool) -> Self {
         match self {
-            Built::NoBody(r) => {
-                let mut config = r.config().http_status_as_error(false);
-                if let Some(d) = global {
-                    config = config.timeout_global(Some(d));
-                }
-                Built::NoBody(config.build())
-            }
-            Built::WithBody(r) => {
-                let mut config = r.config().http_status_as_error(false);
-                if let Some(d) = global {
-                    config = config.timeout_global(Some(d));
-                }
-                Built::WithBody(config.build())
-            }
+            Built::NoBody(r) => Built::NoBody(configured(r, global, follows_redirects)),
+            Built::WithBody(r) => Built::WithBody(configured(r, global, follows_redirects)),
         }
     }
 
@@ -236,10 +302,60 @@ impl Built {
     }
 }
 
+/// Read every status here rather than have `ureq` turn a 4xx or 5xx into an error — so such
+/// a response arrives as an `Ok` whose headers and body are still readable — and clip the
+/// request's global timeout to `global`, when the call has a deadline. The agent's per-op
+/// timeouts still apply underneath. Unless it `follows_redirects`, a redirect arrives as an
+/// `Ok` too, as the request's own answer.
+fn configured<B>(
+    request: ureq::RequestBuilder<B>,
+    global: Option<Duration>,
+    follows_redirects: bool,
+) -> ureq::RequestBuilder<B> {
+    let mut config = request.config().http_status_as_error(false);
+    if let Some(d) = global {
+        config = config.timeout_global(Some(d));
+    }
+    if !follows_redirects {
+        config = config.max_redirects(0);
+    }
+    config.build()
+}
+
 /// Whether an answer of `status` to a request of `verb` is tried again: a 429 whatever the
 /// verb, and a 5xx unless the verb is a `POST`, which Trello may already have carried out.
 fn retryable(verb: Verb, status: u16) -> bool {
     status == 429 || (status >= 500 && verb != Verb::Post)
+}
+
+/// Whether one attempt's outcome is tried again, and against what allowance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Retry {
+    /// The outcome stands.
+    Never,
+    /// Again for as long as the call's deadline allows: nothing was done with the request.
+    UntilDeadline,
+    /// Again at most [`RETRY_MAX`] times: Trello may have the request, and keeps failing it.
+    Counted,
+}
+
+/// How an answer of `status` to a request of `verb` is tried again ([`retryable`]).
+fn status_retry(verb: Verb, status: u16) -> Retry {
+    match status {
+        _ if !retryable(verb, status) => Retry::Never,
+        429 => Retry::UntilDeadline,
+        _ => Retry::Counted,
+    }
+}
+
+/// How a request of `verb` that got no answer is tried again: whatever the verb when it is
+/// [`Unsent`], and unless the verb is a `POST` when the connection broke or timed out.
+fn error_retry(verb: Verb, e: &ureq::Error) -> Retry {
+    match e {
+        ureq::Error::Other(inner) if inner.is::<Unsent>() => Retry::UntilDeadline,
+        ureq::Error::Io(_) | ureq::Error::Timeout(_) if verb != Verb::Post => Retry::Counted,
+        _ => Retry::Never,
+    }
 }
 
 /// What Trello's rate-limit headers ask a client to wait: the largest of its
@@ -311,8 +427,8 @@ pub(crate) struct HttpClient<E> {
     deadline: Mutex<Option<Instant>>,
     /// Whether a 429 is tried again ([`Self::waiting_out_rate_limits`], [`Self::retrying`]).
     retrying: bool,
-    /// Whether a 5xx is tried again too ([`Self::retrying`]).
-    retrying_server_errors: bool,
+    /// Whether a 5xx and a transport failure are tried again too ([`Self::retrying`]).
+    retrying_failures: bool,
     /// How a retry waits: the thread sleeps, except in a test that records the waits.
     sleep: Arc<dyn Fn(Duration) + Send + Sync>,
     _err: PhantomData<fn() -> E>,
@@ -336,23 +452,25 @@ impl<E: HttpError> HttpClient<E> {
             agent: Mutex::new(None),
             deadline: Mutex::new(None),
             retrying: false,
-            retrying_server_errors: false,
+            retrying_failures: false,
             sleep: Arc::new(std::thread::sleep),
             _err: PhantomData,
         }
     }
 
-    /// This client, retrying: a 429 is tried again on every verb, and a 5xx on every verb
-    /// but `POST`, each after the wait Trello's rate-limit headers name or else one second
-    /// doubling, at most [`RETRY_CAP`], while the wait ends before the call's deadline.
+    /// This client, retrying: a 429 and a request that could not be sent are tried again on
+    /// every verb, and a 5xx and a connection that broke on every verb but `POST`, each after
+    /// the wait Trello's rate-limit headers name or else one second doubling, at most
+    /// [`RETRY_CAP`], while the wait ends before the call's deadline. Its `POST` follows no
+    /// redirect.
     pub(crate) fn retrying(mut self) -> Self {
         self.retrying = true;
-        self.retrying_server_errors = true;
+        self.retrying_failures = true;
         self
     }
 
     /// This client, waiting out Trello's rate limit: a 429 is tried again on every verb, as
-    /// [`Self::retrying`] tries it, and a 5xx is the call's answer at once.
+    /// [`Self::retrying`] tries it, and a 5xx or a transport failure is the call's at once.
     pub(crate) fn waiting_out_rate_limits(mut self) -> Self {
         self.retrying = true;
         self
@@ -459,47 +577,72 @@ impl<E: HttpError> HttpClient<E> {
     /// Send `req` with `payload` as its body, and read what came back: the response — any
     /// status, with its headers and its body unread — or a transport failure.
     ///
-    /// A retrying client ([`Self::retrying`]) sends it again when the answer says to, after
-    /// the wait the answer names or else [`RETRY_FIRST`] doubling, at most [`RETRY_CAP`], until
-    /// the answer is one that stands, the wait would end past the call's deadline, or, on a
-    /// 5xx, [`RETRY_MAX`] retries are spent: then the answer last got is returned, for the
-    /// caller to refuse the call with. A 429 is tried again until it lets the request
-    /// through or the call's deadline comes.
+    /// A retrying client ([`Self::retrying`]) sends it again when the answer says to
+    /// ([`status_retry`]) or none came ([`error_retry`]), after the wait the answer names or
+    /// else [`RETRY_FIRST`] doubling, at most [`RETRY_CAP`], until the outcome is one that
+    /// stands, the wait would end past the call's deadline, or, on a 5xx or a broken
+    /// connection, [`RETRY_MAX`] retries are spent: then the outcome last got is returned, an
+    /// answer for the caller to refuse the call with or the transport failure. A 429 and a
+    /// request never sent ([`Unsent`]) are tried again until one goes through or the call's
+    /// deadline comes.
+    ///
+    /// A retrying client's `POST` follows no redirect, since a failure past one would read as
+    /// a request never sent: the redirect is returned as the refusal of its status.
     fn exchange(
         &self,
         stage: &'static str,
         req: &BoardRequest,
         payload: Payload<'_>,
     ) -> Result<ureq::http::Response<ureq::Body>, E> {
+        let follows_redirects = !(self.retrying_failures && req.verb == Verb::Post);
         let mut backoff = RETRY_FIRST;
         let mut retries = 0;
         loop {
             let budget = self.request_budget(stage)?;
-            let resp = self
+            let outcome = self
                 .build(req)
-                .configure(budget)
-                .send(payload)
-                .map_err(|e| E::transport(stage, transport_reason(&e)))?;
-            let status = resp.status();
-            let rate_limited = status.as_u16() == 429;
-            if !self.retrying
-                || !is_failure(status)
-                || !retryable(req.verb, status.as_u16())
-                || (!rate_limited && (!self.retrying_server_errors || retries >= RETRY_MAX))
-            {
-                return Ok(resp);
-            }
-            let wait = rate_wait(resp.headers()).unwrap_or_else(|| {
-                let wait = backoff;
-                backoff = (backoff * 2).min(RETRY_CAP);
-                wait
-            });
-            if lock(&self.deadline).is_some_and(|deadline| Instant::now() + wait >= deadline) {
-                return Ok(resp);
-            }
+                .configure(budget, follows_redirects)
+                .send(payload);
+            let retry = match &outcome {
+                Ok(resp) if self.retrying && is_failure(resp.status()) => {
+                    status_retry(req.verb, resp.status().as_u16())
+                }
+                Err(e) if self.retrying_failures => error_retry(req.verb, e),
+                _ => Retry::Never,
+            };
+            let allowed = match retry {
+                Retry::Never => false,
+                Retry::UntilDeadline => true,
+                Retry::Counted => self.retrying_failures && retries < RETRY_MAX,
+            };
+            let wait = allowed
+                .then(|| {
+                    let named = outcome.as_ref().ok().and_then(|r| rate_wait(r.headers()));
+                    named.unwrap_or_else(|| {
+                        let wait = backoff;
+                        backoff = (backoff * 2).min(RETRY_CAP);
+                        wait
+                    })
+                })
+                .filter(|&wait| self.ends_in_time(wait));
+            let Some(wait) = wait else {
+                return match outcome {
+                    Ok(resp) if !follows_redirects && resp.status().is_redirection() => {
+                        Err(E::status(stage, resp.status().as_u16()))
+                    }
+                    outcome => outcome.map_err(|e| E::transport(stage, transport_reason(&e))),
+                };
+            };
             (self.sleep)(wait);
-            retries += 1;
+            if retry == Retry::Counted {
+                retries += 1;
+            }
         }
+    }
+
+    /// Whether a wait of `wait` begun now ends before the current call's deadline, if any.
+    fn ends_in_time(&self, wait: Duration) -> bool {
+        lock(&self.deadline).is_none_or(|deadline| Instant::now() + wait < deadline)
     }
 
     /// Execute a built request, mapping its outcome onto an `E` and reading the body.
@@ -652,12 +795,16 @@ fn read_body<E: HttpError>(
 }
 
 /// A failure's reason, built **without** the request URL: the two ureq variants whose
-/// `Display` renders the request URI are answered with a fixed string, and every other
-/// one passes through with its diagnostic intact ("io: Connection refused").
+/// `Display` renders the request URI are answered with a fixed string, an [`Unsent`] one reads
+/// as the failure it marks, and every other one passes through with its diagnostic intact
+/// ("io: Connection refused").
 fn transport_reason(e: &ureq::Error) -> String {
     match e {
         ureq::Error::BadUri(_) => "bad uri".to_string(),
         ureq::Error::RequireHttpsOnly(_) => "https required".to_string(),
+        ureq::Error::Other(inner) => inner
+            .downcast_ref::<Unsent>()
+            .map_or_else(|| e.to_string(), |Unsent(e)| transport_reason(e)),
         other => other.to_string(),
     }
 }
@@ -707,6 +854,59 @@ mod tests {
         }
         assert_eq!(Verb::of("PUT"), Verb::Put);
         assert_eq!(Verb::of("anything else"), Verb::Get);
+    }
+
+    /// A request never sent is tried again whatever the verb, without a count; a connection
+    /// that broke or timed out on every verb but the `POST`, counted as a 5xx is; and any
+    /// other failure, a final one of the lookup or the connection included, never.
+    #[test]
+    fn a_post_is_retried_after_no_answer_only_when_it_was_never_sent() {
+        let broken = || ureq::Error::Io(std::io::ErrorKind::ConnectionReset.into());
+        let timed_out = || ureq::Error::Timeout(ureq::Timeout::RecvResponse);
+        for verb in [Verb::Get, Verb::Put, Verb::Delete, Verb::Post] {
+            for e in [broken(), timed_out(), ureq::Error::HostNotFound] {
+                assert_eq!(
+                    error_retry(verb, &unsent(e)),
+                    Retry::UntilDeadline,
+                    "{verb:?}"
+                );
+            }
+            let refused = unsent(ureq::Error::BadUri("x".to_string()));
+            assert_eq!(error_retry(verb, &refused), Retry::Never, "{verb:?}");
+            let other = ureq::Error::Other("not ours".into());
+            assert_eq!(error_retry(verb, &other), Retry::Never, "{verb:?}");
+            assert_eq!(status_retry(verb, 429), Retry::UntilDeadline, "{verb:?}");
+        }
+        for verb in [Verb::Get, Verb::Put, Verb::Delete] {
+            for e in [broken(), timed_out()] {
+                assert_eq!(error_retry(verb, &e), Retry::Counted, "{verb:?}");
+            }
+            assert_eq!(status_retry(verb, 503), Retry::Counted, "{verb:?}");
+        }
+        for e in [broken(), timed_out()] {
+            assert_eq!(error_retry(Verb::Post, &e), Retry::Never);
+        }
+        assert_eq!(status_retry(Verb::Post, 503), Retry::Never);
+    }
+
+    /// A marked failure reads exactly as the unmarked one, never as ureq's `other: …`.
+    #[test]
+    fn an_unsent_failure_reads_as_the_failure_it_marks() {
+        let failures: [fn() -> ureq::Error; 4] = [
+            || ureq::Error::Io(std::io::Error::other("Connection refused")),
+            || ureq::Error::Timeout(ureq::Timeout::Connect),
+            || ureq::Error::HostNotFound,
+            || ureq::Error::ConnectionFailed,
+        ];
+        for failure in failures {
+            let marked = unsent(failure());
+            assert!(matches!(marked, ureq::Error::Other(_)), "{marked:?}");
+            assert_eq!(transport_reason(&marked), failure().to_string());
+        }
+        assert_eq!(
+            transport_reason(&unsent(failures[0]())),
+            "io: Connection refused"
+        );
     }
 
     /// The wait a 429 asks is the largest of its `x-rate-limit-*-interval-ms` headers,

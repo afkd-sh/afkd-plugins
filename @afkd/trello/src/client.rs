@@ -185,18 +185,19 @@ impl TrelloClient {
         }
     }
 
-    /// This client, retrying: a 429 is tried again, and a 5xx on a read, a `PUT` and a
-    /// `DELETE` but never a `POST`, each after the wait Trello's rate-limit headers name or
-    /// else one second doubling, at most ten, while the wait ends before the call's deadline.
-    /// Every `trello.Account` client is made so.
+    /// This client, retrying: a 429 and a request that could not be sent are tried again, and
+    /// a 5xx and a connection that broke on a read, a `PUT` and a `DELETE` but never a
+    /// `POST`, each after the wait Trello's rate-limit headers name or else one second
+    /// doubling, at most ten, while the wait ends before the call's deadline. Every
+    /// `trello.Account` client is made so.
     pub(crate) fn retrying(mut self) -> Self {
         self.http = self.http.retrying();
         self
     }
 
     /// This client, waiting out Trello's rate limit: a 429 is tried again as [`Self::retrying`]
-    /// tries it, and a 5xx is the call's error at once, for the caller to say or lose. The
-    /// kind's own client is made so.
+    /// tries it, and a 5xx or a request that got no answer is the call's error at once, for
+    /// the caller to say or lose. The kind's own client is made so.
     pub(crate) fn waiting_out_rate_limits(mut self) -> Self {
         self.http = self.http.waiting_out_rate_limits();
         self
@@ -1167,7 +1168,12 @@ mod tests {
         /// regardless of keep-alive. Each request is captured in order.
         fn serve_seq(responses: Vec<String>) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-            let port = listener.local_addr().unwrap().port();
+            Self::serve_on(listener, responses)
+        }
+
+        /// Serve `responses` on `listener`, as [`Self::serve_seq`] does on a port of its own.
+        fn serve_on(listener: TcpListener, responses: Vec<String>) -> Self {
+            let address = listener.local_addr().unwrap();
             let (tx, rx) = mpsc::channel();
             let handle = std::thread::spawn(move || {
                 for response in responses {
@@ -1179,7 +1185,7 @@ mod tests {
                 }
             });
             Self {
-                base: format!("http://127.0.0.1:{port}"),
+                base: format!("http://{address}"),
                 handle: Some(handle),
                 rx,
             }
@@ -3198,13 +3204,193 @@ mod tests {
 
     /// A retrying client of `stub`, waiting through a recorder instead of the thread.
     fn retrying_client(stub: &Stub) -> (TrelloClient, Waits) {
+        recording(stub.client("KEY", "TOK").retrying())
+    }
+
+    /// `client`, waiting through a recorder instead of the thread.
+    fn recording(client: TrelloClient) -> (TrelloClient, Waits) {
         let waits = Waits::default();
         let seen = std::sync::Arc::clone(&waits);
-        let client = stub
-            .client("KEY", "TOK")
-            .retrying()
-            .sleeping(move |d| seen.lock().unwrap().push(d));
+        let client = client.sleeping(move |d| seen.lock().unwrap().push(d));
         (client, waits)
+    }
+
+    /// An address on which nothing listens. On `127.0.0.2`, so no parallel test, which binds
+    /// `127.0.0.1`, takes its port.
+    fn dead_address() -> std::net::SocketAddr {
+        TcpListener::bind("127.0.0.2:0")
+            .expect("bind loopback")
+            .local_addr()
+            .unwrap()
+    }
+
+    /// The stub a test's sleeper starts, once it has.
+    type LateStub = std::sync::Arc<std::sync::Mutex<Option<Stub>>>;
+
+    /// The one request `stub` got. Its stub has a reply to spare, so a second request would
+    /// be captured too, and fail this.
+    fn only_request(stub: &LateStub) -> Captured {
+        let stub = stub.lock().unwrap().take().expect("the stub was started");
+        let first = stub.rx.recv().expect("stub captured a request");
+        let second = stub.rx.recv_timeout(Duration::from_millis(100));
+        assert!(
+            matches!(second, Err(mpsc::RecvTimeoutError::Timeout)),
+            "a second request was sent"
+        );
+        first
+    }
+
+    /// A retrying client of an address on which nothing listens until the second wait, when a
+    /// stub takes it that answers `reply` twice, one more than a call sent once asks for.
+    fn client_of_a_late_stub(reply: String) -> (TrelloClient, Waits, LateStub) {
+        let address = dead_address();
+        let waits = Waits::default();
+        let stub = LateStub::default();
+        let (seen, up) = (std::sync::Arc::clone(&waits), std::sync::Arc::clone(&stub));
+        let client = TrelloClient::with_base(format!("http://{address}"), "KEY", "TOK")
+            .retrying()
+            .sleeping(move |d| {
+                let mut seen = seen.lock().unwrap();
+                seen.push(d);
+                if seen.len() == 2 {
+                    let listener = TcpListener::bind(address).expect("bind the dead address");
+                    *up.lock().unwrap() = Some(Stub::serve_on(listener, vec![reply.clone(); 2]));
+                }
+            });
+        client.set_call_deadline(Some(Instant::now() + crate::common::CALL_BUDGET));
+        (client, waits, stub)
+    }
+
+    /// A read and the `POST` that creates a card whose connection is refused twice are each
+    /// answered once something listens, and sent once: the card is made once.
+    #[test]
+    fn a_request_whose_connection_fails_twice_is_then_sent_once() {
+        let waited = [Duration::from_secs(1), Duration::from_secs(2)];
+
+        let (client, waits, stub) = client_of_a_late_stub(ok_json_close(r#"[{"id":"l1"}]"#));
+        let labels = client
+            .get_json("read labels", "/boards/BID/labels", &[])
+            .unwrap();
+        assert_eq!(labels[0]["id"], "l1");
+        assert_eq!(*waits.lock().unwrap(), waited);
+        assert_eq!(only_request(&stub).method, "GET");
+
+        let (client, waits, stub) = client_of_a_late_stub(ok_json_close(r#"{"id":"c1"}"#));
+        let card = client
+            .write_json("create card", "POST", "/cards", &[("idList", "l1")], None)
+            .unwrap();
+        assert_eq!(card["id"], "c1");
+        assert_eq!(*waits.lock().unwrap(), waited);
+        let req = only_request(&stub);
+        assert_eq!((req.method.as_str(), req.path()), ("POST", "/cards"));
+    }
+
+    /// A `POST` whose connection closes with no reply is not sent again: Trello may have
+    /// carried it out.
+    #[test]
+    fn a_post_whose_connection_breaks_is_sent_once() {
+        let stub = Stub::serve_seq(vec![String::new()]);
+        let (client, waits) = retrying_client(&stub);
+        client.set_call_deadline(Some(Instant::now() + crate::common::CALL_BUDGET));
+        let err = client.post_comment("c1", "hello").unwrap_err();
+        assert!(matches!(err, BoardError::Transport { .. }), "{err}");
+        assert!(waits.lock().unwrap().is_empty());
+        assert_eq!(stub.captured().method, "POST");
+    }
+
+    /// A `POST` answered with a redirect to where nothing listens is not sent again: Trello
+    /// got it. The redirect is not followed, and is the call's refusal.
+    #[test]
+    fn a_post_answered_with_a_redirect_is_sent_once() {
+        let location = format!("http://{}/", dead_address());
+        let stub = Stub::serve(status_reply(303, &[("Location", &location)]));
+        let (client, waits) = retrying_client(&stub);
+        client.set_call_deadline(Some(Instant::now() + crate::common::CALL_BUDGET));
+        let err = client.post_comment("c1", "hello").unwrap_err();
+        assert!(
+            matches!(err, BoardError::Status { status: 303, .. }),
+            "{err}"
+        );
+        assert!(waits.lock().unwrap().is_empty());
+        assert_eq!(stub.captured().method, "POST");
+    }
+
+    /// A `POST` whose TLS handshake fails was never sent: it is tried again until the call's
+    /// deadline, as for any connection that failed.
+    #[test]
+    fn a_post_whose_tls_handshake_fails_is_tried_again() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let address = listener.local_addr().unwrap();
+        // Hangs up on each of the two handshakes the deadline leaves room for.
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                drop(listener.accept().expect("accept"));
+            }
+        });
+        let (client, waits) = recording(
+            TrelloClient::with_base(format!("https://{address}"), "KEY", "TOK").retrying(),
+        );
+        client.set_call_deadline(Some(Instant::now() + Duration::from_secs(2)));
+        let err = client.post_comment("c1", "hello").unwrap_err();
+        assert!(matches!(err, BoardError::Transport { .. }), "{err}");
+        assert_eq!(*waits.lock().unwrap(), [Duration::from_secs(1)]);
+        server.join().unwrap();
+    }
+
+    /// A GET, a PUT and a DELETE whose connection closes with no reply are sent again, at
+    /// most eight times.
+    #[test]
+    fn a_broken_connection_is_retried_off_a_post_at_most_eight_times() {
+        for method in ["GET", "PUT", "DELETE"] {
+            let stub = Stub::serve_seq(vec![String::new(), ok_json_close("{}")]);
+            let (client, waits) = retrying_client(&stub);
+            client.set_call_deadline(Some(Instant::now() + crate::common::CALL_BUDGET));
+            let req = client.http.request(method, "/cards/c1");
+            client.http.send("t", req).unwrap();
+            assert_eq!(*waits.lock().unwrap(), [Duration::from_secs(1)], "{method}");
+            let seen = stub.captured_seq(2);
+            assert!(seen.iter().all(|r| r.method == method), "{method}");
+        }
+
+        let stub = Stub::serve_seq(vec![String::new(); 9]);
+        let (client, waits) = retrying_client(&stub);
+        client.set_call_deadline(Some(Instant::now() + crate::common::CALL_BUDGET));
+        let err = client.get_json("read card", "/cards/c1", &[]).unwrap_err();
+        assert!(matches!(err, BoardError::Transport { .. }), "{err}");
+        assert_eq!(
+            *waits.lock().unwrap(),
+            [1, 2, 4, 8, 10, 10, 10, 10].map(Duration::from_secs)
+        );
+        assert_eq!(stub.captured_seq(9).len(), 9);
+    }
+
+    /// A lookup that keeps failing ends at the call's deadline, the read and the `POST` alike,
+    /// with the failure a client that does not retry gives. The host has a label over 63
+    /// characters, which the resolver refuses with no network.
+    #[test]
+    fn a_lookup_that_keeps_failing_ends_at_the_deadline_with_its_error() {
+        let base = format!("http://{}", "a".repeat(64));
+        let plain = TrelloClient::with_base(&base, "KEY", "TOK");
+        let read = |client: &TrelloClient| {
+            client
+                .get_json("read labels", "/boards/BID/labels", &[])
+                .unwrap_err()
+        };
+        let create = |client: &TrelloClient| {
+            client
+                .write_json("create card", "POST", "/cards", &[], None)
+                .unwrap_err()
+        };
+        let calls: [&dyn Fn(&TrelloClient) -> BoardError; 2] = [&read, &create];
+        for call in calls {
+            let (client, waits) =
+                recording(TrelloClient::with_base(&base, "KEY", "TOK").retrying());
+            client.set_call_deadline(Some(Instant::now() + Duration::from_secs(2)));
+            let err = call(&client);
+            assert!(matches!(err, BoardError::Transport { .. }), "{err}");
+            assert_eq!(err.to_string(), call(&plain).to_string());
+            assert_eq!(*waits.lock().unwrap(), [Duration::from_secs(1)]);
+        }
     }
 
     /// A 429 that carries rate-limit headers is waited out as long as the largest of them
@@ -3365,8 +3551,9 @@ mod tests {
         assert_eq!(stub.captured_seq(2).len(), 2);
     }
 
-    /// A client not made retrying takes a 429 and a 5xx as the call's error at once, and
-    /// nothing waits.
+    /// A client not made retrying takes a 429, a 5xx and a request that got no answer as the
+    /// call's error at once, and nothing waits. One that waits out rate limits does so too,
+    /// except for the 429.
     #[test]
     fn a_client_not_made_retrying_does_not_retry() {
         for code in [429, 503] {
@@ -3377,6 +3564,20 @@ mod tests {
                 matches!(&err, BoardError::Status { status, .. } if *status == code),
                 "{err}"
             );
+            assert_eq!(stub.captured().method, "GET");
+        }
+
+        let kinds: [fn(TrelloClient) -> TrelloClient; 2] =
+            [|client| client, TrelloClient::waiting_out_rate_limits];
+        for kind in kinds {
+            let dead = format!("http://{}", dead_address());
+            let stub = Stub::serve_seq(vec![String::new()]);
+            for base in [&dead, &stub.base] {
+                let (client, waits) = recording(kind(TrelloClient::with_base(base, "KEY", "TOK")));
+                let err = client.card_comments("c1").unwrap_err();
+                assert!(matches!(err, BoardError::Transport { .. }), "{err}");
+                assert!(waits.lock().unwrap().is_empty(), "{base}");
+            }
             assert_eq!(stub.captured().method, "GET");
         }
     }
