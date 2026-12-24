@@ -14,8 +14,9 @@
 //!    id>/<attachment id>`, a check item's `trello:<card id>/<item id>`), or a value, or
 //!    nothing, in one reply under afkd's 8 MiB for a call ([`fit_call`]).
 //!
-//! A read is never queued: it is done now, a request Trello answered "later" tried again
-//! within the call's deadline, or refused with the reason.
+//! A read is never queued: it is done now, a request that could not be sent or was not
+//! answered, or that Trello answered "later" or failed, tried again within the call's
+//! deadline, or refused with the reason.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

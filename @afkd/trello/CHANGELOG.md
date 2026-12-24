@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.24.2
+
+- A request that could not be sent is tried again. One failed name lookup or refused
+  connection failed a `trello.Account` call, and the run with it. A request Trello never got,
+  since the lookup or the connection failed, is now sent again on every verb, `POST` too,
+  until the call's deadline. One whose connection breaks or times out once made is sent
+  again at most eight times, on every verb but `POST`, which Trello may already have carried
+  out. The waits are one second, doubling, ten at most. The service's own requests are as
+  before.
+
 ## 0.24.1
 
 - A 429 is tried again after ten seconds at most, whatever wait Trello's headers name. Some

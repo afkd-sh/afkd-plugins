@@ -14,9 +14,10 @@
 //! - The **two lists** leg claims, on a real daemon, a card from the second of the two
 //!   lists its `claim_from` names, past a held card in the first.
 //! - The **outage** leg fails a card through both its attempts while Trello is out of
-//!   reach: `on_fail`'s writes come back `.err`, the notes the plugin could not post are said
-//!   lost and never queued, the finish is held, and once Trello is back afkd's `release`
-//!   frees the claim and the card is left in its list.
+//!   reach: each of `on_fail`'s account calls is tried again and then comes back `.err`, the
+//!   notes the plugin could not post are said lost and never replayed or queued, the finish is
+//!   held, and once Trello is back afkd's `release` frees the claim and the card is left in
+//!   its list.
 //! - The **attachments** leg downloads, in `on_claim`, the newest of two plans an earlier
 //!   attempt left on the card with `trello.attachments` and `trello.download_attachment`, and
 //!   finds no patch; its `on_run` then uploads one with `trello.create_attachment`, and the
@@ -698,13 +699,18 @@ widgets :: service(trello) {{
     )
 }
 
+/// How long one of `on_fail`'s writes is tried through an outage: its first read is sent
+/// again after waits of 1, 2, 4 and 8 s and four of 10 s, and then comes back `.err`.
+const RETRIED: Duration = Duration::from_secs(55);
+
 /// The 2026-10-01 incident, replayed on a real daemon: Trello goes out of reach once the
 /// card is claimed and stays out through both failed attempts, the finish and every write
-/// `on_fail` makes. The plugin retries nothing: the attempt notes and the watermark it could
-/// not post are said lost, naming the card, and `on_fail`'s writes come back `.err` — a write
-/// that landed would fault the slot. The finish is held with the claim on the card; once
+/// `on_fail` makes. Each account call `on_fail` makes is tried again before it comes back
+/// `.err` — a write that landed would fault the slot — but the plugin's own notes are posted
+/// once: the attempt notes and the watermark it could not post are said lost, naming the card,
+/// and nothing is replayed or queued. The finish is held with the claim on the card; once
 /// Trello is back afkd's `release` of its key frees the claim, and the card is left in the
-/// list `on_claim` put it in, with no note, no watermark, no Problem label and nothing queued.
+/// list `on_claim` put it in, with no note, no watermark and no Problem label.
 fn fail_one_card_through_an_outage(home: &Path) {
     let (fake, card) = seed();
     fake.list("Backlog");
@@ -720,6 +726,7 @@ fn fail_one_card_through_an_outage(home: &Path) {
     });
 
     fake.outage();
+    let out_since = Instant::now();
     std::fs::write(home.join("release"), "").expect("release the run");
     // Both attempts failed and the finish could not release the claim: the plugin said it
     // would hold it for afkd's later `release`. The watermark and both notes went the same way.
@@ -738,7 +745,8 @@ fn fail_one_card_through_an_outage(home: &Path) {
     // `on_fail` runs after the finish reply: Trello stays out until both of its writes have
     // come back `.err`, or one could land once it is restored.
     let refused = home.join(REFUSED);
-    wait_for(
+    wait_for_within(
+        2 * RETRIED + BUDGET,
         home,
         &fake,
         &card,
@@ -754,8 +762,9 @@ fn fail_one_card_through_an_outage(home: &Path) {
     fake.restore();
 
     // Trello is back: afkd's `release` of the held key deletes the claim, and nothing the
-    // outage swallowed is replayed.
-    wait_for(
+    // outage swallowed is replayed. afkd may wait as long as the outage lasted to call again.
+    wait_for_within(
+        out_since.elapsed() + BUDGET,
         home,
         &fake,
         &card,
@@ -837,7 +846,7 @@ fn two_lists_leg_claims_a_card_from_the_second_list() {
 }
 
 #[test]
-fn outage_leg_a_failed_card_is_held_then_released_with_nothing_retried_or_queued() {
+fn outage_leg_a_failed_card_is_held_then_released_with_nothing_replayed_or_queued() {
     let home = TempDir::new().expect("tempdir");
     let stage_dir = TempDir::new().expect("tempdir");
     install(home.path(), &stage(stage_dir.path()));
