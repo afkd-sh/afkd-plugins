@@ -305,15 +305,16 @@ the member the plugin's credentials authenticate as; it cannot name a real membe
 Trello username is at least three characters long. `add_member` and `remove_member`
 default it to `"me"`, so `trello.add_member(account, card)` adds that member.
 
-**When Trello cannot be reached.** A call Trello could not be reached for, or answered with
-a 429 or a 5xx, is refused at once as a write is (a 429 is waited out within the call's
-deadline), and nothing is queued or retried in the background: the slot sees an `.err` and
-decides. The plugin's own notes, the `[afkd-attempt]` notes of a failed attempt, the
-`[afkd-ran]` watermark and a discuss service's backstop comment, are posted once; one Trello
-does not take is said in one line in the service log, naming the card and the quoted
-comment, and **lost**. A watermark that is lost prunes none of the earlier ones, since the
-newest of them is the boundary the next run reads. A finish whose release does not land is
-not lost: it is held, and afkd releases it on a later beat, as
+**When Trello cannot be reached.** A slot's call that Trello could not be reached for, or
+answered with a 429 or a 5xx, is tried again within the call's deadline, bar a `POST` Trello
+may have carried out, as [**Retries**](#writing-trello-through-a-trelloaccount) says. A call
+that still fails is refused: the slot sees an `.err` and decides, and nothing is queued or
+retried in the background. The plugin's own notes, the `[afkd-attempt]` notes of a failed
+attempt, the `[afkd-ran]` watermark and a discuss service's backstop comment, are posted once
+(a 429 is waited out); one Trello does not take is said in one line in the service log, naming
+the card and the quoted comment, and **lost**. A watermark that is lost prunes none of the
+earlier ones, since the newest of them is the boundary the next run reads. A finish whose
+release does not land is not lost: it is held, and afkd releases it on a later beat, as
 [below](#where-it-differs-from-the-built-in).
 
 **Files on the card.** A comment holds at most 16 384 characters, so a plan, a review or a
@@ -850,13 +851,16 @@ sentence, which names the call.
   every other read says that its reply is too large.
 
 **Retries.** A read is done now or refused; nothing is queued. A request Trello answers
-with a 429 is tried again, on every verb, and one answered with a 5xx on every verb but
-`POST`, which Trello may already have carried out. Each wait is the largest of the
-`x-rate-limit-*-interval-ms` headers the answer carries, or, when it carries none, one
-second, then two, doubling, and never more than ten seconds. A 429 is tried again until
-Trello lets the request through. A wait that would end past the call's deadline, 585 seconds, is not taken: the call
-is refused with the last answer it got. The
-[writes](#writing-trello-through-a-trelloaccount) are retried as a read is, bar the `POST`.
+with a 429 is tried again, and so is one that could not be sent, since the name lookup or
+the connection failed. One Trello answers with a 5xx, or whose connection, once made, breaks
+or times out before Trello answers, is tried again at most eight times; an answer cut off
+partway is refused at once. Each wait is the largest of the
+`x-rate-limit-*-interval-ms` headers the answer carries, or, when there is none, one
+second, then two, doubling, and never more than ten seconds. A 429 and a request that
+could not be sent are tried again until one goes through. A wait that would end past the
+call's deadline, 585 seconds, is not taken: the call is refused with the last answer or
+failure it got. The [writes](#writing-trello-through-a-trelloaccount) are retried as a read
+is, except that a `POST` Trello may have received is not sent again.
 
 ### Two accounts, and from a slot
 
@@ -1035,14 +1039,19 @@ it.
   that writes, as for a read.
 
 **Retries.** A write is done now or refused; nothing is queued, so a write the plugin cannot
-finish is the config's to see and decide on. A request Trello answers with a 429 is tried
-again, on every verb, after the wait Trello's `x-rate-limit-*-interval-ms` headers name or, when
-they name none, one second, then two, doubling, and never more than ten seconds, for as long as
-the wait ends before the call's deadline, 585 seconds; past it the write is refused with the
-last answer Trello gave. A 5xx is tried again on a `PUT`, a `DELETE` and the reads that check what was written, and **never on a
-`POST`**, which Trello may already have carried out: a 5xx on `create_card`, `create_comment`,
-`create_checklist`, `create_check_item`, `create_attachment`, `add_label` or `add_member` is
-refused at once, and none of them is ever sent twice.
+finish is the config's to see and decide on. A request Trello answers with a 429, or one that
+could not be sent since the name lookup or the connection failed, is tried again on every
+verb, `POST` too, since Trello did nothing with it. The wait is what Trello's
+`x-rate-limit-*-interval-ms` headers name or, when there is none, one second, then two,
+doubling, and never more than ten seconds, for as long as the wait ends before the call's
+deadline, 585 seconds; past it the write is refused with the last answer or failure it got.
+A 5xx, or a connection that, once made, breaks or times out before Trello answers, is tried
+again at most eight times on a `PUT`, a `DELETE` and the reads that check what was written, and **never on a
+`POST`**, which Trello may already have carried out: either one on `create_card`,
+`create_comment`, `create_checklist`, `create_check_item`, `create_attachment`, `add_label`
+or `add_member` is refused at once, and Trello carries none of them out twice. For the same
+reason a `POST` follows no redirect: one answered to it refuses the write. The TLS
+handshake is part of the connection, so one that fails is tried again on every verb.
 
 ```conf
 import "std:env"
@@ -1203,7 +1212,7 @@ few things. Each is deliberate, and none changes what a config means.
   written, and each call is one request to the plugin, sent once the plugin's own claim or
   finish has landed: `on_claim` after the claim is won, and the post-run slot after the claim
   is released — so a card moved by `on_done` is, for a moment, unclaimed in its old list.
-  afkd retries no slot's call, and neither does the plugin.
+  afkd retries no slot's call; the plugin retries only the requests a call sends to Trello.
 - **`me`, not `self`.** The member the credentials authenticate as is `"me"` in a call or a
   setting — Trello's own alias for it — where the built-in reserved the word `self`; a
   member call left without one adds or removes that member.

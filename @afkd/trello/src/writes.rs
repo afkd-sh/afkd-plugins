@@ -16,10 +16,11 @@
 //!    `attachments` hands back; a delete answers `{"ok":true}` and no handle.
 //!
 //! A write is never queued: it is done now, or refused with the reason. A request Trello
-//! answered "too many requests" is tried again within the call's deadline, and a 5xx is tried
-//! again on every verb but `POST`, which Trello may already have carried out, so a card is
-//! never made twice. When Trello refuses a write it says why, and the refusal keeps its words:
-//! another member's comment is not the token's to edit.
+//! never got, or answered "too many requests", is tried again within the call's deadline. A
+//! 5xx or a connection that broke is tried again on every verb but `POST`, which Trello may
+//! already have carried out, so a card is never made twice. When Trello refuses a write it
+//! says why, and the refusal keeps its words: another member's comment is not the token's to
+//! edit.
 
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
