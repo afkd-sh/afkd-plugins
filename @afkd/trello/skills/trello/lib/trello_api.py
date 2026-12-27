@@ -69,7 +69,7 @@ MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 # The latest `due`, in unix milliseconds, that is a date of four digits: 9999-12-31.
 MAX_DUE_MS = 253_402_300_799_999
 
-# The most either read returns, and Trello's own page.
+# The most comments a read returns, and Trello's own page.
 MAX_LIMIT = 1000
 
 # The one member `me` names: whoever the credential acts as.

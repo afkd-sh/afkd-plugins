@@ -473,17 +473,15 @@ fn cards_refuses_a_name_the_board_lacks_before_it_reads_a_card() {
         "no card was read"
     );
 
-    // A limit outside 1 to 1000 is refused before any request.
+    // A limit below 1 is refused before any request.
     let fresh = board();
-    for limit in ["0", "1001"] {
-        refused(
-            "cards.py",
-            &["--board", BOARD, "--limit", limit],
-            &fresh.fake,
-            2,
-            "outside 1 to 1000",
-        );
-    }
+    refused(
+        "cards.py",
+        &["--board", BOARD, "--limit", "0"],
+        &fresh.fake,
+        2,
+        "limit 0 is below 1",
+    );
     refused(
         "cards.py",
         &["--board", "nope"],

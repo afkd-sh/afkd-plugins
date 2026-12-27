@@ -21,13 +21,13 @@ import trello_api as trello  # noqa: E402
 
 
 def limit_arg(text):
-    """An argparse type: a count from 1 to 1000."""
+    """An argparse type: a count of 1 or more."""
     try:
         limit = int(text)
     except ValueError:
         raise argparse.ArgumentTypeError(f"{text!r} is no whole number") from None
-    if not 1 <= limit <= trello.MAX_LIMIT:
-        raise argparse.ArgumentTypeError(f"limit {limit} is outside 1 to {trello.MAX_LIMIT}")
+    if limit < 1:
+        raise argparse.ArgumentTypeError(f"limit {limit} is below 1")
     return limit
 
 
@@ -78,7 +78,7 @@ def main():
     parser.add_argument(
         "--include_archived", action="store_true", help="archived cards and lists too"
     )
-    parser.add_argument("--limit", type=limit_arg, default=100, help="1 to 1000 (default 100)")
+    parser.add_argument("--limit", type=limit_arg, default=100, help="1 or more (default 100)")
     args = parser.parse_args()
 
     board_id, short = trello.read_board(trello.board_ref(args))

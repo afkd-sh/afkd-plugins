@@ -296,8 +296,7 @@ fn cards_filters_each_alone_and_together() {
     plugin.finish();
 }
 
-/// `limit` cuts the ordered cards at 1 and at 1000, and a read with none gives the first
-/// hundred.
+/// `limit` cuts the ordered cards, and one below 1 is refused.
 #[test]
 fn cards_cuts_at_the_limit() {
     let b = rich();
@@ -311,12 +310,9 @@ fn cards_cuts_at_the_limit() {
         ids(&first_four),
         ["BklgTwo2", "BklgTre3", "BklgOne1", "DoingOne"]
     );
-    for limit in [0, 1001, -1] {
+    for limit in [0, -1] {
         let reply = plugin.read("cards", b.args(json!({ "limit": limit })));
-        assert_eq!(
-            refusal(&reply),
-            format!("cards: limit {limit} is outside 1 to 1000")
-        );
+        assert_eq!(refusal(&reply), format!("cards: limit {limit} is below 1"));
     }
     plugin.finish();
 }
@@ -389,8 +385,8 @@ fn card_refuses_an_unknown_id_naming_it_and_an_id_it_cannot_use() {
 
 /// A board of more than Trello's 1000 cards is read to its end, in two pages, and ordered as a
 /// whole: the first thousand, top to bottom, are the oldest, which the newest-first first page
-/// does not hold. A default read gives a hundred, and `include_archived` reads the closed
-/// cards past the thousand too.
+/// does not hold. A `limit` past the thousand gives every card, a default read a hundred, and
+/// `include_archived` reads the closed cards past the thousand too.
 #[test]
 fn cards_reads_a_board_of_more_than_a_thousand_cards() {
     let fake = FakeTrello::start();
@@ -423,15 +419,19 @@ fn cards_reads_a_board_of_more_than_a_thousand_cards() {
         "the second page is read from below the first's lowest id"
     );
 
+    let every = plugin.read("cards", args(json!({"limit": 5000})));
+    let want: Vec<String> = (1..=1100).map(|n| format!("Big{n:05}")).collect();
+    assert_eq!(ids(&every), want, "every card of the board, top to bottom");
+
     let default = plugin.read("cards", args(json!({})));
     assert_eq!(handles(&default).len(), 100);
     // Closed cards past the thousand are read too, with `include_archived`.
     fake.archive(&fake.card_in(&list, "Big01101", "Last", ""));
     let all = plugin.read(
         "cards",
-        args(json!({"include_archived": true, "limit": 1000})),
+        args(json!({"include_archived": true, "limit": 5000})),
     );
-    assert_eq!(handles(&all).len(), 1000);
+    assert_eq!(handles(&all).len(), 1101);
     plugin.finish();
 }
 

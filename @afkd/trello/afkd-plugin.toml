@@ -1,5 +1,5 @@
 name = "@afkd/trello"
-version = "0.24.2"
+version = "0.25.0"
 proto = 2
 shape = "provider"
 source = "https://github.com/afkd-sh/afkd-plugins"
@@ -556,10 +556,10 @@ returns = "list[Card]"
   named_only = true
   default = false
 
-  # 1 to 1000, Trello's largest page.
+  # 1 or more, with no upper bound, since the board is read whole whatever it is.
   [[action.param]]
   name = "limit"
-  doc = "How many cards to read at most, 1 to 1000"
+  doc = "How many cards to read at most, 1 or more"
   type = "int"
   named_only = true
   default = 100

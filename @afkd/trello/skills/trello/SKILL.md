@@ -319,7 +319,8 @@ each list top to bottom. The filters, each a flag:
   of the members given (`me` included). Each is repeatable, and a name the board lacks is
   refused naming the ones it has.
 - `--include_archived` — archived cards, and cards in archived lists, too.
-- `--limit N` — 1 to 1000 (default 100).
+- `--limit N` — the first N of them, 1 or more (default 100); past the board's size it keeps
+  every card.
 - `--board ID` — a different board (overrides `$TRELLO_BOARD_ID`).
 
 ## Attachments

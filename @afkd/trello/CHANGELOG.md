@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.0
+
+- `trello.cards` takes any `limit` of 1 or more, and so does the skill's `cards.py --limit`.
+  Both read the whole board, past Trello's 1000 cards, but refused a `limit` over 1000, so a
+  config could not read every card of a larger list and was not told that some were left out.
+  A `limit` past the board's size gives every card. `trello.comments` keeps 1 to 1000.
+
 ## 0.24.2
 
 - A request that could not be sent is tried again. One failed name lookup or refused

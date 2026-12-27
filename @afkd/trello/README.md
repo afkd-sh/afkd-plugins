@@ -818,7 +818,7 @@ All are named-only and may be left out.
 | `without_labels`   | `list[str]`     | cards carrying none |
 | `members`          | `list[str]`     | cards any of these members is on, `"me"` allowed |
 | `include_archived` | `bool = false`  | archived cards and the cards of archived lists too |
-| `limit`            | `int = 100`     | 1 to 1000 |
+| `limit`            | `int = 100`     | the first of them, 1 or more; a `limit` past the board's size keeps every card |
 
 - A list, label or member the board has none of is an `.err` naming the ones there are,
   `cards: the board has no label named "Hold"; its labels are "afkd/ready", "Problem"`. A list
@@ -826,8 +826,8 @@ All are named-only and may be left out.
   <id>, <id>); name one of them by renaming the other`. Both are found before any card is
   read. An archived list is named only with `include_archived`.
 - A filter that names nothing is refused rather than read as keeping nothing, ``cards: `list`
-  is empty; leave it out to keep every card``, and so is a `limit` outside 1 to 1000, as is a
-  `comments` `limit`.
+  is empty; leave it out to keep every card``, and so is a `limit` below 1. A `comments`
+  `limit` is refused outside 1 to 1000.
 - A card with only a colour-only label has no label names, so `labels` never matches it and
   `without_labels` never excludes it.
 

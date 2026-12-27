@@ -63,11 +63,11 @@ const DEFAULT_CARDS: i64 = 100;
 /// How many comments `comments` reads when its `limit` is left out.
 const DEFAULT_COMMENTS: i64 = 200;
 
-/// The most either read returns, and Trello's own page: it answers no more than 1000 cards
-/// or actions, and refuses a `limit` of 1001.
-const MAX_LIMIT: i64 = 1000;
+/// The most comments `comments` returns.
+const MAX_COMMENTS: i64 = 1000;
 
-/// [`MAX_LIMIT`] as a count.
+/// Trello's own page: it answers no more than 1000 cards or actions, and refuses a `limit`
+/// of 1001.
 const PAGE: usize = 1000;
 
 /// The card fields a board read asks for: every one a `trello.Card` carries, no more, so a
@@ -198,9 +198,9 @@ pub(crate) fn fit_call(action: &str, line: String) -> Result<String, String> {
 ///
 /// Returns the sentence for an `acct` that is no account or holds an empty key or token, an
 /// argument missing or of another type than the manifest's, a `card` of an empty `id`, an
-/// empty filter list, a `limit`
-/// outside 1 to 1000, a handle whose key is none of the kind the read takes, and a
-/// `download_attachment` to a path that is not absolute.
+/// empty filter list, a `limit` below 1 or, of `comments`, above 1000, a handle whose key is
+/// none of the kind the read takes, and a `download_attachment` to a path that is not
+/// absolute.
 pub(crate) fn decode(
     action: &str,
     args: &Map<String, Value>,
@@ -222,7 +222,7 @@ pub(crate) fn decode(
                 .unwrap_or(DEFAULT_COMMENTS);
             ReadCall::Comments {
                 card: card_arg(action, args)?,
-                limit: limit_of(action, limit)?,
+                limit: comments_limit(limit)?,
             }
         }
         "checklists" => ReadCall::Checklists(card_arg(action, args)?),
@@ -270,14 +270,23 @@ pub(crate) fn board_arg(action: &str, args: &Map<String, Value>) -> Result<Strin
     Ok(derive_board_id(address.trim()))
 }
 
-/// A `limit` of `action` as a count, or the sentence refusing one outside 1 to 1000.
-fn limit_of(action: &str, limit: i64) -> Result<usize, String> {
-    if !(1..=MAX_LIMIT).contains(&limit) {
+/// The `limit` of `comments` as a count, or the sentence refusing one outside 1 to 1000.
+fn comments_limit(limit: i64) -> Result<usize, String> {
+    if !(1..=MAX_COMMENTS).contains(&limit) {
         return Err(format!(
-            "{action}: limit {limit} is outside 1 to {MAX_LIMIT}"
+            "comments: limit {limit} is outside 1 to {MAX_COMMENTS}"
         ));
     }
     Ok(usize::try_from(limit).unwrap_or(1))
+}
+
+/// The `limit` of `cards` as a count, or the sentence refusing one below 1. It has no upper
+/// bound: the board is read whole whatever the limit is.
+fn cards_limit(limit: i64) -> Result<usize, String> {
+    if limit < 1 {
+        return Err(format!("cards: limit {limit} is below 1"));
+    }
+    Ok(usize::try_from(limit).unwrap_or(usize::MAX))
 }
 
 /// What `cards` keeps and how it reads them, as `args` say.
@@ -292,7 +301,7 @@ fn card_query(args: &Map<String, Value>) -> Result<CardQuery, String> {
         members: names(args, "members")?,
         include_archived: optional(action, args, "include_archived", Value::as_bool, "a bool")?
             .unwrap_or(false),
-        limit: limit_of(action, limit)?,
+        limit: cards_limit(limit)?,
     })
 }
 
@@ -1199,7 +1208,7 @@ mod tests {
     }
 
     /// Each argument a read cannot use is refused in its own sentence before any request: a
-    /// missing or empty account field, an empty filter, a limit outside 1 to 1000, a value of
+    /// missing or empty account field, an empty filter, a limit out of range, a value of
     /// another type, a handle that is none or of another kind of key, and a relative path.
     #[test]
     fn a_read_refuses_what_it_cannot_use() {
@@ -1259,12 +1268,12 @@ mod tests {
             (
                 "cards",
                 json!({"board": board, "limit": 0}),
-                "cards: limit 0 is outside 1 to 1000",
+                "cards: limit 0 is below 1",
             ),
             (
                 "cards",
-                json!({"board": board, "limit": 1001}),
-                "cards: limit 1001 is outside 1 to 1000",
+                json!({"board": board, "limit": -1}),
+                "cards: limit -1 is below 1",
             ),
             (
                 "cards",
