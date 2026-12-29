@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.25.1
+
+- A card that afkd handed back before its run started keeps its list and its place. A service
+  that stopped or reloaded after it claimed a card, but before the run began, moved the card
+  to the bottom of the list it was claimed from as if the run had crashed, so it lost its turn
+  although nothing had run on it. Only its claim comment is deleted now. A parked card claimed
+  again outside `claim_from` still goes to the first `claim_from` list, and a card whose run
+  crashed, whose `on_claim` failed or whose finish was given up on still goes to the bottom.
+
 ## 0.25.0
 
 - `trello.cards` takes any `limit` of 1 or more, and so does the skill's `cards.py --limit`.

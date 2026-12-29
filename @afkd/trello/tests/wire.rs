@@ -616,8 +616,8 @@ fn classify_parks_on_the_marker_and_echoes_otherwise() {
 // --- release ---
 
 /// A crashed run's claim is reversed — the claim deleted and the card moved to the
-/// bottom of `claim_from`, where the poll finds it again; a unit afkd hands straight back
-/// is reversed and forgotten; and a key with no `#` names nothing.
+/// bottom of `claim_from`, where the poll finds it again; a live unit's plain release
+/// reverses it too and forgets it; and a key with no `#` names nothing.
 #[test]
 fn release_reverses_a_crashed_claim_and_reads_every_key_shape() {
     let b = board();
@@ -662,6 +662,44 @@ fn release_reverses_a_crashed_claim_and_reads_every_key_shape() {
             json!({"released": null})
         );
     }
+    plugin.finish();
+}
+
+/// A unit afkd hands back before its run keeps its place: the claim and its record go and
+/// the card is not moved. The next release of it, unmarked, takes it to the bottom.
+#[test]
+fn release_marked_handed_back_leaves_the_card_in_its_place() {
+    let b = board();
+    let queued = b.fake.card("Up for Grabs", "Qu3u3d00", "Next in line", "");
+    let state = TempDir::new("state");
+    let mut plugin = Plugin::armed_with(DEVELOP, OWNER, Some(state.path()), settings(&b.fake));
+    let unit = claim_one(&mut plugin);
+    assert_eq!(unit["thread"], SHORT_LINK);
+
+    assert_eq!(
+        plugin.call(json!({"call": "release", "key": unit["key"], "handed_back": true})),
+        json!({"released": true})
+    );
+    assert!(claims(&b.fake, &b.card).is_empty());
+    assert_eq!(
+        b.fake.cards_in("Up for Grabs"),
+        [b.card.clone(), queued.clone()]
+    );
+    assert_eq!(
+        std::fs::read_dir(state.path().join("claims"))
+            .unwrap()
+            .count(),
+        0,
+        "the record goes with the release"
+    );
+
+    let again = claim_one(&mut plugin);
+    assert_eq!(again["key"], unit["key"], "it is still first in line");
+    assert_eq!(
+        plugin.call(json!({"call": "release", "key": again["key"]})),
+        json!({"released": true})
+    );
+    assert_eq!(b.fake.cards_in("Up for Grabs"), [queued, b.card.clone()]);
     plugin.finish();
 }
 

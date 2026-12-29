@@ -401,11 +401,14 @@ per card. The slots move, complete, or archive the card as work starts, finishes
 **Intake.** `claim_from` names one list or several, `claim_from "To Do"` or
 `claim_from "Ideas", "To Do"`. The poll goes through them in the order written, each from
 the top, and claims the first card that passes every gate below; the gates mean the same in
-every list. A name the board has no list for fails the poll, naming it. A card the plugin
-puts back — its run crashed, or afkd handed it back unrun — goes to the bottom of the list
-it was claimed from, so a card that keeps crashing cannot starve the head of the queue. A
-parked card claimed again once answered goes back to the list it sat in when that is one of
-`claim_from`'s, and otherwise to the first.
+every list. A name the board has no list for fails the poll, naming it. A card whose run
+crashed, whose `on_claim` failed or whose finish could not be delivered goes to the bottom
+of the list it was claimed from, so a card that keeps crashing cannot starve the head of the
+queue. For a parked card claimed again once answered, that is the list it sat in when it is
+one of `claim_from`'s, and otherwise the first. A card afkd hands back because its service
+stopped or reloaded before the run started keeps its list and its place: only its claim
+comment is deleted. The one exception is a parked card claimed again outside `claim_from`,
+which goes to the first `claim_from` list.
 
 By default the poll claims the first card it comes to, the head of the first list that
 holds one. With

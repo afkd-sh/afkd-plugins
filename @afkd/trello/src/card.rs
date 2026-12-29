@@ -19,10 +19,11 @@
 //! way round.
 //!
 //! The wire changes three things. afkd's stop is invisible here, so a claim never
-//! abandons mid-settle: a unit polled during a stop is handed straight back with
-//! `release`, which takes the ordinary reversal. The poll runs under a scan budget, so one
-//! slow board does not hold a beat's scan for long. And the lines go to [`Diag`], whose running form is
-//! stderr.
+//! abandons mid-settle: a unit polled during a stop is handed straight back with a
+//! `release` marked `handed_back`, which leaves the card in its place
+//! ([`hand_back`](TrelloUnits::hand_back)). The poll runs under a scan budget, so one slow
+//! board does not hold a beat's scan for long. And the lines go to [`Diag`], whose running
+//! form is stderr.
 //!
 //! A claimed card's key is `trello:<card id>`, the key a read of the same card hands out, so
 //! the claimed card and the card read are `==`. What a release needs of the claim — its
@@ -978,7 +979,8 @@ impl TrelloUnits {
         }
     }
 
-    /// Release a claim comment this poll posted but will not keep. Best-effort but not
+    /// Delete a claim comment of ours that is not to be kept: one a poll posted and gives
+    /// up, or a unit's that [`hand_back`](Self::hand_back) returns. Best-effort but not
     /// silent.
     fn drop_claim(&self, card_id: &str, claim_id: &str, diag: &dyn Diag) {
         if let Err(e) = self.board.delete_comment(card_id, claim_id) {
@@ -1134,7 +1136,8 @@ impl TrelloUnits {
     /// `Some(true)`; anything left is kept and `Some(false)`, until the board refuses it
     /// or [`RETRY_FOR`] has gone by — after which the card takes the reversal below.
     ///
-    /// **Otherwise it is a crash victim**, or a unit afkd handed back unrun: prune the
+    /// **Otherwise it is a crash victim**, or a unit whose `on_claim` failed (a live unit
+    /// handed back unrun goes to [`hand_back`](Self::hand_back) instead): prune the
     /// `[afkd-claim]` comment and move the card back to the **bottom** of the list it was
     /// claimed from — the first `claim_from` list for a claim that names none — so a
     /// repeatedly-crashing card cannot starve the queue head. Best-effort: a board
@@ -1170,6 +1173,19 @@ impl TrelloUnits {
         self.move_back(&record.card_id, record.list_id.as_deref(), diag);
         self.forget_record(&record.card_id, diag);
         Some(true)
+    }
+
+    /// Give back a unit nothing ran on, which afkd handed back before its run: its claim
+    /// comment is deleted and the card keeps its list and its place. The one card moved is
+    /// one the sweep claimed outside every `claim_from` list: it goes to the bottom of the
+    /// first, since its badge is off and nothing else would find it. Best-effort but not
+    /// silent.
+    pub(crate) fn hand_back(&self, unit: &Unit, diag: &dyn Diag) {
+        self.drop_claim(&unit.card.id, &unit.claim_id, diag);
+        if !self.claim_from.contains(&unit.fields.list) {
+            self.move_back(&unit.card.id, None, diag);
+        }
+        self.forget_record(&unit.card.id, diag);
     }
 
     /// What the release of `key` does: the claim its record names, the claim an older
@@ -4327,9 +4343,9 @@ mod tests {
         assert!(run.delivered);
     }
 
-    /// A unit that never reached `finish` — its run died, or afkd handed it straight back
-    /// during a stop — has nothing recorded as owed, so its `release` takes the
-    /// crash-victim arm: prune the claim, move the card back to the list the poll reads.
+    /// A unit that never reached `finish` — its run died, or its `on_claim` failed — has
+    /// nothing recorded as owed, so its `release` takes the crash-victim arm: prune the
+    /// claim, move the card back to the list the poll reads.
     #[test]
     fn a_unit_that_never_finished_is_reversed_by_release() {
         let h = Harness::new(cfg(), "me");

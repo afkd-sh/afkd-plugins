@@ -162,9 +162,9 @@ impl Plugin {
                 )
             }
             Request::Poll => on_armed(armed, clock, |a| a.poll(clock, diag)),
-            Request::Release { key } => {
-                on_armed(armed, clock, |a| a.release(&key, clock.now(), diag))
-            }
+            Request::Release { key, handed_back } => on_armed(armed, clock, |a| {
+                a.release(&key, handed_back, clock.now(), diag)
+            }),
             Request::Renew { key, renewal } => {
                 on_armed(armed, clock, |a| a.renew(&key, renewal, diag))
             }
@@ -378,10 +378,22 @@ impl Armed {
 
     /// Release a journal key — a crashed run's, a `held` finish's, a unit afkd handed
     /// straight back, or one whose `on_claim` failed — and forget it.
-    fn release(&mut self, key: &str, now: Instant, diag: &dyn Diag) -> Answer {
-        self.live.remove(key);
+    ///
+    /// A unit afkd marks `handed_back` while this plugin still holds it live keeps its
+    /// place: nothing ran on it, so only its claim is pruned — unless it is a parked card
+    /// claimed again outside every `claim_from` list, which goes to the first
+    /// ([`TrelloUnits::hand_back`]). Every other key goes through
+    /// [`TrelloUnits::release_stale`], to the bottom of its list.
+    fn release(&mut self, key: &str, handed_back: bool, now: Instant, diag: &dyn Diag) -> Answer {
+        let live = self.live.remove(key);
         self.units.remove_task_files(key, diag);
-        let released = self.units.release_stale(key, now, diag);
+        let released = match live {
+            Some(live) if handed_back => {
+                self.units.hand_back(&live.unit, diag);
+                Some(true)
+            }
+            _ => self.units.release_stale(key, now, diag),
+        };
         Answer::Reply(json!({ "released": released }).to_string())
     }
 
@@ -1061,8 +1073,8 @@ mod tests {
         );
     }
 
-    /// `release` maps every key shape: a live unit (afkd's stop hand-back) is reversed and
-    /// forgotten, a crash victim is reversed, and a key with no `#` names nothing.
+    /// `release` maps every key shape: a live unit is reversed and forgotten, a crash
+    /// victim is reversed, and a key with no `#` names nothing.
     #[test]
     fn release_reverses_a_live_unit_and_a_victim_and_nulls_garbage() {
         let mut f = Fixture::armed(settings());
@@ -1101,6 +1113,115 @@ mod tests {
                 f.call(json!({"call": "release", "key": key})),
                 json!({"released": null})
             );
+        }
+    }
+
+    /// The ids of the cards in `list`, in board order.
+    fn cards_in(board: &MockBoard, list: &str) -> Vec<String> {
+        board
+            .list_cards(list)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.id)
+            .collect()
+    }
+
+    /// The card moves the board was asked for.
+    fn moves(board: &MockBoard) -> Vec<Action> {
+        board
+            .actions()
+            .into_iter()
+            .filter(|a| matches!(a, Action::Move { .. }))
+            .collect()
+    }
+
+    /// A unit handed back before its run keeps its list and its place with only its claim
+    /// deleted, and is forgotten; the next release of it, unmarked, takes it to the bottom.
+    #[test]
+    fn a_unit_handed_back_keeps_its_place_and_a_plain_release_does_not() {
+        let mut f = Fixture::armed(settings());
+        seed(&f.board);
+        f.board
+            .add_card("Up for Grabs", "card2", "Next in line", "");
+        let key = f.poll()["unit"]["key"].clone();
+
+        assert_eq!(
+            f.call(json!({"call": "release", "key": key, "handed_back": true})),
+            json!({"released": true})
+        );
+        assert_eq!(claims_on(&f.board, "card1"), 0);
+        assert_eq!(moves(&f.board), []);
+        assert_eq!(cards_in(&f.board, "Up for Grabs"), ["card1", "card2"]);
+        assert_eq!(
+            f.call(json!({"call": "renew", "key": key, "renewal": 1})),
+            json!({"ok": false}),
+            "a handed-back unit is forgotten"
+        );
+
+        assert_eq!(f.poll()["unit"]["key"], key, "it is still first in line");
+        assert_eq!(
+            f.call(json!({"call": "release", "key": key})),
+            json!({"released": true})
+        );
+        assert_eq!(claims_on(&f.board, "card1"), 0);
+        assert_eq!(cards_in(&f.board, "Up for Grabs"), ["card2", "card1"]);
+    }
+
+    /// A held finish has run, so the mark does not keep its card: once the board refuses
+    /// what is owed, it goes to the bottom.
+    #[test]
+    fn a_held_finish_marked_handed_back_goes_to_the_bottom() {
+        let mut f = Fixture::armed(settings());
+        seed(&f.board);
+        f.board
+            .add_card("Up for Grabs", "card2", "Next in line", "");
+        let key = f.poll()["unit"]["key"].clone();
+        f.board.fail("delete comment");
+        assert_eq!(f.finish(&key, "clean"), json!({"ok": true, "held": true}));
+
+        f.board.fail_status("delete comment", 403);
+        assert_eq!(
+            f.call(json!({"call": "release", "key": key, "handed_back": true})),
+            json!({"released": true})
+        );
+        assert_eq!(cards_in(&f.board, "Up for Grabs"), ["card2", "card1"]);
+    }
+
+    /// An answered parked card the sweep claims and afkd hands back keeps its place in a
+    /// `claim_from` list; outside every one, where nothing would find it without its badge,
+    /// it goes to the bottom of the first.
+    #[test]
+    fn a_parked_card_handed_back_stays_only_in_a_claim_from_list() {
+        for (parked_in, grabs, review) in [
+            ("Review", vec!["card1"], vec!["parked", "other"]),
+            ("In Progress", vec!["card1", "parked"], vec!["other"]),
+        ] {
+            let mut settings = settings();
+            settings["claim_from"] = json!(["Up for Grabs", "Review"]);
+            let mut f = Fixture::armed(settings);
+            seed(&f.board);
+            f.board.add_card(parked_in, "parked", "Which voice?", "");
+            f.board.add_card("Review", "other", "Behind it", "");
+            f.board
+                .add_label("BID", "parked", "Awaiting Reply")
+                .unwrap();
+            f.board.seed_comment(
+                "parked",
+                "park",
+                &format!("[afkd-park] service={SERVICE}"),
+                500,
+            );
+            f.board.seed_comment("parked", "answer", "Without.", 600);
+            let unit = f.poll()["unit"].clone();
+            assert_eq!(unit["key"], "trello:parked", "{:?}", f.diag.errs());
+
+            assert_eq!(
+                f.call(json!({"call": "release", "key": unit["key"], "handed_back": true})),
+                json!({"released": true})
+            );
+            assert_eq!(claims_on(&f.board, "parked"), 0, "{parked_in}");
+            assert_eq!(cards_in(&f.board, "Up for Grabs"), grabs, "{parked_in}");
+            assert_eq!(cards_in(&f.board, "Review"), review, "{parked_in}");
         }
     }
 
