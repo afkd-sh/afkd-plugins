@@ -32,11 +32,11 @@ pub(crate) const POLL_BUDGET: Duration = Duration::from_secs(20);
 pub(crate) const CALL_BUDGET: Duration = Duration::from_secs(585);
 
 /// A scan with less than this left of the call's [`CALL_BUDGET`] posts no claim: a claim
-/// cut off after its comment lands leaves a live lease that `drop_claim` can no longer
-/// delete, keeping every service off the card for the lease's lifetime. A minute holds the
-/// claim's [`CLAIM_SETTLE`](crate::claim::CLAIM_SETTLE) and leaves room for the post before
-/// it and the re-read and release after it to wait out several 429s on Trello's ten-second
-/// window.
+/// cut off after its comment lands leaves a live lease that `drop_claim` cannot delete
+/// within the call, keeping every service off the card until a later poll deletes it. A
+/// minute holds the claim's [`CLAIM_SETTLE`](crate::claim::CLAIM_SETTLE) and leaves room
+/// for the post before it and the re-read and release after it to wait out several 429s on
+/// Trello's ten-second window.
 pub(crate) const CLAIM_RESERVE: Duration = Duration::from_secs(60);
 
 /// Lock `m`, recovering the data from a poisoned lock rather than panicking: a panic

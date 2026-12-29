@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.25.2
+
+- A claim comment whose delete failed is deleted on the next poll. When Trello did not answer
+  the delete of a claim the plugin gave up, after a lost race, a failed read or a release,
+  the comment stayed and every service stepped over the card for an hour. The plugin now
+  remembers it, in `dropped-claims/` in its state directory, so a restart keeps it, and each
+  poll tries the delete again before it searches for a card.
+- A release with no record of its claim now deletes only claims that have gone an hour
+  unrenewed. It deleted every claim of the token's member but its own process's, which on
+  a board that two machines share could be the live claim of the other. So a fresh claim
+  left by the process before a restart now ages out.
+
 ## 0.25.1
 
 - A card that afkd handed back before its run started keeps its list and its place. A service

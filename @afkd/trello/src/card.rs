@@ -31,6 +31,11 @@
 //! kept in memory and, when afkd names the plugin's directory, in a file there, so a restart
 //! still returns a second-list card to its list. A `trello:` key with no record is released
 //! by a rule that holds across a restart ([`release_unrecorded`](TrelloUnits::release_unrecorded)).
+//!
+//! A claim comment of ours that is given up and cannot be deleted would keep every service
+//! off its card for the claim's lifetime. The plugin remembers it, in memory or in a file in
+//! that same directory, and each poll tries the delete again
+//! ([`delete_dropped`](TrelloUnits::delete_dropped)).
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -196,6 +201,22 @@ pub(crate) struct ClaimRecord {
     pub(crate) list_id: Option<String>,
 }
 
+/// A claim comment of ours that was given up and could not be deleted: what a later poll
+/// needs to delete it.
+///
+/// Kept, when afkd named a directory for it, in
+/// `<state_dir>/dropped-claims/<claim id>.json`, a file to each claim, so the services and
+/// pool copies that share the directory need no lock over it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct DroppedClaim {
+    /// The board of the card, so only a service on that board tries the delete.
+    board_id: String,
+    card_id: String,
+    claim_id: String,
+    /// When the claim was given up: nothing renews it after that.
+    dropped_at: SystemTime,
+}
+
 /// What a release of a key does, as the key and the plugin's records read it.
 enum Release {
     /// The claim comment `claim_id` is known: it is deleted, and the card returns to the
@@ -342,6 +363,8 @@ pub(crate) struct TrelloUnits {
     state_dir: Option<PathBuf>,
     /// The claims this process holds, by card id: what a release of the card's key needs.
     records: Mutex<BTreeMap<String, ClaimRecord>>,
+    /// The dropped claims that no file holds: there is no `state_dir`, or the write failed.
+    dropped: Mutex<Vec<DroppedClaim>>,
 }
 
 impl TrelloUnits {
@@ -356,6 +379,7 @@ impl TrelloUnits {
         Self {
             state_dir,
             records: Mutex::new(BTreeMap::new()),
+            dropped: Mutex::new(Vec::new()),
             board,
             board_id: cfg.board_id.clone(),
             claim_from: cfg.claim_from.clone(),
@@ -410,15 +434,7 @@ impl TrelloUnits {
     /// record stays in memory: the claim goes on, and only a restart would miss it.
     fn keep_record(&self, record: ClaimRecord, diag: &dyn Diag) {
         if let Some(path) = self.record_path(&record.card_id) {
-            let written = path
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| {
-                    serde_json::to_vec(&record)
-                        .map_err(std::io::Error::other)
-                        .and_then(|bytes| write_atomic(&path, &bytes))
-                });
-            if let Err(e) = written {
+            if let Err(e) = write_json(&path, &record) {
                 diag.err(&format_args!(
                     "cannot record the claim on card {} in {}: {e}",
                     record.card_id,
@@ -468,10 +484,92 @@ impl TrelloUnits {
     fn forget_record(&self, card_id: &str, diag: &dyn Diag) {
         lock(&self.records).remove(card_id);
         if let Some(path) = self.record_path(card_id) {
-            match std::fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => diag.err(&format_args!("cannot remove {}: {e}", path.display())),
+            remove_file(&path, diag);
+        }
+    }
+
+    /// The folder the dropped claims are filed in, when there is a directory for it.
+    fn dropped_dir(&self) -> Option<PathBuf> {
+        Some(self.state_dir.as_ref()?.join("dropped-claims"))
+    }
+
+    /// The file holding the dropped claim `claim_id`, when there is a directory for it.
+    fn dropped_path(&self, claim_id: &str) -> Option<PathBuf> {
+        Some(
+            self.dropped_dir()?
+                .join(format!("{}.json", sanitize(claim_id))),
+        )
+    }
+
+    /// Remember `claim` for a later poll to delete: in a file of its own, else in memory,
+    /// where only a restart would lose it. A write that fails is diagnosed.
+    fn remember_dropped(&self, claim: DroppedClaim, diag: &dyn Diag) {
+        if let Some(path) = self.dropped_path(&claim.claim_id) {
+            match write_json(&path, &claim) {
+                Ok(()) => return,
+                Err(e) => diag.err(&format_args!(
+                    "cannot remember the claim on card {} in {}: {e}",
+                    claim.card_id,
+                    path.display()
+                )),
+            }
+        }
+        lock(&self.dropped).push(claim);
+    }
+
+    /// Every dropped claim still remembered: those held in memory, and those filed in the
+    /// plugin's directory, by this process, an earlier one or a sibling.
+    fn dropped_claims(&self, diag: &dyn Diag) -> Vec<DroppedClaim> {
+        let mut claims = lock(&self.dropped).clone();
+        let Some(dir) = self.dropped_dir() else {
+            return claims;
+        };
+        match std::fs::read_dir(&dir) {
+            Ok(entries) => claims.extend(
+                entries
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+                    .filter_map(|path| read_dropped(&path, diag)),
+            ),
+            // No claim was ever dropped.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => diag.err(&format_args!("cannot read {}: {e}", dir.display())),
+        }
+        claims
+    }
+
+    /// Forget the dropped claim `claim`, in memory and in its file.
+    fn forget_dropped(&self, claim: &DroppedClaim, diag: &dyn Diag) {
+        lock(&self.dropped).retain(|held| held.claim_id != claim.claim_id);
+        if let Some(path) = self.dropped_path(&claim.claim_id) {
+            remove_file(&path, diag);
+        }
+    }
+
+    /// Try again to delete each dropped claim, by the id of its comment, so no other claim
+    /// can be hit. One that is deleted, or already gone, is forgotten, and so is one dropped
+    /// longer ago than the claim lifetime: nothing renewed it since, so it holds nothing by
+    /// now. One on another board is left to the service on that board. A board that does not
+    /// answer ends the round, and only the round: the rest waits for the next poll.
+    fn delete_dropped(&self, diag: &dyn Diag) {
+        for claim in self.dropped_claims(diag) {
+            if age_of(claim.dropped_at) > self.claim_lifetime {
+                self.forget_dropped(&claim, diag);
+                continue;
+            }
+            if claim.board_id != self.board_id {
+                continue;
+            }
+            match self.board.delete_comment(&claim.card_id, &claim.claim_id) {
+                Ok(()) => self.forget_dropped(&claim, diag),
+                Err(e) if is_gone(&e) => self.forget_dropped(&claim, diag),
+                Err(e) => {
+                    diag.err(&e);
+                    if matches!(e, BoardError::Transport { .. }) {
+                        return;
+                    }
+                }
             }
         }
     }
@@ -713,11 +811,17 @@ impl TrelloUnits {
     /// of the list waits for the next poll. So it does, before a claim is posted, once
     /// less than [`CLAIM_RESERVE`](crate::common::CLAIM_RESERVE) of the call's budget is
     /// left, and before a later list is read. A claim already under way always finishes.
+    ///
+    /// Ahead of the scan and outside its budget, so a slow delete takes nothing from it, the
+    /// claims an earlier delete failed on are tried again
+    /// ([`delete_dropped`](Self::delete_dropped)): a card one of them held can be claimed by
+    /// this same poll.
     pub(crate) fn try_claim_next(
         &self,
         diag: &dyn Diag,
         clock: &dyn Clock,
     ) -> Result<Option<Unit>, BoardError> {
+        self.delete_dropped(diag);
         let budget = ScanBudget::start(clock, diag, *lock(&self.call_deadline));
         // Parked work first: a card whose question a human has answered is more due than
         // anything queued behind it. Nothing badged falls straight through, one board
@@ -980,11 +1084,21 @@ impl TrelloUnits {
     }
 
     /// Delete a claim comment of ours that is not to be kept: one a poll posted and gives
-    /// up, or a unit's that [`hand_back`](Self::hand_back) returns. Best-effort but not
-    /// silent.
+    /// up, a unit's that [`hand_back`](Self::hand_back) returns, or the one
+    /// [`release_stale`](Self::release_stale) reverses. One that cannot be deleted is
+    /// remembered for a later poll. Best-effort but not silent.
     fn drop_claim(&self, card_id: &str, claim_id: &str, diag: &dyn Diag) {
         if let Err(e) = self.board.delete_comment(card_id, claim_id) {
             diag.err(&e);
+            if !is_gone(&e) {
+                let claim = DroppedClaim {
+                    board_id: self.board_id.clone(),
+                    card_id: card_id.to_string(),
+                    claim_id: claim_id.to_string(),
+                    dropped_at: SystemTime::now(),
+                };
+                self.remember_dropped(claim, diag);
+            }
         }
     }
 
@@ -1089,11 +1203,11 @@ impl TrelloUnits {
         let owed_before_release = owed.park || owed.park_marker;
         if !owed_before_release && owed.release {
             match self.board.delete_comment(&owed.card.id, claim_id) {
-                Ok(()) | Err(BoardError::Status { status: 404, .. }) => {
+                Err(e) if !is_gone(&e) => fail(e),
+                _ => {
                     diag.narrate(&released_line(&owed.card));
                     owed.release = false;
                 }
-                Err(e) => fail(e),
             }
         }
         if !owed_before_release && !owed.release {
@@ -1167,9 +1281,7 @@ impl TrelloUnits {
                 return Some(verdict);
             }
         }
-        if let Err(e) = self.board.delete_comment(&record.card_id, &record.claim_id) {
-            diag.err(&e);
-        }
+        self.drop_claim(&record.card_id, &record.claim_id, diag);
         self.move_back(&record.card_id, record.list_id.as_deref(), diag);
         self.forget_record(&record.card_id, diag);
         Some(true)
@@ -1234,17 +1346,18 @@ impl TrelloUnits {
     }
 
     /// Release a `trello:` key whose claim nothing recorded, by a rule that holds across a
-    /// restart: prune every `[afkd-claim]` comment on the card posted by this account's own
-    /// member — the author a claim's `self_author` is taken from — except one carrying this
-    /// process's current owner, which is a live claim of this process. A claim by another
-    /// member is kept. Then the card goes to the bottom of the `claim_from` list it sits in
-    /// ([`sweep_source`](Self::sweep_source)'s pick), else the first.
+    /// restart: prune each `[afkd-claim]` comment on the card that this account's own member
+    /// posted (the author a claim's `self_author` is taken from), that does not carry this
+    /// process's current owner, and that was last renewed longer ago than the claim
+    /// lifetime. A claim by another member is kept. Then the card goes to the bottom of the
+    /// `claim_from` list it sits in ([`sweep_source`](Self::sweep_source)'s pick), else the
+    /// first.
     ///
-    /// One Trello account is one identity to the kind: every comment by the token's member
-    /// is afkd's own, so a claim another afkd process on the same account posted, under its
-    /// own owner, is pruned too. It can only be on a card whose lease ours let lapse, since a
-    /// live claim is stepped over ([`has_live_claim`]); the other run meets a 404 on its next
-    /// renewal, which it diagnoses. Best-effort, as every release: a failure is diagnosed.
+    /// With no record, nothing says which claim was this key's, and another machine on the
+    /// same account may hold a live claim on the card under an owner of its own. So only a
+    /// claim nobody holds is pruned, and a fresh claim of the process before this one is
+    /// left to age out. A delete that fails here is not remembered. Best-effort, as every
+    /// release: a failure is diagnosed.
     fn release_unrecorded(&self, card_id: &str, diag: &dyn Diag) {
         match self
             .board
@@ -1256,6 +1369,7 @@ impl TrelloUnits {
                         is_claim(&c.text)
                             && c.author == me
                             && claim_owner(&c.text) != Some(self.owner.as_str())
+                            && age_of(c.renewed_at) > self.claim_lifetime
                     }) {
                         if let Err(e) = self.board.delete_comment(card_id, &stale.id) {
                             diag.err(&e);
@@ -1661,6 +1775,48 @@ impl TrelloUnits {
     }
 }
 
+/// Write `value` as JSON to `path`, atomically, making its folder first.
+fn write_json(path: &Path, value: &impl Serialize) -> std::io::Result<()> {
+    path.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+    let bytes = serde_json::to_vec(value).map_err(std::io::Error::other)?;
+    write_atomic(path, &bytes)
+}
+
+/// Remove the file at `path`, and say so when it cannot be. A file that is not there is
+/// already gone.
+fn remove_file(path: &Path, diag: &dyn Diag) {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => diag.err(&format_args!("cannot remove {}: {e}", path.display())),
+    }
+}
+
+/// The dropped claim filed at `path`, or `None` when there is none to be had. A file a
+/// sibling has just removed is silent. One whose read fails is said and kept for a later
+/// poll. One whose bytes are no dropped claim is said and removed.
+fn read_dropped(path: &Path, diag: &dyn Diag) -> Option<DroppedClaim> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => {
+            diag.err(&format_args!("cannot read {}: {e}", path.display()));
+            return None;
+        }
+    };
+    match serde_json::from_slice(&bytes) {
+        Ok(claim) => Some(claim),
+        Err(e) => {
+            diag.err(&format_args!(
+                "cannot read {} as a dropped claim, so it is removed: {e}",
+                path.display()
+            ));
+            remove_file(path, diag);
+            None
+        }
+    }
+}
+
 /// Reduce a card id to a slug safe for a scratch dir / run token name.
 pub(crate) fn sanitize(id: &str) -> String {
     let slug: String = id
@@ -1772,6 +1928,11 @@ fn transient(e: &BoardError) -> bool {
         | BoardError::Refused { .. }
         | BoardError::File { .. } => false,
     }
+}
+
+/// Whether `e` says that what was asked about is not there: the board answered 404.
+fn is_gone(e: &BoardError) -> bool {
+    matches!(e, BoardError::Status { status: 404, .. })
 }
 
 /// The first line of `text`, cut to [`QUOTE_MAX`] characters, in quotes: `…` when anything
@@ -2085,7 +2246,7 @@ fn brief_text(card: &Card, comments: &[Comment], self_id: &str) -> String {
 }
 
 /// How old a card (or a claim) is right now, saturating at zero for a time in the
-/// future. The one place this kind reads a wall clock.
+/// future. The one place this kind measures an age against the wall clock.
 fn age_of(created_at: SystemTime) -> Duration {
     SystemTime::now()
         .duration_since(created_at)
@@ -2953,6 +3114,359 @@ mod tests {
         assert_eq!(h.clock.sleeps(), [CLAIM_SETTLE]);
     }
 
+    // --- Dropped claims: a delete that failed is tried again ---
+
+    /// A source card whose comments the list read nests, as Trello does, so a live claim
+    /// left on it keeps a poll off; the next comment posted is dated a minute ago.
+    fn seed_blockable_card(board: &MockBoard) {
+        seed_source_card(board, "card1");
+        board.nest_comments("card1");
+        board.set_clock(live_secs(60));
+    }
+
+    /// One poll that posts a claim on `card1`, then can neither read it back nor delete it,
+    /// and leaves the board answering again. The id of the claim left behind.
+    fn strand_claim(h: &Harness) -> String {
+        h.board.fail("read comments");
+        h.board.fail("delete comment");
+        assert!(h.try_claim().is_err(), "the re-read fails");
+        h.board.clear_failure();
+        let ids = comment_ids(&h.board, "card1");
+        assert_eq!(ids.len(), 1, "the claim stays on the card");
+        ids[0].clone()
+    }
+
+    fn comment_ids(board: &MockBoard, card: &str) -> Vec<String> {
+        board.comments_on(card).into_iter().map(|c| c.id).collect()
+    }
+
+    /// The request to delete comment `id` of `card1`.
+    fn deleting(id: &str) -> Action {
+        Action::DeleteComment {
+            card: "card1".into(),
+            comment: id.into(),
+        }
+    }
+
+    /// How many deletes the board was asked for, the failed ones included.
+    fn deletes_tried(board: &MockBoard) -> usize {
+        let calls = board.calls();
+        calls.iter().filter(|c| **c == "delete comment").count()
+    }
+
+    /// A claim on `card1` of board `board_id`, dropped `ago` before now.
+    fn dropped(board_id: &str, claim_id: &str, ago: Duration) -> DroppedClaim {
+        DroppedClaim {
+            board_id: board_id.into(),
+            card_id: "card1".into(),
+            claim_id: claim_id.into(),
+            dropped_at: SystemTime::now() - ago,
+        }
+    }
+
+    /// The harness of `owner`, a service on `board` keeping its state in `dir`.
+    fn in_state_dir(board: &Arc<MockBoard>, owner: &str, dir: &TempDir) -> Harness {
+        let id = Identity {
+            owner: owner.into(),
+            service: TEST_SERVICE.into(),
+            roster: vec![TEST_SERVICE.into()],
+        };
+        Harness::in_dir(Arc::clone(board), cfg(), id, Some(dir.path().to_path_buf()))
+    }
+
+    /// The read after the claim and the delete both fail; the next poll deletes the claim
+    /// and claims the card, both in that one poll.
+    #[test]
+    fn a_claim_whose_delete_failed_is_deleted_by_the_next_poll_which_claims_the_card() {
+        let h = Harness::new(cfg(), "me");
+        seed_blockable_card(&h.board);
+        let stranded = strand_claim(&h);
+        let before = h.board.actions().len();
+
+        let unit = h.poll().expect("claimed in the same poll");
+
+        assert_eq!(unit.card.id, "card1");
+        assert_eq!(h.board.actions()[before], deleting(&stranded));
+        assert_eq!(comment_ids(&h.board, "card1"), [unit.claim_id]);
+        assert!(h.units.dropped_claims(&h.diag).is_empty());
+    }
+
+    /// A lost race whose delete fails: the next poll deletes our comment, by its id, and
+    /// leaves the winner's, which keeps holding the card.
+    #[test]
+    fn a_lost_claim_whose_delete_failed_is_deleted_and_the_winners_stays() {
+        let h = Harness::new(cfg(), "me");
+        seed_source_card(&h.board, "card1");
+        h.board.set_clock(live_secs(60));
+        h.board
+            .seed_comment("card1", "winner", &claim_text("rival"), live_secs(120));
+        h.board.fail("delete comment");
+        assert!(h.poll().is_none(), "the race is lost");
+        let ours = comment_ids(&h.board, "card1")[1].clone();
+        h.board.clear_failure();
+        h.board.nest_comments("card1");
+        let before = h.board.actions().len();
+
+        assert!(h.poll().is_none(), "the winner holds the card");
+
+        assert_eq!(h.board.actions()[before..], [deleting(&ours)]);
+        assert_eq!(comment_ids(&h.board, "card1"), ["winner"]);
+    }
+
+    /// A claim remembered in the state directory is deleted by the process that comes after,
+    /// under another owner, and its file goes with it.
+    #[test]
+    fn a_dropped_claim_is_deleted_after_a_restart() {
+        let dir = TempDir::new("dropped-restart");
+        let board = Arc::new(MockBoard::new());
+        seed_blockable_card(&board);
+        let stranded = strand_claim(&in_state_dir(&board, "afkd-1", &dir));
+        let file = dir.path().join(format!("dropped-claims/{stranded}.json"));
+        assert!(file.is_file(), "remembered in {}", file.display());
+
+        let second = in_state_dir(&board, "afkd-2", &dir);
+        let before = board.actions().len();
+        let unit = second.poll().expect("claimed");
+
+        assert_eq!(board.actions()[before], deleting(&stranded));
+        assert_eq!(comment_ids(&board, "card1"), [unit.claim_id]);
+        assert!(!file.exists(), "forgotten once deleted");
+    }
+
+    /// A claim the board no longer has when it is tried again is forgotten, with nothing
+    /// said, and no later poll asks for it.
+    #[test]
+    fn a_dropped_claim_that_is_already_gone_is_forgotten() {
+        let h = Harness::new(cfg(), "me");
+        seed_blockable_card(&h.board);
+        let stranded = strand_claim(&h);
+        h.board
+            .delete_comment("card1", &stranded)
+            .expect("a person removes it");
+        let said = h.diag.errs().len();
+
+        assert!(h.poll().is_some());
+        let tried = deletes_tried(&h.board);
+        assert!(h.poll().is_none(), "our own claim holds the card");
+
+        assert_eq!(h.diag.errs().len(), said, "a 404 is no problem");
+        assert_eq!(deletes_tried(&h.board), tried);
+        assert!(h.units.dropped_claims(&h.diag).is_empty());
+    }
+
+    /// Another service claims the card between the failed delete and the next poll: only the
+    /// remembered claim is deleted, and the new one stays.
+    #[test]
+    fn a_retried_delete_leaves_a_claim_posted_since() {
+        let h = Harness::new(cfg(), "me");
+        seed_blockable_card(&h.board);
+        let stranded = strand_claim(&h);
+        h.board.seed_comment_by(
+            "card1",
+            "theirs",
+            &claim_text("afkd-9"),
+            "mem-rival",
+            live_secs(10),
+        );
+        let before = h.board.actions().len();
+
+        assert!(h.poll().is_none(), "their claim holds the card");
+
+        assert_eq!(h.board.actions()[before..], [deleting(&stranded)]);
+        assert_eq!(comment_ids(&h.board, "card1"), ["theirs"]);
+    }
+
+    /// A claim dropped longer ago than the claim lifetime holds nothing by now: it is
+    /// forgotten, and the board is not asked.
+    #[test]
+    fn a_dropped_claim_past_its_lifetime_is_forgotten_with_no_request() {
+        let dir = TempDir::new("dropped-expired");
+        let board = Arc::new(MockBoard::new());
+        board.add_list("Up for Grabs");
+        let h = in_state_dir(&board, "me", &dir);
+        let old = CLAIM_LIFETIME + Duration::from_secs(1);
+        h.units
+            .remember_dropped(dropped("BID", "old", old), &h.diag);
+
+        assert!(h.poll().is_none());
+
+        assert_eq!(deletes_tried(&board), 0);
+        assert!(!dir.path().join("dropped-claims/old.json").exists());
+    }
+
+    /// A state directory is shared by every service: one on another board neither tries the
+    /// claim, where a 404 would forget it wrongly, nor removes its file.
+    #[test]
+    fn a_dropped_claim_of_another_board_is_left_in_its_file() {
+        let dir = TempDir::new("dropped-other-board");
+        let board = Arc::new(MockBoard::new());
+        board.add_list("Up for Grabs");
+        let h = in_state_dir(&board, "me", &dir);
+        h.units
+            .remember_dropped(dropped("OTHER", "theirs", Duration::ZERO), &h.diag);
+
+        assert!(h.poll().is_none());
+
+        assert_eq!(deletes_tried(&board), 0);
+        assert!(dir.path().join("dropped-claims/theirs.json").is_file());
+    }
+
+    /// A board that does not answer a retried delete ends the round at once, keeping every
+    /// claim, and the poll goes on to its scan.
+    #[test]
+    fn a_board_that_does_not_answer_ends_the_round_of_deletes_and_not_the_poll() {
+        let h = Harness::new(cfg(), "me");
+        h.board.add_list("Up for Grabs");
+        for id in ["one", "two"] {
+            h.units
+                .remember_dropped(dropped("BID", id, Duration::ZERO), &h.diag);
+        }
+        h.board.fail("delete comment");
+
+        assert!(h.try_claim().expect("the poll goes on").is_none());
+
+        assert_eq!(h.board.calls()[..2], ["delete comment", "board cards"]);
+        assert_eq!(deletes_tried(&h.board), 1);
+        assert_eq!(h.units.dropped_claims(&h.diag).len(), 2);
+    }
+
+    /// A delete the board answers with a failure keeps the claim and tries the next.
+    #[test]
+    fn a_refused_retry_keeps_the_claim_and_tries_the_next() {
+        let h = Harness::new(cfg(), "me");
+        h.board.add_list("Up for Grabs");
+        for id in ["one", "two"] {
+            h.units
+                .remember_dropped(dropped("BID", id, Duration::ZERO), &h.diag);
+        }
+        h.board.fail_status("delete comment", 403);
+
+        assert!(h.try_claim().expect("the poll goes on").is_none());
+
+        assert_eq!(deletes_tried(&h.board), 2);
+        assert_eq!(h.units.dropped_claims(&h.diag).len(), 2);
+    }
+
+    /// A claim given back after the win, and whose delete fails, is deleted by the next
+    /// poll.
+    #[test]
+    fn a_failed_delete_of_a_given_back_claim_is_tried_again() {
+        let h = Harness::new(cfg(), "me");
+        seed_blockable_card(&h.board);
+        h.board.fail("read card fields");
+        h.board.fail("delete comment");
+        assert!(h.try_claim().is_err());
+        h.board.clear_failure();
+        let stranded = comment_ids(&h.board, "card1")[0].clone();
+        let before = h.board.actions().len();
+
+        let unit = h.poll().expect("claimed");
+
+        assert_eq!(h.board.actions()[before], deleting(&stranded));
+        assert_eq!(comment_ids(&h.board, "card1"), [unit.claim_id]);
+    }
+
+    /// The claim of a unit handed back unrun, whose delete fails, is deleted by the next poll.
+    #[test]
+    fn a_failed_delete_of_a_handed_back_claim_is_tried_again() {
+        let h = Harness::new(cfg(), "me");
+        seed_blockable_card(&h.board);
+        let first = h.poll().expect("claimed");
+        h.board.fail("delete comment");
+        h.units.hand_back(&first, &h.diag);
+        h.board.clear_failure();
+        let before = h.board.actions().len();
+
+        let second = h.poll().expect("claimed again");
+
+        assert_eq!(h.board.actions()[before], deleting(&first.claim_id));
+        assert_eq!(comment_ids(&h.board, "card1"), [second.claim_id]);
+    }
+
+    /// A released claim whose delete fails is deleted by the next poll.
+    #[test]
+    fn a_failed_delete_of_a_released_claim_is_tried_again() {
+        let h = Harness::new(cfg(), "me");
+        seed_blockable_card(&h.board);
+        let first = h.poll().expect("claimed");
+        h.board.fail("delete comment");
+        assert_eq!(h.release(&first.key()), Some(true));
+        h.board.clear_failure();
+        let before = h.board.actions().len();
+
+        let second = h.poll().expect("claimed again");
+
+        assert_eq!(h.board.actions()[before], deleting(&first.claim_id));
+        assert_eq!(comment_ids(&h.board, "card1"), [second.claim_id]);
+    }
+
+    /// With a state directory that cannot be written, a dropped claim is said and kept in
+    /// memory, and the next poll still deletes it.
+    #[test]
+    fn a_dropped_claim_that_cannot_be_written_stays_in_memory() {
+        let dir = TempDir::new("dropped-unwritable");
+        std::fs::write(dir.path().join("dropped-claims"), b"").unwrap();
+        let board = Arc::new(MockBoard::new());
+        seed_blockable_card(&board);
+        let h = in_state_dir(&board, "me", &dir);
+        let stranded = strand_claim(&h);
+        assert!(h
+            .diag
+            .errs()
+            .iter()
+            .any(|e| e.starts_with("cannot remember the claim on card card1 in ")));
+        let before = board.actions().len();
+
+        assert!(h.poll().is_some());
+
+        assert_eq!(board.actions()[before], deleting(&stranded));
+    }
+
+    /// A file in the folder that is no dropped claim is said once and removed.
+    #[test]
+    fn a_garbled_dropped_claim_is_removed() {
+        let dir = TempDir::new("dropped-garbled");
+        let file = dir.path().join("dropped-claims/garbled.json");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, b"{").unwrap();
+        let board = Arc::new(MockBoard::new());
+        board.add_list("Up for Grabs");
+        let h = in_state_dir(&board, "me", &dir);
+
+        assert!(h.poll().is_none());
+        assert!(h.poll().is_none());
+
+        assert!(!file.exists());
+        let errs = h.diag.errs();
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        assert!(
+            errs[0].contains("as a dropped claim, so it is removed"),
+            "{errs:?}"
+        );
+        assert_eq!(deletes_tried(&board), 0);
+    }
+
+    /// A file in the folder that cannot be read is said and left for a later poll.
+    #[test]
+    fn a_dropped_claim_that_cannot_be_read_is_kept() {
+        let dir = TempDir::new("dropped-unread");
+        // A directory in the place of the file, so that reading it fails.
+        let entry = dir.path().join("dropped-claims/unread.json");
+        std::fs::create_dir_all(&entry).unwrap();
+        let board = Arc::new(MockBoard::new());
+        board.add_list("Up for Grabs");
+        let h = in_state_dir(&board, "me", &dir);
+
+        assert!(h.poll().is_none());
+
+        assert!(entry.exists());
+        let errs = h.diag.errs();
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        let said = format!("cannot read {}: ", entry.display());
+        assert!(errs[0].starts_with(&said), "{errs:?}");
+        assert_eq!(deletes_tried(&board), 0);
+    }
+
     // --- The `only_members` intake gate ---
 
     fn gated_cfg(who: MemberRef) -> BoardConfig {
@@ -3675,9 +4189,10 @@ mod tests {
 
     /// A release of a `trello:` key no record holds — the plugin was restarted with no
     /// directory, or a second process on the same account found the key in afkd's journal —
-    /// prunes every claim this account's member posted, but the ones carrying this
-    /// process's current owner, a renewed one included; keeps a claim by another member and
-    /// every comment that is no claim; and moves the card to the bottom of its list.
+    /// prunes every claim this account's member posted that nobody has renewed within the
+    /// claim lifetime, but the ones carrying this process's current owner; keeps a claim
+    /// posted or renewed within it, a claim by another member and every comment that is no
+    /// claim; and moves the card to the bottom of its list.
     #[test]
     fn a_key_with_no_record_prunes_this_accounts_claims_but_the_current_owners() {
         let first = Harness::new(cfg(), "afkd-1");
@@ -3696,6 +4211,20 @@ mod tests {
         board.seed_comment_by("card1", "other", &claim_text("afkd-3"), SELF_ID, 700);
         board.seed_comment_by("card1", "note", "see [afkd-claim] above", SELF_ID, 800);
         board.seed_comment_by("card1", "human", "looks stuck", "mem-otto", 900);
+        // Another machine on this account may hold these two: one just posted, one posted
+        // long ago and renewed just now.
+        board.seed_comment_by(
+            "card1",
+            "fresh",
+            &claim_text("afkd-4"),
+            SELF_ID,
+            live_secs(10),
+        );
+        board.seed_comment_by("card1", "renewed", &claim_text("afkd-5"), SELF_ID, 950);
+        board.set_clock(live_secs(10));
+        board
+            .edit_comment("card1", "renewed", &claim_renewal_text("afkd-5", 1))
+            .expect("renewed");
 
         let second = Harness::on_board(
             Arc::clone(&first.board),
@@ -3714,7 +4243,7 @@ mod tests {
             .into_iter()
             .map(|c| c.id)
             .collect();
-        assert_eq!(left, ["rival", "ours", "note", "human"]);
+        assert_eq!(left, ["rival", "ours", "note", "human", "fresh", "renewed"]);
         assert_eq!(
             first.board.actions()[actions..],
             [
@@ -3789,6 +4318,25 @@ mod tests {
                 position: ListPosition::Bottom,
             })
         );
+    }
+
+    /// A delete that fails in a release with no record is not remembered: the claim was not
+    /// known to be this service's, so no poll tries it again.
+    #[test]
+    fn a_failed_delete_in_an_unrecorded_release_is_not_tried_again() {
+        let h = Harness::new(cfg(), "afkd-2");
+        seed_source_card(&h.board, "card1");
+        h.board
+            .seed_comment_by("card1", "old", &claim_text("afkd-1"), SELF_ID, 500);
+        h.board.set_clock(live_secs(60));
+        h.board.fail("delete comment");
+        assert_eq!(h.release("trello:card1"), Some(true));
+        h.board.clear_failure();
+
+        assert!(h.poll().is_some());
+
+        assert_eq!(deletes_tried(&h.board), 1);
+        assert!(comment_ids(&h.board, "card1").contains(&"old".to_string()));
     }
 
     /// A board that cannot be read for the claims leaves them, says so, and still moves the
@@ -4538,8 +5086,8 @@ mod tests {
 
     /// The board that cannot be reached is asked again beat after beat for the retry
     /// window, however many beats that is; past it the card is handed back to the source
-    /// list for a human, and its claim — still out of reach — ages out on its own
-    /// lifetime.
+    /// list for a human, and its claim — still out of reach — is remembered for a later
+    /// poll to delete.
     #[test]
     fn a_finish_owed_past_the_retry_window_returns_the_card_to_the_source_list() {
         let h = Harness::new(cfg(), "me");

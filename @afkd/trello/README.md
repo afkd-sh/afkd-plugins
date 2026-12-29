@@ -943,16 +943,22 @@ and a key an older release journaled, `card#claim` or `card#claim#list`, is stil
 it was. A card a 0.17 release claimed and left a record for is released from that record by
 the `trello:<card id>` key, and a claim it renewed is recognised as live by its last edit.
 
+A claim comment the plugin gives up and cannot delete — Trello did not answer after a lost
+race or a failed read, or when the claim was released — would keep every service off the card
+for an hour. The plugin remembers it by its comment id, in `dropped-claims/<comment id>.json`
+in that directory, or in memory when there is none, and each poll tries the delete again
+before it searches for a card, so the card can be claimed in that same poll. The claim is
+forgotten once it is deleted or found already gone, or an hour after it was given up. Only
+that one comment is deleted, so a claim posted since stays.
+
 A `trello:` key whose record is gone — the directory is not kept, or the card was claimed
-before the record was — is released by a rule that holds without one: every `[afkd-claim]`
-comment on the card posted by the member the token acts as is deleted, except one carrying this
-process's current claim owner, which is a live claim of this process; a claim by any other
-member is kept; and the card goes to the bottom of the `claim_from` list it sits in, or the
-first. Another afkd process on the same Trello account posts claims under the same member with
-an owner of its own, so this rule can delete theirs. Such a claim can only be on the card if
-the one the plugin holds had lapsed — a live claim is stepped over, so the other process
-could only claim after the first went an hour unrenewed — and then the other run meets a 404
-on its next renewal, which it diagnoses, and the card returns to `claim_from`. **Give each afkd
+before the record was — is released by a rule that holds without one: an `[afkd-claim]`
+comment on the card posted by the member the token acts as is deleted only when it has gone
+an hour unrenewed, so nobody holds it, and never when it carries this process's current claim
+owner; a claim by any other member is kept; and the card goes to the bottom of the
+`claim_from` list it sits in, or the first. A claim renewed within the hour may be the live
+claim of another machine on the same account, so it is left to age out, even when the process
+before this one posted it. A delete that fails here is not remembered. **Give each afkd
 process its own Trello account**: one account is one identity to the kind, which reads every
 comment by the token's member as afkd's own in the brief, the feedback delta and the
 backstop alike.
@@ -1253,5 +1259,5 @@ few things. Each is deliberate, and none changes what a config means.
   [record](#the-claim-the-key-no-longer-carries) of its own. A key the built-in or an older
   release journaled is still released, as it was.
 - **One Trello account per afkd process.** Two afkd processes on one account are one
-  identity to the plugin: a release with no record prunes every claim the account's member
-  posted but the releasing process's own.
+  identity to the plugin: a release with no record prunes each claim the account's member
+  posted that has gone an hour unrenewed, but the releasing process's own.

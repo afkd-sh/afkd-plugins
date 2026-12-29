@@ -409,6 +409,30 @@ fn a_lost_race_takes_its_marker_back_and_moves_on() {
     plugin.finish();
 }
 
+/// A claim lost to a rival whose delete fails is remembered in the state directory: the child
+/// that comes after deletes it on its first poll, and leaves the rival's.
+#[test]
+fn a_lost_claim_whose_delete_failed_is_deleted_by_the_next_child() {
+    let b = board();
+    b.fake.race_on_next_claim(&b.card);
+    b.fake.fail("delete comment", 500);
+    let state = TempDir::new("state");
+    let mut before = Plugin::armed_with(DEVELOP, OWNER, Some(state.path()), settings(&b.fake));
+    assert_eq!(before.poll(), json!({"fire": false}));
+    assert_eq!(claims(&b.fake, &b.card).len(), 2, "the rival's and ours");
+    before.finish();
+    b.fake.heal("delete comment");
+
+    let mut after = Plugin::armed_with(DEVELOP, "afkd-5151", Some(state.path()), settings(&b.fake));
+    assert_eq!(after.poll(), json!({"fire": false}), "the rival holds it");
+    let left: Vec<String> = claims(&b.fake, &b.card)
+        .into_iter()
+        .map(|c| c.text)
+        .collect();
+    assert_eq!(left, ["[afkd-claim] owner=afkd-17"]);
+    after.finish();
+}
+
 /// A card someone holds a live claim on is stepped over in silence: nothing is posted to
 /// it, and the card beneath is claimed.
 #[test]
@@ -806,12 +830,12 @@ fn release_after_a_restart_returns_a_second_list_card_to_its_list() {
 
 /// A restart with no record — the directory is not shared, or afkd named none, and the
 /// process is armed under another claim owner — releases a `trello:` key by the rule that
-/// holds without one: every claim this account's member posted is pruned but the ones
-/// carrying the new owner, a rival member's claim is kept, and the card moves back to the
-/// bottom of the `claim_from` list it sits in — here none, since the slot moved it out, so
-/// the first.
+/// holds without one: of the claims this account's member posted, only one unrenewed for an
+/// hour is pruned, so the first process's fresh claim is left to age out; a rival member's
+/// claim is kept, and the card moves back to the bottom of the `claim_from` list it sits in
+/// — here none, since the slot moved it out, so the first.
 #[test]
-fn a_restart_with_no_record_prunes_the_first_processs_claim_and_keeps_a_rivals() {
+fn a_restart_with_no_record_prunes_only_an_old_claim_of_its_account() {
     let b = board();
     let (_, card) = second_list(&b);
     let queued = b.fake.card("Årsmötesdag 🎬", "Qu3u3d00", "Nästa video", "");
@@ -821,6 +845,7 @@ fn a_restart_with_no_record_prunes_the_first_processs_claim_and_keeps_a_rivals()
     // The slot afkd runs on the claim puts it out of `claim_from`.
     b.fake.move_card(&card, "In Progress");
     before.finish();
+    let first = claims(&b.fake, &card)[0].id.clone();
     let rival = b.fake.member("rival-host", "Rival");
     let rivals = b
         .fake
@@ -831,7 +856,9 @@ fn a_restart_with_no_record_prunes_the_first_processs_claim_and_keeps_a_rivals()
         "[afkd-claim] owner=afkd-5151 renewal=2",
         20,
     );
-    assert_eq!(claims(&b.fake, &card).len(), 3);
+    b.fake
+        .comment(&card, &b.fake.me(), "[afkd-claim] owner=afkd-16", 7200);
+    assert_eq!(claims(&b.fake, &card).len(), 4);
 
     let mut after = Plugin::armed_with(DEVELOP, "afkd-5151", None, two_list_settings(&b.fake));
     assert_eq!(
@@ -841,11 +868,7 @@ fn a_restart_with_no_record_prunes_the_first_processs_claim_and_keeps_a_rivals()
         after.stderr()
     );
     let left: Vec<String> = claims(&b.fake, &card).into_iter().map(|c| c.id).collect();
-    assert_eq!(
-        left,
-        [rivals, ours],
-        "the first process's claim is the one gone"
-    );
+    assert_eq!(left, [rivals, ours, first], "only the old claim is gone");
     assert_eq!(b.fake.cards_in("Årsmötesdag 🎬"), [queued]);
     assert_eq!(b.fake.cards_in("Up for Grabs"), [b.card.clone(), card]);
     assert!(b.fake.cards_in("In Progress").is_empty());
@@ -1259,9 +1282,9 @@ fn a_discuss_turn_that_said_nothing_is_backstopped() {
 
 /// A finish that does not land is `held`: the claim stays on the card, and afkd's later
 /// `release` of the key replays what is owed — `false` while the board is still down, `true`
-/// once it lands — and nothing else. A child that did not hold the finish — afkd restarted in between, under a
-/// claim owner of its own — takes the crash reversal for the same key instead: the first
-/// process's claim is pruned, since it carries another owner.
+/// once it lands — and nothing else. A child that did not hold the finish — afkd restarted in
+/// between, under a claim owner of its own — takes the crash reversal for the same key instead:
+/// the claim named by the record in the directory the two share is deleted.
 #[test]
 fn an_undelivered_finish_is_held_and_release_delivers_it() {
     let b = board();
@@ -1308,7 +1331,8 @@ fn an_undelivered_finish_is_held_and_release_delivers_it() {
 
     // After a restart: the same shape, held by a child that is gone.
     let b = board();
-    let mut before = Plugin::armed(settings(&b.fake));
+    let state = TempDir::new("state");
+    let mut before = Plugin::armed_with(DEVELOP, OWNER, Some(state.path()), settings(&b.fake));
     let unit = claim_one(&mut before);
     let key = unit["key"].as_str().unwrap().to_string();
     b.fake.fail("delete comment", 500);
@@ -1318,7 +1342,7 @@ fn an_undelivered_finish_is_held_and_release_delivers_it() {
     );
     before.finish();
     b.fake.heal("delete comment");
-    let mut after = Plugin::armed_with(DEVELOP, "afkd-5151", None, settings(&b.fake));
+    let mut after = Plugin::armed_with(DEVELOP, "afkd-5151", Some(state.path()), settings(&b.fake));
     assert_eq!(
         after.call(json!({"call": "release", "key": key})),
         json!({"released": true})

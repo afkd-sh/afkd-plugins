@@ -578,8 +578,8 @@ mod mock {
         actions: Mutex<Vec<Action>>,
         /// The board's membership, username → member id, as `resolve_member` reads it.
         members: Mutex<HashMap<String, String>>,
-        /// A stage name that should fail, and how, if any.
-        fail_stage: Mutex<Option<(&'static str, Failure)>>,
+        /// The stage names that should fail, and how each does.
+        fail_stage: Mutex<HashMap<&'static str, Failure>>,
         /// Whether every stage fails with a transport error: the board out of reach.
         down: std::sync::atomic::AtomicBool,
         /// A substring that makes a *comment post* fail with a transport error, if
@@ -955,21 +955,21 @@ mod mock {
         }
 
         /// Make every call belonging to `stage` fail with a transport error until
-        /// cleared.
+        /// cleared, beside any other stage already failing.
         pub(crate) fn fail(&self, stage: &'static str) {
-            *lock(&self.fail_stage) = Some((stage, Failure::Transport));
+            lock(&self.fail_stage).insert(stage, Failure::Transport);
         }
 
         /// Make every call belonging to `stage` fail with the board answering `status`
-        /// until cleared.
+        /// until cleared, beside any other stage already failing.
         pub(crate) fn fail_status(&self, stage: &'static str, status: u16) {
-            *lock(&self.fail_stage) = Some((stage, Failure::Status(status)));
+            lock(&self.fail_stage).insert(stage, Failure::Status(status));
         }
 
         /// Make every call belonging to `stage` fail with a reply that cannot be read
-        /// until cleared.
+        /// until cleared, beside any other stage already failing.
         pub(crate) fn fail_decode(&self, stage: &'static str) {
-            *lock(&self.fail_stage) = Some((stage, Failure::Decode));
+            lock(&self.fail_stage).insert(stage, Failure::Decode);
         }
 
         /// Make every call fail with a transport error until cleared: the board out of
@@ -999,7 +999,7 @@ mod mock {
 
         /// Stop failing.
         pub(crate) fn clear_failure(&self) {
-            *lock(&self.fail_stage) = None;
+            lock(&self.fail_stage).clear();
             *lock(&self.fail_post_needle) = None;
             self.down.store(false, Ordering::SeqCst);
         }
@@ -1025,10 +1025,10 @@ mod mock {
 
         fn guard(&self, stage: &'static str) -> Result<(), BoardError> {
             lock(&self.calls).push(stage);
-            let failure = match *lock(&self.fail_stage) {
+            let failure = match lock(&self.fail_stage).get(stage) {
                 _ if self.down.load(Ordering::SeqCst) => Failure::Transport,
-                Some((failing, failure)) if failing == stage => failure,
-                _ => return Ok(()),
+                Some(failure) => *failure,
+                None => return Ok(()),
             };
             Err(match failure {
                 Failure::Transport => BoardError::Transport {
@@ -1956,6 +1956,23 @@ mod mock {
                 "`{stage}` succeeds again once the failure is cleared"
             );
         }
+
+        // Two stages fail together, each as armed, and one clear puts both back.
+        let board = MockBoard::new();
+        board.add_list("src");
+        board.fail("resolve list");
+        board.fail_status("resolve member", 403);
+        let resolve_list = || board.resolve_list("b", "src").map_err(|e| e.stage());
+        let resolve_self = || {
+            board
+                .resolve_member("b", &MemberRef::SelfMember)
+                .map_err(|e| e.stage())
+        };
+        assert_eq!(resolve_list(), Err("resolve list"));
+        assert_eq!(resolve_self(), Err("resolve member"));
+        board.clear_failure();
+        assert!(resolve_list().is_ok());
+        assert!(resolve_self().is_ok());
     }
 }
 
