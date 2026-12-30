@@ -442,7 +442,7 @@ fn comments_prints_the_thread_in_reply_order() {
     let reply = t.fake.comment_at(
         &t.issue,
         Author::User(t.fake.key_user()),
-        "回复: fixed in 488931d",
+        "回复: fixed in 1a2b3c4",
         common::fake::now_ms() - 50_000,
         Some(&asked),
     );
@@ -644,7 +644,7 @@ fn create_issue_files_every_field_as_the_plugin_reads_it() {
             "--project",
             "Trackers 🧭",
             "--milestone",
-            "B — reads",
+            "B — carts",
             "--cycle",
             "12",
             "--parent",
@@ -673,7 +673,7 @@ fn create_issue_files_every_field_as_the_plugin_reads_it() {
             &json!("2026-12-24"),
             &json!("chen"),
             &json!("Trackers 🧭"),
-            &json!("B — reads"),
+            &json!("B — carts"),
             &json!(12),
             &json!(me),
         )
@@ -811,7 +811,7 @@ fn update_issue_sets_clears_and_places_as_the_plugin_reads_it() {
             "--project",
             "Trackers 🧭",
             "--milestone",
-            "C — writes",
+            "C — orders",
             "--cycle",
             "12",
         ],

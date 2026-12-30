@@ -368,8 +368,8 @@ test("the relay's name_segment is afkd's: the case fold alone", { skip: SKIP_PYT
   const table = [
     ["a::b", "a::b"],
     ["Afkd::Develop", "afkd::develop"],
-    ["selfdev.develop.0", "selfdev.develop.0"],
-    ["Selfdev.Develop.1", "selfdev.develop.1"],
+    ["webshop.develop.0", "webshop.develop.0"],
+    ["Webshop.Develop.1", "webshop.develop.1"],
     [SERVICE, "ops.監視"],
     ["OPS.監視", "ops.監視"],
     ["MÜNCHEN.Bereitstellung", "münchen.bereitstellung"],

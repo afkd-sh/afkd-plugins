@@ -606,6 +606,8 @@ mod tests {
         unit_with("", text)
     }
 
+    /// `ENG-421`, a sub-issue of `ENG-400` with one sub-issue of its own, described
+    /// `description`.
     fn issue(description: &str) -> Issue {
         Issue {
             id: "0f6c1d2e-3b4a-4c5d-8e9f-a0b1c2d3e4f5".into(),

@@ -19,6 +19,9 @@
 //!   once both runs end the label is off both cards and both claim journals are empty.
 //! - The **crash** leg kills a daemon with `kill -9` mid-run, finds the label still on, restarts
 //!   the daemon, and finds `release` took it off.
+//! - The **published index** leg holds the entry of `public/plugins.json` to the manifest's name
+//!   and to this repository's fixed `board` release, in the directory `AFKD_SITE_SRC` names
+//!   ([`site_src`]); it skips loudly without one.
 //! - The **validate** leg holds `afk validate` to a service calling every read with every
 //!   parameter and reading every field of every handle and value, through two `afkd_board.Board`
 //!   values; and another calling every write as the README writes it, positionally where it says

@@ -149,7 +149,7 @@ fn a_file_name_a_glob_and_the_bare_extension_are_hits() {
         r#"match "**/*.afkd""#,
         "every `.afkd` file",
         "ends in .afkd.",
-        "`selfdev/selfdev.afkd` declares `develop`",
+        "`webshop/webshop.afkd` declares `develop`",
         "plugins/@local/drafts.afkd/x",
     ] {
         assert_eq!(hits(text).len(), 1, "{text}");

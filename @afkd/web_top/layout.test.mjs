@@ -1006,6 +1006,8 @@ test("a service row's footer is the five keys, each gated by its card", () => {
 });
 
 test("a group header's footer folds the members its lenses leave, and Enter toggles it", () => {
+  // `ops` is open on the live board, its members Queued, Busy, Crashed and Busy: none can run,
+  // two can stop, and a header opens no run view.
   const { board, at } = liveBoard();
   const at100 = (extra) => layout(board, { cols: 100, rows: 30, now: at + 1000, version: "0.2.123", ...extra });
   const open = at100({ selected: 1 });
@@ -1059,6 +1061,9 @@ test("a queue lane's footer and no selection's are the four card keys faint and 
 });
 
 test("a page too narrow for five keys drops them from the right and keeps ? help last", () => {
+  // `fit_badges_drops_from_the_right_and_keeps_help_last`'s blank-end edges, on the live board
+  // with `archivist` selected so every key is live: each edge fits its count, and a column
+  // fewer drops the rightmost key that is not `? help`.
   const { board, at } = liveBoard();
   const keysAt = (cols) => {
     const rows = layout(board, { cols, rows: 30, now: at + 1000, version: "0.2.123", selected: 6 });
@@ -2117,9 +2122,9 @@ test("no value is clipped at any width", () => {
   const { board, at } = liveBoard();
   const adversarial = moved(renamed(board, "ops.nightly", "ops.監視サービス"), "ops.監視サービス", {
     description: "掃除します 🧹 between passes, and keeps the scratch tree small enough to walk",
-    triggerDetail: "trello_card · board https://trello.com/b/At7UjH6z/kitchen",
+    triggerDetail: "trello_card · board https://trello.com/b/BrdKtchn/kitchen",
     triggerFields: [
-      ["board", "https://trello.com/b/At7UjH6z/kitchen"],
+      ["board", "https://trello.com/b/BrdKtchn/kitchen"],
       ["pick_from", "Up for Grabs"],
       ["require_member", "false"],
     ],
@@ -2186,14 +2191,14 @@ test("the Trigger section names the kind, then its structured keys", () => {
   const trello = moved(board, "ops.nightly", {
     triggerDetail: "trello_card · board kitchen · pick_from Up for Grabs",
     triggerFields: [
-      ["board", "https://trello.com/b/At7UjH6z/kitchen"],
+      ["board", "https://trello.com/b/BrdKtchn/kitchen"],
       ["pick_from", "Up for Grabs"],
       ["require_member", "false"],
     ],
   });
   const structured = layout(trello, infoAt("ops.nightly", 100, 30, at));
   assert.equal(valueOf(structured, "Kind"), "trello_card");
-  assert.ok(sameText(valueOf(structured, "Board"), "https://trello.com/b/At7UjH6z/kitchen"), "scheme and host kept");
+  assert.ok(sameText(valueOf(structured, "Board"), "https://trello.com/b/BrdKtchn/kitchen"), "scheme and host kept");
   assert.equal(valueOf(structured, "Pick from"), "Up for Grabs", "`pick_from` → `Pick from`, value verbatim");
   assert.equal(valueOf(structured, "Require member"), "false", "…only the first character is cased");
 
@@ -3236,12 +3241,12 @@ test("a package's members show their leaf under its header, and nothing in a nam
     "⊟ 📦 claude",
     `└─ ${parked} brownout`,
     `${parked} janitor`,
-    "⊟ 📦 selfdev",
+    "⊟ 📦 webshop",
     `├─ ${executing} develop ×2`,
     `└─ ${parked} discuss`,
   ]);
-  assert.deepEqual(cells(flat), [`${parked} claude.brownout`, `${parked} janitor`, `${executing} selfdev.develop ×2`, `${parked} selfdev.discuss`]);
-  for (const identity of ["claude.brownout", "selfdev.develop", "selfdev.discuss"]) {
+  assert.deepEqual(cells(flat), [`${parked} claude.brownout`, `${parked} janitor`, `${executing} webshop.develop ×2`, `${parked} webshop.discuss`]);
+  for (const identity of ["claude.brownout", "webshop.develop", "webshop.discuss"]) {
     assert.ok(!cells(grouped).some((cell) => cell.includes(identity)), `no grouped row spells ${identity} whole`);
   }
 
@@ -3249,7 +3254,7 @@ test("a package's members show their leaf under its header, and nothing in a nam
   // after it recedes — the `.` of a qualified one included.
   const spelled = [
     [grouped, ["brownout", "janitor", "develop", "discuss"]],
-    [flat, ["claude.brownout", "janitor", "selfdev.develop", "selfdev.discuss"]],
+    [flat, ["claude.brownout", "janitor", "webshop.develop", "webshop.discuss"]],
   ];
   for (const [rows, names] of spelled) {
     const services = listOf(rows).filter((row) => !row.some((c) => c.text.includes("📦")));
@@ -3299,11 +3304,11 @@ test("a fixed family is one row with its count and its oldest copy's clock", () 
   assertGrid(rows, 100, 30);
   assertGolden("family-100x30.txt", rows);
   const text = screenText(rows);
-  assert.ok(text.includes("selfdev.develop ×3"), text);
-  assert.equal(familyState(rows, "selfdev.develop"), "▶ Busy 1s");
+  assert.ok(text.includes("webshop.develop ×3"), text);
+  assert.equal(familyState(rows, "webshop.develop"), "▶ Busy 1s");
   assert.ok(!text.includes("develop.0"), "no copy has a row of its own");
   // The info page still spells the split the row no longer shows.
-  const info = modelCells(board, infoAt("selfdev.develop", 100, 30, at));
+  const info = modelCells(board, infoAt("webshop.develop", 100, 30, at));
   assert.deepEqual(info.find(([label]) => label === "State"), ["State", "3 copies: 2 busy, 1 idle"]);
 });
 
@@ -3311,43 +3316,43 @@ test("a family with one busy and one idle copy reads ▶ Busy and its time, with
   // `shell::badge_state_text`: a family's cell is a single service's — its most urgent badge
   // and that badge's clock — and nothing counts the copies but the `×N` after the name.
   const { board, at } = packagesBoard();
-  const copies = copiesOf(board, rowRecord(board, "selfdev.develop"));
-  assert.deepEqual(copies.map((c) => [c.name, c.badge]), [["selfdev.develop.0", "Busy"], ["selfdev.develop.1", "Idle"]]);
+  const copies = copiesOf(board, rowRecord(board, "webshop.develop"));
+  assert.deepEqual(copies.map((c) => [c.name, c.badge]), [["webshop.develop.0", "Busy"], ["webshop.develop.1", "Idle"]]);
   const rows = layoutOf(board, { cols: 100, rows: 30, now: at + 1000, version: "0.2.382", grouped: false });
-  const line = screenText(rows).split("\n").find((l) => l.includes("selfdev.develop ×2"));
-  assert.equal(line, `${MARK_TEXT.executing} selfdev.develop ×2             ▶ Busy 1s             Every 1h                        1s           `);
-  assert.equal(familyState(rows, "selfdev.develop"), "▶ Busy 1s");
+  const line = screenText(rows).split("\n").find((l) => l.includes("webshop.develop ×2"));
+  assert.equal(line, `${MARK_TEXT.executing} webshop.develop ×2             ▶ Busy 1s             Every 1h                        1s           `);
+  assert.equal(familyState(rows, "webshop.develop"), "▶ Busy 1s");
 });
 
 test("a family's Busy time is its oldest copy's", () => {
   // Copy 1 starts two minutes after copy 0, so the two clocks read apart; the row takes the
   // longer one (`family::fold_row`'s oldest `in_flight_since` among the busy copies).
-  const late = (f) => f.type === "event" && f.event === "run_started" && f.service === "selfdev.develop.1";
+  const late = (f) => f.type === "event" && f.event === "run_started" && f.service === "webshop.develop.1";
   const { board, at } = familyReplay((f) => f.type === "event" && f.event === "run_started" && f.service === "backup.0", late, 120_000);
   const now = at + 5000;
-  const [first, second, idle] = copiesOf(board, rowRecord(board, "selfdev.develop"));
+  const [first, second, idle] = copiesOf(board, rowRecord(board, "webshop.develop"));
   assert.deepEqual([first.badge, second.badge, idle.badge], ["Busy", "Busy", "Idle"]);
   assert.ok(first.inFlightSince < second.inFlightSince, "copy 0 has run the longer");
   const rows = layoutOf(board, { cols: 100, rows: 30, now, version: "0.2.379" });
   const oldest = `▶ Busy ${formatElapsed(now - first.inFlightSince)}`;
   assert.equal(oldest, "▶ Busy 2m 5s");
   assert.notEqual(formatElapsed(now - second.inFlightSince), formatElapsed(now - first.inFlightSince));
-  assert.equal(familyState(rows, "selfdev.develop"), oldest);
+  assert.equal(familyState(rows, "webshop.develop"), oldest);
 });
 
 test("a family's Stopping time is its oldest copy's dwell", () => {
   // The drain stops copy 0, then — ninety seconds on — copy 1; copy 2 is still idle. The row
   // wears `Stopping` off its oldest dwell in that badge, not off the copy that stopped last.
-  const late = (f) => f.type === "event" && f.event === "service_stopping" && f.service === "selfdev.develop.1";
-  const { board, at } = familyReplay((f) => f.type === "event" && f.event === "service_stopping" && f.service === "selfdev.develop.2", late, 90_000);
+  const late = (f) => f.type === "event" && f.event === "service_stopping" && f.service === "webshop.develop.1";
+  const { board, at } = familyReplay((f) => f.type === "event" && f.event === "service_stopping" && f.service === "webshop.develop.2", late, 90_000);
   const now = at + 3000;
-  const [first, second, idle] = copiesOf(board, rowRecord(board, "selfdev.develop"));
+  const [first, second, idle] = copiesOf(board, rowRecord(board, "webshop.develop"));
   assert.deepEqual([first.badge, second.badge, idle.badge], ["Stopping", "Stopping", "Idle"]);
   const rows = layoutOf(board, { cols: 100, rows: 30, now, version: "0.2.379" });
   const oldest = `■ Stopping ${formatElapsed(now - first.stateEnteredAt)}`;
   assert.equal(oldest, "■ Stopping 1m 33s");
   assert.notEqual(formatElapsed(now - second.stateEnteredAt), formatElapsed(now - first.stateEnteredAt));
-  assert.equal(familyState(rows, "selfdev.develop"), oldest);
+  assert.equal(familyState(rows, "webshop.develop"), oldest);
 });
 
 test("an auto family mid-mint moves only its count and its state", () => {
@@ -3395,7 +3400,7 @@ test("the copy mark and the family record are family.rs's", { skip: NO_AFKD_SRC 
   assert.equal(/const COPIES_MARK: &str = "([^"]*)";/.exec(rust)?.[1], COPIES_MARK);
   const at = rust.indexOf("pub struct FamilyCount {");
   const fields = [...rust.slice(at, rust.indexOf("\n}", at)).matchAll(/pub (\w+):/g)].map(([, f]) => f);
-  assert.deepEqual(Object.keys(rowRecord(familyBoard().board, "selfdev.develop").family), fields);
+  assert.deepEqual(Object.keys(rowRecord(familyBoard().board, "webshop.develop").family), fields);
 });
 
 /// `Badge::label`'s arms in `model`, as { variant: label }, whether afkd writes an arm
@@ -3551,7 +3556,7 @@ test("a phone's connection notice is a line of its own below the services", () =
 });
 
 test("a phone draws the desktop's own flat rows, at every width it sheds to", () => {
-  // The parity: one mark, badge and elapsed per service on either surface.
+  // The parity of the two: one mark, badge and elapsed per service on either surface.
   // The desktop's flat list is drawn with no cursor, so its rows carry no band either.
   const { board, at } = liveBoard();
   for (const cols of [46, 60, 100]) {

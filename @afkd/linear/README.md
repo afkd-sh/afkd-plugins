@@ -164,7 +164,7 @@ the run.
 ```afk
 develop :: service(linear) {
   api_key        env.get("LINEAR_API_KEY") ?? fail("LINEAR_API_KEY is unset")
-  team           "AFK"
+  team           "ENG"
   claim_from     "Todo"
   only_assignee  "me", "none"
   only_delegate  "me", "none"
@@ -797,7 +797,7 @@ import "@afkd/linear"
 
 develop :: service(linear) {
   api_key        env.get("LINEAR_API_KEY") ?? fail("LINEAR_API_KEY is unset")
-  team           "AFK"
+  team           "ENG"
   claim_from     "Todo"
   skip_labels    "Blocked"
 

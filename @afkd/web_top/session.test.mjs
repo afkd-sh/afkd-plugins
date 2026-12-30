@@ -1709,45 +1709,45 @@ test("a key on a family row reaches every copy that can take it, with no confirm
   // `x` stops the three copies as `afkd stop webshop.develop` would: one family is one service,
   // so there is no modal, and the ack names the row. `t` runs the one idle copy.
   const { board, at } = familyBoard();
-  const onDevelop = { ...bootSession(), cursor: { kind: "service", key: "selfdev.develop" }, cursorRow: 1 };
-  assert.deepEqual(cursorOn(onDevelop, board), { kind: "service", key: "selfdev.develop" });
+  const onDevelop = { ...bootSession(), cursor: { kind: "service", key: "webshop.develop" }, cursorRow: 1 };
+  assert.deepEqual(cursorOn(onDevelop, board), { kind: "service", key: "webshop.develop" });
   const stop = press(onDevelop, board, key("x"), { now: at, bodyHeight: 20 });
   assert.equal(stop.session.confirm, null);
   assert.deepEqual(
     stop.commands,
-    [0, 1, 2].map((n) => ({ command: "stop", service: `selfdev.develop.${n}` })),
+    [0, 1, 2].map((n) => ({ command: "stop", service: `webshop.develop.${n}` })),
   );
-  assert.equal(flashOf(stop.session, at), "Stopping selfdev.develop");
+  assert.equal(flashOf(stop.session, at), "Stopping webshop.develop");
   const run = press(onDevelop, board, key("t"), { now: at, bodyHeight: 20 });
   assert.equal(run.session.confirm, null);
-  assert.deepEqual(run.commands, [{ command: "run", service: "selfdev.develop.2" }]);
-  assert.equal(flashOf(run.session, at), "Run sent to selfdev.develop");
+  assert.deepEqual(run.commands, [{ command: "run", service: "webshop.develop.2" }]);
+  assert.equal(flashOf(run.session, at), "Run sent to webshop.develop");
 });
 
 test("a group confirm lists a family once, and y reaches every copy", () => {
   const { board, at } = familyBoard();
-  const onSelfdev = { ...newSession(), cursor: { kind: "group", key: "selfdev" }, cursorRow: 1 };
-  assert.deepEqual(cursorOn(onSelfdev, board), { kind: "group", key: "selfdev" });
-  const raised = press(onSelfdev, board, key("r"), { now: at, bodyHeight: 20 });
+  const onWebshop = { ...newSession(), cursor: { kind: "group", key: "webshop" }, cursorRow: 1 };
+  assert.deepEqual(cursorOn(onWebshop, board), { kind: "group", key: "webshop" });
+  const raised = press(onWebshop, board, key("r"), { now: at, bodyHeight: 20 });
   assert.deepEqual(raised.commands, []);
   assert.deepEqual(raised.session.confirm, {
     verb: "restart",
-    targets: ["selfdev.develop", "selfdev.review"],
+    targets: ["webshop.develop", "webshop.review"],
     skipped: 0,
   });
   const confirmed = press(raised.session, board, key("y"), { now: at, bodyHeight: 20 });
   assert.deepEqual(confirmed.commands, [
-    ...[0, 1, 2].map((n) => ({ command: "restart", service: `selfdev.develop.${n}` })),
-    { command: "restart", service: "selfdev.review" },
+    ...[0, 1, 2].map((n) => ({ command: "restart", service: `webshop.develop.${n}` })),
+    { command: "restart", service: "webshop.review" },
   ]);
   assert.equal(flashOf(confirmed.session, at), "Restarting 2 services");
   // A run-now over the group skips the family only when no copy of it is idle; here copy 2 is,
   // so both rows take it and the family sends one run.
-  const runs = press(onSelfdev, board, key("t"), { now: at, bodyHeight: 20 });
-  assert.deepEqual(runs.session.confirm.targets, ["selfdev.develop", "selfdev.review"]);
+  const runs = press(onWebshop, board, key("t"), { now: at, bodyHeight: 20 });
+  assert.deepEqual(runs.session.confirm.targets, ["webshop.develop", "webshop.review"]);
   assert.deepEqual(press(runs.session, board, key("y"), { now: at, bodyHeight: 20 }).commands, [
-    { command: "run", service: "selfdev.develop.2" },
-    { command: "run", service: "selfdev.review" },
+    { command: "run", service: "webshop.develop.2" },
+    { command: "run", service: "webshop.review" },
   ]);
 });
 
@@ -1757,6 +1757,6 @@ test("a filter on one copy's name keeps its family's row", () => {
   assert.equal(needleOf(typed), "develop.1");
   assert.deepEqual(
     rowsOf(typed, board).map(rowKey).filter((k) => k !== null),
-    [{ kind: "service", key: "selfdev.develop" }],
+    [{ kind: "service", key: "webshop.develop" }],
   );
 });

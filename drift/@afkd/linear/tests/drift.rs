@@ -872,7 +872,7 @@ develop :: service(linear) {{
   only_assignee   "me", "none"
   only_delegate   "me", "none"
   only_project    "Trackers 🧭"
-  only_milestone  "B — reads"
+  only_milestone  "B — carts"
   only_cycle      12, 13
   only_parent     "ENG-400"
   only_text       "retry \"storm\""
@@ -1083,7 +1083,7 @@ nightly :: service(interval) {{
       assignee=[ "me", "none", "chen@acme.example" ],
       delegate=[ "陳大文" ],
       project=[ "Trackers 🧭" ],
-      milestone=[ "B — reads" ],
+      milestone=[ "B — carts" ],
       cycle=[ 12, 13 ],
       parent=[ "ENG-400" ],
       blocked=false,
@@ -1321,7 +1321,7 @@ nightly :: service(interval) {{
             assignee="chen@acme.example",
             delegate="me",
             project="Trackers 🧭",
-            milestone="C — writes",
+            milestone="C — orders",
             cycle=13,
             parent=issue,
           ) {{

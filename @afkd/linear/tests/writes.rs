@@ -525,7 +525,7 @@ fn an_unknown_name_is_refused_naming_what_there_is() {
         (
             json!({"milestone": "A — 草案"}),
             "update_issue: no milestone named \"A — 草案\" in project Trackers 🧭; there are: B \
-             — reads, C — writes",
+             — carts, C — orders",
         ),
         (
             json!({"project": "Billing", "milestone": "B — carts"}),

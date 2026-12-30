@@ -1499,7 +1499,7 @@ fn a_parked_discuss_card_built_once_waits_for_a_reply_after_afkds_question() {
     b.fake.comment(
         &card,
         &b.otto,
-        "upload the files and load them into the database.",
+        "upload the pictures and sort them.",
         50,
     );
     b.fake.comment(

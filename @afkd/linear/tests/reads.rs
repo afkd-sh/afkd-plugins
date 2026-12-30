@@ -49,11 +49,13 @@ const BODY: &str = "The client retries forever.\n\n```rust\nlet backoff = 0;\n``
 /// - OPS-108, OPS Done: completed;
 /// - ENG-109, ENG Todo: the viewer's, blocked by an open issue, above ENG-102 in the manual
 ///   order;
+/// - ENG-110 and ENG-111, ENG Todo: one archived, one in the trash.
 struct World {
     fake: FakeLinear,
     otto: String,
     chen: String,
     trackers: String,
+    /// ENG-101 to ENG-106, then OPS-107 and OPS-108, then ENG-109 to ENG-111, by id.
     issues: Vec<String>,
 }
 

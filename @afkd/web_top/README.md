@@ -501,7 +501,7 @@ the rail glyph table, the source inventory, the variation-selector scan, and the
 whose `public/plugins.json` is the published plugin index. Without them those checks skip
 and say so, which is how the release workflow runs this directory's suites.
 
-## What the page deliberately does not do
+## What it deliberately does not do
 
 - **A few keys are bound and inert.** `q` is one: a page cannot close itself, and `Ctrl+C` is
   the browser's copy. They are listed in the `?` overlay exactly as the terminal lists

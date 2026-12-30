@@ -7173,10 +7173,10 @@ mod tests {
     /// The human half of the three exchanges afkd has already answered: a one-line ask, a
     /// fenced multi-line comment, and a terse nudge.
     const ANSWERED: [&str; 3] = [
-        "upload the files and load them into the database.",
-        "bilderna ligger i `~/Bilder/lådor/` — 12 st.\n\n\
-         ```sh\nls -la\n```\n\nfunkar det? 🚗",
-        "nå?",
+        "upload the pictures and sort them.",
+        "the photos are in `~/Pictures/inventory/` — 214 of them.\n\n\
+         ```sh\nls -la\n```\n\ndoes that work? 🚗",
+        "well?",
     ];
 
     /// afkd's answers to [`ANSWERED`]; the last is the question it parks on.

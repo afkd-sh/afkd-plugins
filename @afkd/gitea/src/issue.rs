@@ -1046,7 +1046,7 @@ mod tests {
         );
     }
 
-    /// Their `on_claim`
+    /// The exclusive trap sprung by the user's own config: their `on_claim`
     /// calls `gitea.add_label(issue, "afkd/inprogress")`, an **exclusive** label in the
     /// `afkd` scope, which strips every other exclusive label in that scope off the issue.
     /// The gate afkd created is not exclusive, so it survives — while the exclusive

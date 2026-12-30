@@ -95,7 +95,7 @@ fn rich() -> Rich {
     f.archive(rich.id("Archived"));
     f.move_card(rich.id("BklgOne1"), "Backlog");
     for (link, label) in [
-        ("MdmcKal6", "afkd/ready"),
+        ("BklgOne1", "afkd/ready"),
         ("BklgTwo2", "afkd/ready"),
         ("BklgTwo2", "Hold"),
         ("RvwOne01", "afkd/ready"),
@@ -166,12 +166,12 @@ fn cards_reads_a_board_list_by_list_top_to_bottom_with_every_field() {
         "{}",
         plugin.stderr()
     );
-    let id = b.id("MdmcKal6");
+    let id = b.id("BklgOne1");
     let due = b.fake.due_of(id).expect("a due date") * 1000;
     assert_eq!(
         handles(&reply)[2],
         json!({
-            "id": "MdmcKal6",
+            "id": "BklgOne1",
             "key": format!("trello:{id}"),
             "fields": {
                 "number": 2,
@@ -261,7 +261,7 @@ fn cards_filters_each_alone_and_together() {
                 "BklgTwo2",
                 "BklgTre3",
                 "Archived",
-                "MdmcKal6",
+                "BklgOne1",
                 "DoingOne",
                 "DoingTwo",
                 "RvwOne01",
@@ -989,7 +989,7 @@ fn checklists_and_check_items_come_in_the_cards_order() {
         [
             (
                 "First".to_string(),
-                "MdmcKal6".to_string(),
+                "BklgOne1".to_string(),
                 vec![
                     "one-b".to_string(),
                     "one-c".to_string(),
@@ -998,7 +998,7 @@ fn checklists_and_check_items_come_in_the_cards_order() {
             ),
             (
                 "Second".to_string(),
-                "MdmcKal6".to_string(),
+                "BklgOne1".to_string(),
                 vec!["two-a".to_string(), "two-b".to_string()]
             ),
         ]

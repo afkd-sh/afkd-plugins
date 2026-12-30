@@ -1,7 +1,9 @@
 //! The gate that holds the **shipped `@afkd/web_top` companion** — the relay that puts the
 //! daemon's control wire in front of a browser — to a real afkd: the `afk` and `afkd` first on
 //! `PATH`, the installed ones and never a build, since a plugin is checked against the afkd it
-//! will meet ([`afk_path`], [`afkd_path`]).
+//! will meet ([`afk_path`], [`afkd_path`]). The legs that read afkd's own source as well want
+//! an afkd checkout named by `AFKD_SRC` ([`afkd_src`]), and the leg that reads the plugin index
+//! wants the directory `AFKD_SITE_SRC` names ([`site_src`]); each skips loudly without one.
 //!
 //! web_top folds **nothing**, and that is the shape the suite is built around.
 //! Every subscriber opens its own attach, every frame that attach reads is forwarded
@@ -4535,7 +4537,7 @@ fn every_emoji_presentation_base_measures_alike_in_afkd_top_and_web_top() {
     assert!(
         unlisted_checked >= 100_000 && unlisted_seen == BTreeSet::from(UNLISTED),
         "the sweep checked {unlisted_checked} unlisted bases, among them {unlisted_seen:x?} of \
-         the card's {UNLISTED:x?}"
+         the expected {UNLISTED:x?}"
     );
     assert!(
         mismatches.is_empty(),

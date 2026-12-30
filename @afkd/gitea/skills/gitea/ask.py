@@ -24,7 +24,7 @@
 # (CLAUDE_PLUGIN_ROOT is not exported into Bash-tool subprocesses — ADR-0017
 # Revision §5); SKILL.md passes the path on the command line, so this helper owns
 # only the API + marker mechanics. The marker name must match
-# common::PARK_FILE.
+# src/main.rs::PARK_FILE.
 
 import argparse
 import base64

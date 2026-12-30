@@ -1502,7 +1502,7 @@ const isEvent = (event, service) => (frame) =>
 test("the family rule is afkd_lang's instance_split and instance_family", () => {
   // `crates/lang/src/model.rs`: the suffix off the **last** `.`, canonical decimal below
   // MAX_INSTANCES, a non-empty base — every other spelling an ordinary name.
-  assert.deepEqual(instanceSplit("selfdev.develop.2"), { base: "selfdev.develop", index: 2 });
+  assert.deepEqual(instanceSplit("webshop.develop.2"), { base: "webshop.develop", index: 2 });
   assert.deepEqual(instanceSplit("a.b.0"), { base: "a.b", index: 0 });
   for (const ordinary of ["develop", "worker.x", "worker.", ".0", "worker.1x", "worker.01", "worker.10", "worker.+1", "worker.٣"]) {
     assert.equal(instanceSplit(ordinary), null, ordinary);
@@ -1517,43 +1517,43 @@ test("the family rule is afkd_lang's instance_split and instance_family", () => 
 test("a fixed family folds into one row at its lead, wearing its most urgent copy's badge", () => {
   // Up to the auto pool's run: two of develop's three copies are busy.
   const { frames, board } = familyUntil(isEvent("run_started", "backup.0"));
-  assert.ok(frames.some(isEvent("run_started", "selfdev.develop.1")), "the capture runs two copies");
+  assert.ok(frames.some(isEvent("run_started", "webshop.develop.1")), "the capture runs two copies");
   assert.deepEqual(
     board.order,
-    ["backup.0", "selfdev.develop.0", "selfdev.develop.1", "selfdev.develop.2", "selfdev.review"],
+    ["backup.0", "webshop.develop.0", "webshop.develop.1", "webshop.develop.2", "webshop.review"],
     "the wire still reports every copy",
   );
-  assert.deepEqual(rowCards(board).map((r) => r.name), ["backup", "selfdev.develop", "selfdev.review"]);
-  const row = rowRecord(board, "selfdev.develop");
+  assert.deepEqual(rowCards(board).map((r) => r.name), ["backup", "webshop.develop", "webshop.review"]);
+  const row = rowRecord(board, "webshop.develop");
   assert.equal(row.badge, "Busy");
   assert.deepEqual(row.family, { copies: 3, states: [["Busy", 2], ["Idle", 1]] });
   assert.equal(
     row.inFlightSince,
-    board.services["selfdev.develop.0"].inFlightSince,
+    board.services["webshop.develop.0"].inFlightSince,
     "the longest-running copy's clock",
   );
-  assert.deepEqual(copiesOf(board, row).map((c) => c.name), ["selfdev.develop.0", "selfdev.develop.1", "selfdev.develop.2"]);
-  assert.equal(rowNameOf(board, "selfdev.develop.1"), "selfdev.develop");
-  assert.equal(rowRecord(board, "selfdev.review").family, undefined, "a single service is no family");
+  assert.deepEqual(copiesOf(board, row).map((c) => c.name), ["webshop.develop.0", "webshop.develop.1", "webshop.develop.2"]);
+  assert.equal(rowNameOf(board, "webshop.develop.1"), "webshop.develop");
+  assert.equal(rowRecord(board, "webshop.review").family, undefined, "a single service is no family");
   // A pool down to its copy 0 is a family of one.
   assert.deepEqual(rowRecord(board, "backup").family, { copies: 1, states: [["Idle", 1]] });
   // The lane-free capture holds no lane, and the copies keep their own records.
-  assert.equal(board.services["selfdev.develop.2"].badge, "Idle");
+  assert.equal(board.services["webshop.develop.2"].badge, "Idle");
 });
 
 test("every copy's lines join the family ring in arrival order, each copy's ring its own", () => {
   const { frames, board } = familyUntil(isEvent("run_started", "backup.0"));
   const copyLines = (name) => frames.filter((f) => f.type === "log" && f.service === name).map((f) => sanitize(f.line));
   const familyLines = frames
-    .filter((f) => f.type === "log" && f.service.startsWith("selfdev.develop."))
+    .filter((f) => f.type === "log" && f.service.startsWith("webshop.develop."))
     .map((f) => sanitize(f.line));
   assert.ok(familyLines.some((l) => l.includes("解析 copy 1")), "the capture carries CJK output");
-  assert.deepEqual(rowRecord(board, "selfdev.develop").log.lines.map((e) => e.text), familyLines);
-  for (const name of ["selfdev.develop.0", "selfdev.develop.1"]) {
+  assert.deepEqual(rowRecord(board, "webshop.develop").log.lines.map((e) => e.text), familyLines);
+  for (const name of ["webshop.develop.0", "webshop.develop.1"]) {
     assert.deepEqual(board.services[name].log.lines.map((e) => e.text), copyLines(name));
   }
   // A leaf's lines are rewritten into the family tree's ids, so they still find their node.
-  const row = rowRecord(board, "selfdev.develop");
+  const row = rowRecord(board, "webshop.develop");
   for (const entry of row.log.lines.filter((e) => e.node !== null)) {
     assert.equal(row.tree.nodes[entry.node].label.startsWith("printf"), true, entry.text);
   }
@@ -1563,9 +1563,9 @@ test("each copy's runs are roots ordered by start, and one copy's run never aban
   const { frames, board } = familyUntil(isEvent("run_started", "backup.0"));
   // Both copies number their nodes 1 and 2 from their own allocators.
   const ids = (name) => traceFrames(frames, name).filter((f) => f.event.op === "opened").map((f) => f.event.node.id);
-  assert.deepEqual(ids("selfdev.develop.0"), ids("selfdev.develop.1"), "the copies' ids collide");
-  const tree = rowRecord(board, "selfdev.develop").tree;
-  const opened = frames.filter((f) => f.type === "trace" && f.event.op === "opened" && f.service.startsWith("selfdev.develop."));
+  assert.deepEqual(ids("webshop.develop.0"), ids("webshop.develop.1"), "the copies' ids collide");
+  const tree = rowRecord(board, "webshop.develop").tree;
+  const opened = frames.filter((f) => f.type === "trace" && f.event.op === "opened" && f.service.startsWith("webshop.develop."));
   // The capture's own starts, sorted (stably, so a tie keeps arrival order): one day, so the
   // time of day orders them.
   const startOf = ({ at }) => ((at.hour * 60 + at.minute) * 60 + at.second) * 1000 + at.millis;
@@ -1589,7 +1589,7 @@ test("a pool's mint and retire move only its count, never its row", () => {
   const rows = (b) => rowCards(b).map((r) => r.name);
   const copies = (b) => rowRecord(b, "backup").family.copies;
   for (const i of [spawned - 1, spawned, dropped - 1, dropped]) {
-    assert.deepEqual(rows(at(i)), ["backup", "selfdev.develop", "selfdev.review"], `frame ${i}`);
+    assert.deepEqual(rows(at(i)), ["backup", "webshop.develop", "webshop.review"], `frame ${i}`);
   }
   assert.deepEqual([copies(at(spawned - 1)), copies(at(spawned)), copies(at(dropped))], [1, 2, 1]);
   assert.deepEqual(at(spawned).order.slice(0, 2), ["backup.0", "backup.1"], "the copy lands beside its base");

@@ -1,8 +1,8 @@
 //! The board's HTTP API, as the reads and the writes use it: a request under
 //! `<base_url>/api/board` with the `afkd_board.Board`'s key as `Authorization: Bearer <key>`, its
 //! JSON answer decoded, and a refusal read from the `{"error": …}` body the API answers every
-//! one with ("A board's API"). A write's body is JSON, and a write of a card,
-//! its checklist or a comment names the run it is made in as `"run"` only when it has one.
+//! one with. A write's body is JSON, and a write of a card, its checklist or a comment names the
+//! run it is made in as `"run"` only when it has one.
 //!
 //! The agent is `@afkd/linear`'s cut down to one call: a child answers one call and ends, so
 //! there is no pool to keep fresh. afkd ends the call when it misses its reply, so every

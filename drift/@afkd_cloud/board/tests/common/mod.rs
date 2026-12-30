@@ -65,7 +65,8 @@ pub(crate) fn afkd_path() -> PathBuf {
     on_path("afkd")
 }
 
-/// Without one that leg skips loudly.
+/// The directory `AFKD_SITE_SRC` names, whose `public/plugins.json` is the published plugin
+/// index. Without one that leg skips loudly.
 pub(crate) fn site_src() -> Option<PathBuf> {
     std::env::var_os("AFKD_SITE_SRC")
         .filter(|dir| !dir.is_empty())
